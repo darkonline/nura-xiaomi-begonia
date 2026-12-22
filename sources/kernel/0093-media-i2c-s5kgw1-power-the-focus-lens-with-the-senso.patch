@@ -1,0 +1,90 @@
+From ac6c51f74646290bf6899f1c6b134c7a3638def4 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 03:43:50 +0400
+Subject: [PATCH 93/93] media: i2c: s5kgw1: power the focus lens with the
+ sensor
+
+---
+ drivers/media/i2c/s5kgw1.c | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/drivers/media/i2c/s5kgw1.c b/drivers/media/i2c/s5kgw1.c
+index da5b5c4fe..b5ebcaf8f 100644
+--- a/drivers/media/i2c/s5kgw1.c
++++ b/drivers/media/i2c/s5kgw1.c
+@@ -14,6 +14,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/regulator/consumer.h>
+ #include <media/v4l2-ctrls.h>
+@@ -441,6 +442,7 @@ struct s5kgw1 {
+ 	struct v4l2_ctrl *vblank;
+ 	struct mutex lock;
+ 	bool streaming;
++	struct device_link *lens_link;
+ };
+ 
+ static inline struct s5kgw1 *to_s5kgw1(struct v4l2_subdev *sd)
+@@ -751,6 +753,30 @@ static int s5kgw1_identify(struct s5kgw1 *s)
+ 	return 0;
+ }
+ 
++/*
++ * The focus motor runs from the sensor AVDD: let the sensor runtime PM power
++ * it, so that it is on exactly while the sensor is.
++ */
++static void s5kgw1_link_lens(struct s5kgw1 *s)
++{
++	struct device_node *np = of_parse_phandle(s->dev->of_node, "lens-focus", 0);
++	struct i2c_client *lens;
++
++	if (!np)
++		return;
++	lens = of_find_i2c_device_by_node(np);
++	of_node_put(np);
++	if (!lens) {
++		dev_warn(s->dev, "focus lens device not found\n");
++		return;
++	}
++	s->lens_link = device_link_add(s->dev, &lens->dev,
++				       DL_FLAG_STATELESS | DL_FLAG_PM_RUNTIME);
++	put_device(&lens->dev);
++	if (!s->lens_link)
++		dev_warn(s->dev, "cannot link the focus lens\n");
++}
++
+ static int s5kgw1_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+@@ -803,6 +829,7 @@ static int s5kgw1_probe(struct i2c_client *client)
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+ 	pm_runtime_idle(dev);
++	s5kgw1_link_lens(s);
+ 
+ 	ret = v4l2_async_register_subdev_sensor(&s->sd);
+ 	if (ret)
+@@ -810,6 +837,8 @@ static int s5kgw1_probe(struct i2c_client *client)
+ 	return 0;
+ 
+ err_pm:
++	if (s->lens_link)
++		device_link_del(s->lens_link);
+ 	pm_runtime_disable(dev);
+ 	pm_runtime_set_suspended(dev);
+ 	media_entity_cleanup(&s->sd.entity);
+@@ -826,6 +855,8 @@ static void s5kgw1_remove(struct i2c_client *client)
+ 	struct s5kgw1 *s = to_s5kgw1(sd);
+ 
+ 	v4l2_async_unregister_subdev(sd);
++	if (s->lens_link)
++		device_link_del(s->lens_link);
+ 	media_entity_cleanup(&sd->entity);
+ 	v4l2_ctrl_handler_free(&s->ctrls);
+ 	pm_runtime_disable(s->dev);
+-- 
+2.53.0
+

@@ -1,0 +1,83 @@
+From d0c2e3440d742548a42a7767410e136a06e526e0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 22:48:28 +0400
+Subject: [PATCH 44/44] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add the
+ speaker amplifier
+
+Describe the NXP TFA9874 at 0x34 on I2C6 (reset GPIO24, interrupt
+GPIO69, I2S3 pins 67/68/71), as in the stock tfa98xx node, and link it to
+the sound card.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 41 +++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index b9a20fffa..c20c35550 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -46,6 +46,7 @@ sound: sound {
+ 		pinctrl-8 = <&aud_dat_miso_ch34_off>;
+ 		pinctrl-9 = <&aud_dat_miso_ch34_on>;
+ 		mediatek,accdet = <&accdet>;
++		mediatek,speaker-codec = <&speaker_amp>;
+ 	};
+ 
+ 	battery_manager: battery-manager {
+@@ -1074,6 +1075,30 @@ typec_con_hs: endpoint {
+ 	};
+ };
+ 
++&i2c6 {
++	clock-frequency = <400000>;
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c6_pins>;
++
++	status = "okay";
++
++	/* loud speaker amplifier, stock tfa98xx@34 */
++	speaker_amp: audio-amplifier@34 {
++		compatible = "nxp,tfa9874";
++		reg = <0x34>;
++		#sound-dai-cells = <0>;
++
++		/* gpio names are what the stock tfa98xx driver reads */
++		reset-gpio = <&pio 24 GPIO_ACTIVE_HIGH>;
++		irq-gpio = <&pio 69 GPIO_ACTIVE_HIGH>;
++
++		/* I2S3 out (stock aud_gpio_i2s3_on): LRCK, DO, BCK */
++		pinctrl-names = "default";
++		pinctrl-0 = <&speaker_i2s_pins>;
++	};
++};
++
+ &keypad {
+ 	linux,keymap = <MATRIX_KEY(0x00, 0x00, KEY_VOLUMEUP)
+ 			MATRIX_KEY(0x00, 0x01, KEY_VOLUMEDOWN)>;
+@@ -1288,6 +1313,22 @@ pins-bus {
+ 		};
+ 	};
+ 
++	i2c6_pins: i2c6-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO45__FUNC_SCL6>,
++				 <PINMUX_GPIO46__FUNC_SDA6>;
++			bias-pull-up;
++		};
++	};
++
++	speaker_i2s_pins: speaker-i2s-pins {
++		pins-i2s3 {
++			pinmux = <PINMUX_GPIO67__FUNC_I2S3_LRCK>,
++				 <PINMUX_GPIO68__FUNC_I2S3_DO>,
++				 <PINMUX_GPIO71__FUNC_I2S3_BCK>;
++		};
++	};
++
+ 	imu_pins: imu-pins {
+ 		pins-interrupt {
+ 			pinmux = <PINMUX_GPIO10__FUNC_GPIO10>;
+-- 
+2.53.0
+

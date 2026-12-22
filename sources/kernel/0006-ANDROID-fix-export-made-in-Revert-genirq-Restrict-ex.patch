@@ -1,0 +1,38 @@
+From ec5f23df92246d688bc800db91d4e629ddeb80ae Mon Sep 17 00:00:00 2001
+From: Greg Kroah-Hartman <gregkh@google.com>
+Date: Wed, 15 Sep 2021 08:43:06 +0200
+Subject: [PATCH 06/20] ANDROID: fix export made in "Revert "genirq: Restrict
+ export of irq_to_desc()""
+
+In commit 2cb5bf9e38e5 ("Revert "genirq: Restrict export of
+irq_to_desc()"") the ability for the symbol to be exported was restored,
+but the _GPL marking was removed for some reason.  As Android exports
+always need to be _GPL, restore the _GPL marking of irq_to_desc() to
+follow that rule, and to be synced with what is done upstream at the
+same time.
+
+Bug: 199823932
+Fixes: 2cb5bf9e38e5 ("Revert "genirq: Restrict export of irq_to_desc()"")
+Cc: Huang Yiwei <hyiwei@codeaurora.org>
+Signed-off-by: Greg Kroah-Hartman <gregkh@google.com>
+Change-Id: Ib4e8d060805c8f59f9737abb77fc98e221e17a43
+---
+ kernel/irq/irqdesc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/irq/irqdesc.c b/kernel/irq/irqdesc.c
+index 388224a70..99efe4460 100644
+--- a/kernel/irq/irqdesc.c
++++ b/kernel/irq/irqdesc.c
+@@ -415,7 +415,7 @@ struct irq_desc *irq_to_desc(unsigned int irq)
+ {
+ 	return mtree_load(&sparse_irqs, irq);
+ }
+-EXPORT_SYMBOL(irq_to_desc);
++EXPORT_SYMBOL_GPL(irq_to_desc);
+ 
+ void irq_lock_sparse(void)
+ {
+-- 
+2.53.0
+

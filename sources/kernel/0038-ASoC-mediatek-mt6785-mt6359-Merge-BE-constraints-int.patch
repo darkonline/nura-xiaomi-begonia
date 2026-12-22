@@ -1,0 +1,63 @@
+From 0b505ef168c0054f40bb758d084585bbdf38dc24 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 21:26:06 +0400
+Subject: [PATCH] ASoC: mediatek: mt6785-mt6359: Merge BE constraints into FE
+ links
+
+The memif front ends accept 44.1 kHz, but the ADDA capture back end does
+not (it falls back to 48 kHz and the data comes out at the wrong rate).
+PulseAudio opens the microphone at 44.1 kHz by default, so let the FEs
+inherit the rates, channels and formats of the connected BEs, as other
+MediaTek machine drivers do.
+
+---
+ sound/soc/mediatek/mt6785/mt6785-mt6359.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/sound/soc/mediatek/mt6785/mt6785-mt6359.c b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+index acfa41d04..8b1e34c15 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-mt6359.c
++++ b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+@@ -239,6 +239,9 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 			    SND_SOC_DPCM_TRIGGER_PRE},
+ 		.dynamic = 1,
+ 		.playback_only = 1,
++		.dpcm_merged_chan = 1,
++		.dpcm_merged_rate = 1,
++		.dpcm_merged_format = 1,
+ 		SND_SOC_DAILINK_REG(playback1),
+ 	},
+ 	{
+@@ -248,6 +251,9 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 			    SND_SOC_DPCM_TRIGGER_PRE},
+ 		.dynamic = 1,
+ 		.playback_only = 1,
++		.dpcm_merged_chan = 1,
++		.dpcm_merged_rate = 1,
++		.dpcm_merged_format = 1,
+ 		SND_SOC_DAILINK_REG(playback2),
+ 	},
+ 	{
+@@ -257,6 +263,9 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 			    SND_SOC_DPCM_TRIGGER_PRE},
+ 		.dynamic = 1,
+ 		.capture_only = 1,
++		.dpcm_merged_chan = 1,
++		.dpcm_merged_rate = 1,
++		.dpcm_merged_format = 1,
+ 		SND_SOC_DAILINK_REG(capture1),
+ 	},
+ 	{
+@@ -266,6 +275,9 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 			    SND_SOC_DPCM_TRIGGER_POST},
+ 		.dynamic = 1,
+ 		.capture_only = 1,
++		.dpcm_merged_chan = 1,
++		.dpcm_merged_rate = 1,
++		.dpcm_merged_format = 1,
+ 		SND_SOC_DAILINK_REG(capture2),
+ 	},
+ 	/* Back End DAI links */
+-- 
+2.53.0
+

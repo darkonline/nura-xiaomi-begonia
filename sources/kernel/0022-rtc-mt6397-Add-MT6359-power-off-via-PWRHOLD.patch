@@ -1,0 +1,82 @@
+From 264b252ca1db94ae5f72d30a90e7076ad75188c3 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 04:07:08 +0400
+Subject: [PATCH] rtc: mt6397: Add MT6359 power-off via PWRHOLD
+
+PSCI SYSTEM_OFF on MT6785 (begonia) leaves the PMIC on and the phone
+hangs half-powered until a long power-key reset. Do what the vendor
+kernel does (mt6358_power_off): clear RG_PWRHOLD in PPCCTL0 (0xa08).
+---
+ drivers/rtc/rtc-mt6397.c | 41 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+index b634e82e6..865ba7bcf 100644
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -11,7 +11,9 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
++#include <linux/reboot.h>
+ #include <linux/regmap.h>
++#include <linux/delay.h>
+ #include <linux/rtc.h>
+ #include <linux/mfd/mt6397/rtc.h>
+ #include <linux/mod_devicetable.h>
+@@ -25,6 +27,32 @@ static const struct reg_field mtk_rtc_spare_reg_fields[SPARE_RG_MAX] = {
+ #endif
+ };
+ 
++/*
++ * MT6359(P) power-off as done by the vendor kernel (mt6358-core.c,
++ * mt6358_power_off): drop the PMIC power-hold bit, which makes the PMIC
++ * cut all supplies. PSCI SYSTEM_OFF in the begonia (MT6785) TF-A leaves
++ * the PMIC powered, so the phone ends up hung half-on.
++ */
++#define MT6359_PPCCTL0		0x0a08
++#define MT6359_RG_PWRHOLD	BIT(0)
++
++static int mt6359_do_pwroff(struct sys_off_data *data)
++{
++	struct mt6397_rtc *rtc = data->cb_data;
++	int ret;
++
++	ret = regmap_update_bits(rtc->regmap, MT6359_PPCCTL0,
++				 MT6359_RG_PWRHOLD, 0);
++	if (ret)
++		pr_err("mt6397-rtc: failed to clear PWRHOLD: %d\n", ret);
++
++	/* Wait until system down, otherwise fall back to the next handler */
++	mdelay(1000);
++	pr_err("mt6397-rtc: PMIC power-off did not take effect\n");
++
++	return NOTIFY_DONE;
++}
++
+ static int mtk_rtc_write_trigger(struct mt6397_rtc *rtc)
+ {
+ 	int ret;
+@@ -386,6 +414,19 @@ static int mtk_rtc_probe(struct platform_device *pdev)
+ 		if (mtk_rtc_set_spare(&pdev->dev))
+ 			dev_err(&pdev->dev, "spare is not supported\n");
+ 
++	if (mt6397_chip->chip_id == MT6359_CHIP_ID) {
++		ret = devm_register_sys_off_handler(&pdev->dev,
++						    SYS_OFF_MODE_POWER_OFF,
++						    SYS_OFF_PRIO_HIGH,
++						    mt6359_do_pwroff, rtc);
++		if (ret)
++			dev_err(&pdev->dev,
++				"failed to register power-off handler: %d\n",
++				ret);
++		else
++			dev_info(&pdev->dev, "MT6359 power-off handler registered\n");
++	}
++
+ 	return devm_rtc_register_device(rtc->rtc_dev);
+ }
+ 
+-- 
+2.53.0
+

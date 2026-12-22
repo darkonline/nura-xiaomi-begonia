@@ -1,0 +1,71 @@
+From 21bc35b31d4378a06233b0c9b3f7ff5bc4dfcedc Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 05:11:08 +0400
+Subject: [PATCH] arm64: dts: mediatek: begonia: GPS LNA pin states for the
+ consys node
+
+The WMT driver switches the GPS LNA (GPIO74) through the consys node's
+pinctrl states gps_lna_state_{init,oh,ol}, as in the stock DT. Without
+them the LNA stayed off and the receiver saw only a few weak satellites.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 36 +++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 0882daee9..185720b6d 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -192,6 +192,17 @@ consys: consys@18002000 {
+ 		memory-region = <&consys_mem>;
+ 		vcn18-supply = <&mt6359_vcn18_ldo_reg>;
+ 		vcn33_1_wifi-supply = <&mt6359_vcn33_1_wifi_ldo_reg>;
++		/*
++		 * GPS LNA enable on GPIO74, as in the stock DT: the WMT driver
++		 * drives it high while GPS is on (pinctrl-1 must be the init
++		 * state, the driver reads the pin number from it).
++		 */
++		pinctrl-names = "default", "gps_lna_state_init",
++				"gps_lna_state_oh", "gps_lna_state_ol";
++		pinctrl-0 = <&gps_lna_init_pins>;
++		pinctrl-1 = <&gps_lna_init_pins>;
++		pinctrl-2 = <&gps_lna_oh_pins>;
++		pinctrl-3 = <&gps_lna_ol_pins>;
+ 	};
+ 
+ 	wifi@18000000 {
+@@ -1218,6 +1229,31 @@ &mt6359_vsram_others_ldo_reg {
+ };
+ 
+ &pio {
++	gps_lna_init_pins: gps-lna-init-pins {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
++			slew-rate = <0>;
++			bias-disable;
++			output-low;
++		};
++	};
++
++	gps_lna_oh_pins: gps-lna-oh-pins {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	gps_lna_ol_pins: gps-lna-ol-pins {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
+ 	irtx_pins: irtx-pins {
+ 		pins-irtx {
+ 			pinmux = <PINMUX_GPIO26__FUNC_PWM_0>;
+-- 
+2.53.0
+

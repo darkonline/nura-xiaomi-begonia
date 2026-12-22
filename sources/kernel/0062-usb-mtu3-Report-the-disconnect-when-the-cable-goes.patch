@@ -1,0 +1,87 @@
+From 4a0e5508c14c730a2ba3415f41f1ce3f5b3e0f81 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 18:01:28 +0400
+Subject: [PATCH] usb: mtu3: Report the disconnect when the cable goes
+
+With USB_ROLE_NONE the device controller is stopped as soon as the role
+changes, before its link interrupt could report the disconnect. The
+connected flag then stayed set: every later system suspend failed with
+-EBUSY until reboot, and the runtime PM reference taken on connect was
+never dropped. Disable the interrupts, report the disconnect to the
+gadget driver and drop the reference, then stop the controller.
+
+---
+ drivers/usb/mtu3/mtu3.h      |  1 +
+ drivers/usb/mtu3/mtu3_core.c | 30 ++++++++++++++++++++++++++++++
+ drivers/usb/mtu3/mtu3_dr.c   |  2 +-
+ 3 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/mtu3/mtu3.h b/drivers/usb/mtu3/mtu3.h
+index c11840b9a..fa7883951 100644
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -426,6 +426,7 @@ void mtu3_deconfig_ep(struct mtu3 *mtu, struct mtu3_ep *mep);
+ void mtu3_ep_stall_set(struct mtu3_ep *mep, bool set);
+ void mtu3_start(struct mtu3 *mtu);
+ void mtu3_stop(struct mtu3 *mtu);
++void mtu3_stop_on_detach(struct mtu3 *mtu);
+ void mtu3_dev_on_off(struct mtu3 *mtu, int is_on);
+ 
+ int mtu3_gadget_setup(struct mtu3 *mtu);
+diff --git a/drivers/usb/mtu3/mtu3_core.c b/drivers/usb/mtu3/mtu3_core.c
+index 6fa60a43d..5a1ab7597 100644
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -382,6 +382,36 @@ void mtu3_stop(struct mtu3 *mtu)
+ 	mtu3_dev_power_down(mtu);
+ }
+ 
++/*
++ * Stop on cable detach (USB_ROLE_NONE).  The controller is stopped as soon
++ * as the role changes, before its link interrupt could report the
++ * disconnect, so do that here: otherwise mtu->connected stays set (system
++ * suspend fails with -EBUSY) and the runtime PM reference taken on connect
++ * is never dropped.
++ */
++void mtu3_stop_on_detach(struct mtu3 *mtu)
++{
++	unsigned long flags;
++	bool was_connected = false;
++
++	mtu3_intr_disable(mtu);
++	synchronize_irq(mtu->irq);
++
++	spin_lock_irqsave(&mtu->lock, flags);
++	if (mtu->connected) {
++		mtu->connected = 0;
++		mtu->g.speed = USB_SPEED_UNKNOWN;
++		mtu3_gadget_disconnect(mtu);
++		was_connected = true;
++	}
++	spin_unlock_irqrestore(&mtu->lock, flags);
++
++	if (was_connected)
++		pm_runtime_put(mtu->dev);
++
++	mtu3_stop(mtu);
++}
++
+ static void mtu3_dev_suspend(struct mtu3 *mtu)
+ {
+ 	if (!mtu->is_active)
+diff --git a/drivers/usb/mtu3/mtu3_dr.c b/drivers/usb/mtu3/mtu3_dr.c
+index bc4f41390..9bcb9cad8 100644
+--- a/drivers/usb/mtu3/mtu3_dr.c
++++ b/drivers/usb/mtu3/mtu3_dr.c
+@@ -186,7 +186,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 			ssusb_set_vbus(otg_sx, 0);
+ 			switch_port_to_device(ssusb);
+ 		} else {
+-			mtu3_stop(mtu);
++			mtu3_stop_on_detach(mtu);
+ 		}
+ 		break;
+ 	default:
+-- 
+2.53.0
+

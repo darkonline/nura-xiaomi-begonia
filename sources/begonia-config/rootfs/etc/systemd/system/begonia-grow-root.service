@@ -1,0 +1,12 @@
+[Unit]
+Description=Grow the root filesystem to its partition (begonia, first boot)
+After=local-fs.target
+ConditionPathExists=!/var/lib/begonia-grow-root.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/begonia-import/begonia-grow-root.sh
+ExecStartPost=/bin/touch /var/lib/begonia-grow-root.done
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,48 @@
+From 8316d29814c05c69fa844473a48436b47a86877a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Mon, 14 Dec 2026 03:36:37 +0400
+Subject: [PATCH] ASoC: mediatek: mt6785-mt6359: Add the CONNSYS I2S back end
+ (FM radio)
+
+The MT6631 FM receiver sends its audio over I2S from CONNSYS. The AFE
+already has the CONNSYS_I2S DAI and its routes to UL2/UL3; add the
+capture-only back end link so that Capture_2 (UL2) records the radio.
+
+---
+ sound/soc/mediatek/mt6785/mt6785-mt6359.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/sound/soc/mediatek/mt6785/mt6785-mt6359.c b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+index 111486e09..247c04af7 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-mt6359.c
++++ b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+@@ -301,6 +301,12 @@ SND_SOC_DAILINK_DEFS(i2s3,
+ 		     DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "tfa98xx-aif")),
+ 		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
+ 
++/* FM radio: I2S from CONNSYS (MT6631), captured through UL2 (Capture_2) */
++SND_SOC_DAILINK_DEFS(connsys_i2s,
++		     DAILINK_COMP_ARRAY(COMP_CPU("CONNSYS_I2S")),
++		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
++		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
+ /* stock mt6785_i2s_hw_params_fixup: the smart PA link runs at S32_LE */
+ static int mt6785_i2s_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 				      struct snd_pcm_hw_params *params)
+@@ -386,6 +392,13 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 		.be_hw_params_fixup = mt6785_i2s_hw_params_fixup,
+ 		SND_SOC_DAILINK_REG(i2s3),
+ 	},
++	{
++		.name = "CONNSYS_I2S",
++		.no_pcm = 1,
++		.capture_only = 1,
++		.ignore_suspend = 1,
++		SND_SOC_DAILINK_REG(connsys_i2s),
++	},
+ };
+ 
+ static struct snd_soc_card mt6785_mt6359_card = {
+-- 
+2.53.0
+

@@ -1,0 +1,101 @@
+# Hardware status — beta 0.78
+
+[Русский](HARDWARE.ru.md)
+
+Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested.
+
+Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/Russian variant, with MIUI 12.5 (Android 11) before installation. Other units may differ. Please report in Issues.
+
+## Core
+
+| Device | Status | Details |
+|---|---|---|
+| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Panels from other vendors are untested |
+| GPU — ARM Mali-G76 MC4 | ✅ | Panfrost. Clock capped at 806 MHz, like stock for the G90T |
+| Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
+| CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
+| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock |
+| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile |
+| Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
+| └ 18 W fast charging | ❌ | 5 V only. Higher-voltage PD/PE+ is not done |
+| └ End-of-charge voltage | 🟡 | 4.35 V (stock uses 4.39 V for a new battery). Charges to ≈ 92 % of stock "full" |
+| Power-off charging screen | ✅ | Like stock: percentage and animation. Hold power 2 s to boot; unplugging the charger powers off |
+| Sleep | ✅ | Deep sleep ≈ 13–16 mA with Wi-Fi, Bluetooth and modem on. Autosleep 20 s after the screen turns off |
+| └ Wake on network | ✅ | Wi-Fi Wake-on-WLAN: incoming connections wake the phone |
+| └ Alarm from sleep | ✅ | KClock wakes the phone |
+| Power off, reboot | ✅ | Including `reboot bootloader` and `reboot recovery` |
+| Real-time clock — MT6359P RTC | ✅ | |
+| Crash logs (pstore) | ✅ | After a crash: `/var/lib/pstore-archive/` |
+
+## Connectivity
+
+| Device | Status | Details |
+|---|---|---|
+| Wi-Fi 2.4/5 GHz — MediaTek MT6631 (CONNSYS) | ✅ | Connecting, power saving, recovery after a chip crash. Details: [Wi-Fi, Bluetooth, FM](WIFI-BT-FM.md) |
+| └ Hotspot | ✅ | The standard Plasma/NetworkManager hotspot. No client Wi-Fi while it is on |
+| Bluetooth — MediaTek MT6631 | ✅ | Scanning, pairing, A2DP headphones, AVRCP, mouse |
+| └ Headset (HFP), keyboard | ⏳ | No device to test with |
+| FM radio — MediaTek MT6631 | ✅ | "FM Radio" app. The headphone cable is the antenna |
+| └ RDS | 🟡 | Station name and text do not always arrive |
+| NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
+| └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
+| GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
+| IR blaster — PWM-driven IR LED | ✅ | `/dev/lirc0`, e.g. with `ir-ctl` |
+| USB: network, MTP, charging — MediaTek MTU3 controller, MT6360 Type-C | ✅ | USB network to the PC (172.16.42.1) and files (MTP) at the same time |
+| └ OTG (flash drive, keyboard) | ⏳ | Not tested |
+| SD card — MediaTek MSDC | ✅ | |
+
+## Modem
+
+| Feature | Status | Details |
+|---|---|---|
+| MT6785 modem (integrated LTE Cat.12, CCCI): SIM, 2G/3G/4G registration | ✅ | ModemManager; network mode selection in Settings |
+| Incoming SMS | ✅ | |
+| Mobile data | 🟡 | The data path works both ways. Full internet access is not tested: our SIM is roaming. LTE APN: see [INSTALL](INSTALL.md#mobile-network) |
+| Calls | ⏳ | Not tested |
+| Outgoing SMS, USSD | ⏳ | Not tested |
+| SIM Toolkit (carrier menu) | ❌ | The modem sends no menu |
+| Modem restart after a crash | ✅ | Automatic, in seconds |
+
+## Audio
+
+| Device | Status | Details |
+|---|---|---|
+| Loudspeaker — NXP TFA9874 amplifier | ✅ | TFA9874 amplifier. The stock speaker-protection algorithm is missing, so volume is capped (≈ −6 dB from stock) |
+| Earpiece — MediaTek MT6359 codec | ✅ | |
+| 3.5 mm headphones, auto switching — MT6359 (ACCDET) | ✅ | |
+| └ Headset buttons and microphone | ⏳ | Not tested |
+| Microphones (2) — MT6359 | ✅ | |
+
+## Sensors
+
+| Sensor | Status | Details |
+|---|---|---|
+| Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
+| Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter |
+| Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
+| Magnetometer (compass) — AKM AK09918 | 🟡 | Data flows, but there is no system compass: iio-sensor-proxy does not support this sensor |
+| Fingerprint reader — Goodix | ❌ | Goodix with a closed driver; probably TEE-only |
+
+## Cameras
+
+All cameras work through libcamera with software processing. The app is **COSMIC Camera**, with "0.5 · 1× · 2" buttons and auto-macro. There is no stock-style processing (HDR, night mode, portrait): it needs MediaTek's closed ISP and APU.
+
+| Camera | Status | Details |
+|---|---|---|
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus. Full 64 MP is not done |
+| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps. Colour correction not calibrated |
+| Macro 2 MP — GalaxyCore GC2375 | ✅ | |
+| Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
+| Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps |
+| Flash / torch — MT6360 LEDs | ✅ | Torch in quick settings |
+| Video recording | ⏳ | Not tested |
+
+## Other
+
+| Item | Status | Details |
+|---|---|---|
+| Hardware video decoding — MediaTek VCODEC | ❌ | The MediaTek codec logic lives in a closed daemon. Video is decoded on the CPU |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | No driver and no open firmware |
+| Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
+| Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |

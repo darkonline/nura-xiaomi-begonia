@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch NetworkManager profiles for new access points (begonia)
+
+[Path]
+PathChanged=/etc/NetworkManager/system-connections
+
+[Install]
+WantedBy=multi-user.target

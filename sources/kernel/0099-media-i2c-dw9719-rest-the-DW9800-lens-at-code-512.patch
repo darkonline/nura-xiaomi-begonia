@@ -1,0 +1,173 @@
+From 286482c7abfaffe5329abdd285e405753e173814 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 22 Dec 2026 19:18:51 +0400
+Subject: [PATCH] media: i2c: dw9719: rest the DW9800 lens at code 512
+
+The DW9800 of the Redmi Note 8 Pro main camera drives its coil both ways:
+code 512 is no current, where the lens rests (vendor DW9800VAF:
+AF_NO_NOISE_POSITION_CODE, written first after power-up and returned to
+in steps on release). Treating 0 as the resting position made the first
+write after power-up throw the lens against a stop, and the lens spring
+back when power was removed with the current at 0: both clicked audibly
+on every camera switch (measured with the phone microphone: up to 100
+times the background).
+
+Start every power-up with the resting code, return to it before power
+down, slow down near it, and use it as the default focus. Other models
+keep 0; "dongwoon,rest-position" overrides.
+
+---
+ drivers/media/i2c/dw9719.c | 62 ++++++++++++++++++++++++--------------
+ 1 file changed, 40 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index 645bfb87b..759c7487c 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -68,7 +68,13 @@ struct dw9719_device {
+ 	u32 vcm_freq;
+ 	/* powered together with its sensor (device link), not by open() */
+ 	bool power_with_sensor;
+-	/* last current written to the motor (0 = lens resting on its stop) */
++	/*
++	 * Current code that drives no current through the coil, where the
++	 * lens rests: 0 for a one-way motor, 512 for the DW9800 of begonia
++	 * (vendor AF_NO_NOISE_POSITION_CODE: it is driven both ways).
++	 */
++	u32 rest;
++	/* last current written to the motor */
+ 	int pos;
+ 
+ 	struct dw9719_v4l2_ctrls {
+@@ -125,6 +131,11 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 			goto err_power_down;
+ 		}
+ 
++		dw9719->rest = val == DW9800_ID ? 512 : 0;
++		device_property_read_u32(dw9719->dev, "dongwoon,rest-position",
++					 &dw9719->rest);
++		dw9719->rest = min_t(u32, dw9719->rest, DW9719_MAX_FOCUS_POS);
++
+ 		/* Optional indication of SAC mode select */
+ 		device_property_read_u32(dw9719->dev, "dongwoon,sac-mode",
+ 					 &dw9719->sac_mode);
+@@ -143,6 +154,14 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 		cci_write(dw9719->regmap, DW9761_VCM_PRELOAD,
+ 			  DW9761_DEFAULT_VCM_PRELOAD, &ret);
+ 
++	/*
++	 * Start from the current at which the lens rests (as the vendor
++	 * driver does): any other first value throws it against a stop.
++	 */
++	cci_write(dw9719->regmap, DW9719_VCM_CURRENT, dw9719->rest, &ret);
++	if (!ret)
++		dw9719->pos = dw9719->rest;
++
+ 	if (ret)
+ 		dw9719_power_down(dw9719);
+ 
+@@ -165,7 +184,7 @@ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
+ /*
+  * Move the lens without audible clicks: a large step of the motor current
+  * throws the lens against its end stops. Limit the speed (as the vendor
+- * camera HAL does), slower still near the resting stop at 0.
++ * camera HAL does), slower still near the resting position.
+  */
+ #define DW9719_MOVE_STEP	32
+ #define DW9719_LAND_ZONE	160
+@@ -178,8 +197,8 @@ static int dw9719_move(struct dw9719_device *dw9719, s32 target)
+ 	while (dw9719->pos != target && !ret) {
+ 		int pos = dw9719->pos, step;
+ 
+-		step = pos < DW9719_LAND_ZONE ? DW9719_LAND_STEP :
+-						DW9719_MOVE_STEP;
++		step = abs(pos - (int)dw9719->rest) < DW9719_LAND_ZONE ?
++			DW9719_LAND_STEP : DW9719_MOVE_STEP;
+ 		if (abs(target - pos) <= step) {
+ 			ret = dw9719_t_focus_abs(dw9719, target);
+ 			break;
+@@ -225,7 +244,8 @@ static int dw9719_suspend(struct device *dev)
+ 	struct dw9719_device *dw9719 = to_dw9719_device(sd);
+ 	int ret;
+ 
+-	ret = dw9719_move(dw9719, 0);
++	/* back to rest slowly, as the vendor driver does on release */
++	ret = dw9719_move(dw9719, dw9719->rest);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -243,8 +263,6 @@ static int dw9719_resume(struct device *dev)
+ 	if (ret)
+ 		return ret;
+ 
+-	/* unpowered, the lens rests on its stop */
+-	dw9719->pos = 0;
+ 	ret = dw9719_move(dw9719, current_focus);
+ 	if (ret)
+ 		goto err_power_down;
+@@ -288,7 +306,8 @@ static int dw9719_init_controls(struct dw9719_device *dw9719)
+ 
+ 	dw9719->ctrls.focus = v4l2_ctrl_new_std(&dw9719->ctrls.handler, ops,
+ 						V4L2_CID_FOCUS_ABSOLUTE, 0,
+-						DW9719_MAX_FOCUS_POS, 1, 0);
++						DW9719_MAX_FOCUS_POS, 1,
++						dw9719->rest);
+ 
+ 	if (dw9719->ctrls.handler.error) {
+ 		dev_err(dw9719->dev, "Error initialising v4l2 ctrls\n");
+@@ -332,27 +351,26 @@ static int dw9719_probe(struct i2c_client *client)
+ 	dw9719->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+ 	dw9719->sd.internal_ops = &dw9719_internal_ops;
+ 
+-	ret = dw9719_init_controls(dw9719);
++	/*
++	 * We need the driver to work in the event that pm runtime is disable in
++	 * the kernel, so power up and verify the chip now. In the event that
++	 * runtime pm is disabled this will leave the chip on, so that the lens
++	 * will work. The chip model also gives the default focus position.
++	 */
++	ret = dw9719_power_up(dw9719, true);
+ 	if (ret)
+ 		return ret;
+ 
++	ret = dw9719_init_controls(dw9719);
++	if (ret)
++		goto err_power_down;
++
+ 	ret = media_entity_pads_init(&dw9719->sd.entity, 0, NULL);
+ 	if (ret < 0)
+ 		goto err_free_ctrl_handler;
+ 
+ 	dw9719->sd.entity.function = MEDIA_ENT_F_LENS;
+ 
+-	/*
+-	 * We need the driver to work in the event that pm runtime is disable in
+-	 * the kernel, so power up and verify the chip now. In the event that
+-	 * runtime pm is disabled this will leave the chip on, so that the lens
+-	 * will work.
+-	 */
+-
+-	ret = dw9719_power_up(dw9719, true);
+-	if (ret)
+-		goto err_cleanup_media;
+-
+ 	pm_runtime_set_active(&client->dev);
+ 	pm_runtime_get_noresume(&client->dev);
+ 	pm_runtime_enable(&client->dev);
+@@ -370,11 +388,11 @@ static int dw9719_probe(struct i2c_client *client)
+ err_pm_runtime:
+ 	pm_runtime_disable(&client->dev);
+ 	pm_runtime_put_noidle(&client->dev);
+-	dw9719_power_down(dw9719);
+-err_cleanup_media:
+ 	media_entity_cleanup(&dw9719->sd.entity);
+ err_free_ctrl_handler:
+ 	v4l2_ctrl_handler_free(&dw9719->ctrls.handler);
++err_power_down:
++	dw9719_power_down(dw9719);
+ 
+ 	return ret;
+ }
+-- 
+2.53.0
+

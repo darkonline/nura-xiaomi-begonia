@@ -1,0 +1,13 @@
+[Unit]
+Description=Rebind USB gadget after MTP FunctionFS reinit (begonia)
+BindsTo=begonia-mtp.service
+After=begonia-mtp.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/begonia-mtp/begonia-mtp.sh watch
+Restart=on-failure
+SuccessExitStatus=15 143
+
+[Install]
+WantedBy=begonia-mtp.service

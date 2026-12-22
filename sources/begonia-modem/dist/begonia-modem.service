@@ -1,0 +1,22 @@
+[Unit]
+Description=MediaTek modem (begonia): start MD1 and hand it to ModemManager
+# Give up after 5 failed starts in 10 minutes (then: reboot or restart by hand).
+StartLimitIntervalSec=600
+StartLimitBurst=5
+Requires=begonia-modem-fsd.service begonia-modem-rpcd.service
+After=begonia-modem-fsd.service begonia-modem-rpcd.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStartPre=/bin/sleep 1
+ExecStart=/usr/lib/begonia-modem/ccci_mdinit 0
+ExecStartPost=/usr/lib/begonia-modem/begonia-modem.sh init
+TimeoutStartSec=90
+# ccci_mdinit exits 3 on a modem exception; the warm restart works since
+# ccci restores VMODEM/VSRAM_MD before every start (stock vmd1_pmic_setting_on).
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

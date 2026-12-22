@@ -1,0 +1,7 @@
+[Unit]
+Description=Wi-Fi region from the cellular network country (begonia)
+After=ModemManager.service begonia-wifi.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/begonia-wifi/begonia-regdom.sh

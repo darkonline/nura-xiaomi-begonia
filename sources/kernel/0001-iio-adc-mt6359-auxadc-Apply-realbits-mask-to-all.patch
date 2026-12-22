@@ -1,0 +1,35 @@
+From a6022e8863c620a0ee40255f730760c146290b99 Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 20:47:52 +0200
+Subject: [PATCH 01/20] iio: adc: mt6359-auxadc: Apply realbits mask to all
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ drivers/iio/adc/mt6359-auxadc.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
+index eecf88b05..b7e83c72c 100644
+--- a/drivers/iio/adc/mt6359-auxadc.c
++++ b/drivers/iio/adc/mt6359-auxadc.c
+@@ -473,7 +473,7 @@ static int mt6359_auxadc_read_adc(struct mt6359_auxadc *adc_dev,
+ 	/* Stop sampling */
+ 	regmap_write(regmap, cinfo->regs[desc->req_idx], 0);
+ 
+-	*out = val & GENMASK(chan->scan_type.realbits - 1, 0);
++	*out = val;
+ 	return 0;
+ }
+ 
+@@ -517,6 +517,8 @@ static int mt6359_auxadc_read_raw(struct iio_dev *indio_dev,
+ 		}
+ 	}
+ 
++	*val &= GENMASK(chan->scan_type.realbits - 1, 0);
++
+ 	if (ret) {
+ 		/*
+ 		 * If we get more than one timeout, it's possible that the
+-- 
+2.53.0
+

@@ -1,0 +1,52 @@
+From d61a49a6d5375e571db0f98d2a9d93999e6a458e Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 20:06:09 +0400
+Subject: [PATCH 63/64] ASoC: mediatek: mt6785-mt6359: Cap the headphone volume
+ at the stock +2 dB
+
+The MT6359 headphone PGA reaches +8 dB, the stock audio HAL stopped at
++2 dB (VolumeGainMap, HS). Limit the Headset Volume control to that.
+
+---
+ sound/soc/mediatek/mt6785/mt6785-mt6359.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/sound/soc/mediatek/mt6785/mt6785-mt6359.c b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+index 247c04af7..1cfcbceb9 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-mt6359.c
++++ b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+@@ -401,6 +401,23 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 	},
+ };
+ 
++/*
++ * The MT6359 headphone PGA goes up to +8 dB; the stock audio HAL never
++ * used more than +2 dB (VolumeGainMap, HS), so cap the control there.
++ */
++#define MT6785_MT6359_HP_VOL_MAX	12	/* -10 dB + 12 x 1 dB = +2 dB */
++
++static int mt6785_mt6359_late_probe(struct snd_soc_card *card)
++{
++	int ret;
++
++	ret = snd_soc_limit_volume(card, "Headset Volume",
++				   MT6785_MT6359_HP_VOL_MAX);
++	if (ret < 0)	/* 1: the current value was clipped */
++		dev_warn(card->dev, "cannot limit Headset Volume: %d\n", ret);
++	return 0;
++}
++
+ static struct snd_soc_card mt6785_mt6359_card = {
+ 	.name = CARD_NAME,
+ 	.driver_name = DRIVER_NAME,
+@@ -409,6 +426,7 @@ static struct snd_soc_card mt6785_mt6359_card = {
+ 	.num_links = ARRAY_SIZE(mt6785_mt6359_dai_links),
+ 	.dapm_widgets = mt6785_mt6359_widgets,
+ 	.num_dapm_widgets = ARRAY_SIZE(mt6785_mt6359_widgets),
++	.late_probe = mt6785_mt6359_late_probe,
+ };
+ 
+ static int mt6785_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
+-- 
+2.53.0
+

@@ -1,0 +1,209 @@
+From 375265b2624a1c45ce489389fd2cdf20261c3756 Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 20:05:17 +0200
+Subject: [PATCH 07/20] power: supply: mtk_battery*: Make it compile
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ drivers/power/supply/mtk_battery.c            | 13 ++++------
+ drivers/power/supply/mtk_battery_daemon.c     |  4 +--
+ ...attery-manager.c => mtk_battery_manager.c} | 25 ++++++-------------
+ 3 files changed, 15 insertions(+), 27 deletions(-)
+ rename drivers/power/supply/{mtk-battery-manager.c => mtk_battery_manager.c} (98%)
+
+diff --git a/drivers/power/supply/mtk_battery.c b/drivers/power/supply/mtk_battery.c
+index faefe1c3c..7be2b637c 100755
+--- a/drivers/power/supply/mtk_battery.c
++++ b/drivers/power/supply/mtk_battery.c
+@@ -3082,8 +3082,8 @@ void fg_drv_thread_hrtimer_init(struct mtk_battery *gm)
+ 	ktime_t ktime;
+ 
+ 	ktime = ktime_set(10, 0);
+-	hrtimer_init(&gm->fg_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-	gm->fg_hrtimer.function = fg_drv_thread_hrtimer_func;
++	hrtimer_setup(&gm->fg_hrtimer, fg_drv_thread_hrtimer_func,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hrtimer_start(&gm->fg_hrtimer, ktime, HRTIMER_MODE_REL);
+ }
+ 
+@@ -3100,7 +3100,7 @@ static void tracking_timer_work_handler(struct work_struct *data)
+ 	wakeup_fg_algo(gm, FG_INTR_FG_TIME);
+ }
+ 
+-static enum alarmtimer_restart tracking_timer_callback(
++static void tracking_timer_callback(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct mtk_battery *gm;
+@@ -3109,7 +3109,6 @@ static enum alarmtimer_restart tracking_timer_callback(
+ 		struct mtk_battery, tracking_timer);
+ 	bm_debug(gm, "[%s] into\n", __func__);
+ 	schedule_work(&gm->tracking_timer_work);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+ static void one_percent_timer_work_handler(struct work_struct *data)
+@@ -3122,7 +3121,7 @@ static void one_percent_timer_work_handler(struct work_struct *data)
+ 	wakeup_fg_algo_cmd(gm, FG_INTR_FG_TIME, 0, 1);
+ }
+ 
+-static enum alarmtimer_restart one_percent_timer_callback(
++static void one_percent_timer_callback(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct mtk_battery *gm;
+@@ -3131,7 +3130,6 @@ static enum alarmtimer_restart one_percent_timer_callback(
+ 		struct mtk_battery, one_percent_timer);
+ 	bm_debug(gm, "[%s] into\n", __func__);
+ 	schedule_work(&gm->one_percent_timer_work);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+ static void sw_uisoc_timer_work_handler(struct work_struct *data)
+@@ -3148,7 +3146,7 @@ static void sw_uisoc_timer_work_handler(struct work_struct *data)
+ 		wakeup_fg_algo(gm, FG_INTR_BAT_INT2_LT);
+ }
+ 
+-static enum alarmtimer_restart sw_uisoc_timer_callback(
++static void sw_uisoc_timer_callback(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct mtk_battery *gm;
+@@ -3157,7 +3155,6 @@ static enum alarmtimer_restart sw_uisoc_timer_callback(
+ 		struct mtk_battery, sw_uisoc_timer);
+ 	bm_debug(gm, "[%s] into\n", __func__);
+ 	schedule_work(&gm->sw_uisoc_timer_work);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+ int battery_psy_init(struct platform_device *pdev)
+diff --git a/drivers/power/supply/mtk_battery_daemon.c b/drivers/power/supply/mtk_battery_daemon.c
+index 409df7945..0d341f666 100755
+--- a/drivers/power/supply/mtk_battery_daemon.c
++++ b/drivers/power/supply/mtk_battery_daemon.c
+@@ -5429,7 +5429,7 @@ int wakeup_fg_daemon(struct mtk_battery *gm, unsigned int flow_state, int cmd, i
+ 	int size = AFW_MSG_HEADER_LEN + sizeof(flow_state);
+ 
+ 	if (size > (PAGE_SIZE << 1))
+-		fgd_msg = vmalloc(size);
++		fgd_msg = kvmalloc(size, GFP_KERNEL);
+ 	else {
+ 		if (in_interrupt())
+ 			fgd_msg = kmalloc(size, GFP_ATOMIC);
+@@ -5439,7 +5439,7 @@ int wakeup_fg_daemon(struct mtk_battery *gm, unsigned int flow_state, int cmd, i
+ 
+ 	if (fgd_msg == NULL) {
+ 		if (size > PAGE_SIZE)
+-			fgd_msg = vmalloc(size);
++			fgd_msg = kvmalloc(size, GFP_KERNEL);
+ 
+ 		if (fgd_msg == NULL)
+ 			return -1;
+diff --git a/drivers/power/supply/mtk-battery-manager.c b/drivers/power/supply/mtk_battery_manager.c
+similarity index 98%
+rename from drivers/power/supply/mtk-battery-manager.c
+rename to drivers/power/supply/mtk_battery_manager.c
+index 48a6c4428..b1f0d9377 100755
+--- a/drivers/power/supply/mtk-battery-manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -522,7 +522,7 @@ static int bm_shutdown_event_handler(struct mtk_battery_manager *bm)
+ 
+ }
+ 
+-static enum alarmtimer_restart power_misc_kthread_bm_timer_func(
++static void power_misc_kthread_bm_timer_func(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct shutdown_controller *info =
+@@ -534,10 +534,9 @@ static enum alarmtimer_restart power_misc_kthread_bm_timer_func(
+ 	info->timeout |= 0x1 << BATTERY_MANAGER;
+ 	spin_unlock_irqrestore(&info->slock, flags);
+ 	wake_up_power_misc(info);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+-static enum alarmtimer_restart power_misc_kthread_gm2_timer_func(
++static void power_misc_kthread_gm2_timer_func(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct shutdown_controller *info =
+@@ -549,10 +548,9 @@ static enum alarmtimer_restart power_misc_kthread_gm2_timer_func(
+ 	info->timeout |= 0x1 << BATTERY_SLAVE;
+ 	spin_unlock_irqrestore(&info->slock, flags);
+ 	wake_up_power_misc(info);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+-static enum alarmtimer_restart power_misc_kthread_gm1_timer_func(
++static void power_misc_kthread_gm1_timer_func(
+ 	struct alarm *alarm, ktime_t now)
+ {
+ 	struct shutdown_controller *info =
+@@ -564,7 +562,6 @@ static enum alarmtimer_restart power_misc_kthread_gm1_timer_func(
+ 	info->timeout |= 0x1 << BATTERY_MAIN;
+ 	spin_unlock_irqrestore(&info->slock, flags);
+ 	wake_up_power_misc(info);
+-	return ALARMTIMER_NORESTART;
+ }
+ 
+ 
+@@ -873,8 +870,8 @@ void battery_manager_thread_hrtimer_init(struct mtk_battery_manager *bm)
+ 	ktime_t ktime;
+ 
+ 	ktime = ktime_set(10, 0);
+-	hrtimer_init(&bm->bm_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-	bm->bm_hrtimer.function = battery_manager_thread_hrtimer_func;
++	hrtimer_setup(&bm->bm_hrtimer, battery_manager_thread_hrtimer_func,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hrtimer_start(&bm->bm_hrtimer, ktime, HRTIMER_MODE_REL);
+ }
+ #endif
+@@ -1718,7 +1715,7 @@ void mtk_bm_netlink_handler(struct sk_buff *skb)
+ 	size = fgd_msg->ret_data_len + AFW_MSG_HEADER_LEN;
+ 
+ 	if (size > (PAGE_SIZE << 1))
+-		fgd_ret_msg = vmalloc(size);
++		fgd_ret_msg = kvmalloc(size, GFP_KERNEL);
+ 	else {
+ 		if (in_interrupt())
+ 			fgd_ret_msg = kmalloc(size, GFP_ATOMIC);
+@@ -1728,7 +1725,7 @@ void mtk_bm_netlink_handler(struct sk_buff *skb)
+ 
+ 	if (fgd_ret_msg == NULL) {
+ 		if (size > PAGE_SIZE)
+-			fgd_ret_msg = vmalloc(size);
++			fgd_ret_msg = kvmalloc(size, GFP_KERNEL);
+ 
+ 		if (fgd_ret_msg == NULL)
+ 			return;
+@@ -1922,11 +1919,6 @@ static int mtk_bm_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
+-static int mtk_bm_remove(struct platform_device *pdev)
+-{
+-	return 0;
+-}
+-
+ static void mtk_bm_shutdown(struct platform_device *pdev)
+ {
+ }
+@@ -1944,14 +1936,13 @@ static int __maybe_unused mtk_bm_resume(struct device *dev)
+ static SIMPLE_DEV_PM_OPS(mtk_bm_pm_ops, mtk_bm_suspend, mtk_bm_resume);
+ 
+ static const struct of_device_id __maybe_unused mtk_bm_of_match[] = {
+-	{ .compatible = "mediatek,battery manager", },
++	{ .compatible = "mediatek,battery-manager", },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, mtk_bm_of_match);
+ 
+ static struct platform_driver mtk_battery_manager_driver = {
+ 	.probe = mtk_bm_probe,
+-	.remove = mtk_bm_remove,
+ 	.shutdown = mtk_bm_shutdown,
+ 	.driver = {
+ 		.name = "mtk_battery_manager",
+-- 
+2.53.0
+

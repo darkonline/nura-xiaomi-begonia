@@ -1,0 +1,107 @@
+From 04d3c23cf6fb5762371bccc090008a7765f8c725 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 04:38:31 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785: Add CPU idle state
+
+Add the CPU power-down PSCI state with the parameters and latencies from
+the vendor device tree. The vendor cluster power-down state hangs the
+system once all CPUs may enter it (the DynamIQ cluster power-down needs
+vendor MCDI/SPM support), and the SPM-controlled system idle states need
+the SPM firmware, so they are left out.
+---
+ arch/arm64/boot/dts/mediatek/mt6785.dtsi | 27 ++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785.dtsi b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+index a42ac8eb2..f8a04a8bc 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+@@ -382,6 +382,7 @@ cpu0: cpu@0 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -404,6 +405,7 @@ cpu1: cpu@100 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -426,6 +428,7 @@ cpu2: cpu@200 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -448,6 +451,7 @@ cpu3: cpu@300 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -470,6 +474,7 @@ cpu4: cpu@400 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -492,6 +497,7 @@ cpu5: cpu@500 {
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -514,6 +520,7 @@ cpu6: cpu@600 {
+ 			d-cache-sets = <256>;
+ 			next-level-cache = <&l2_1>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -536,9 +543,29 @@ cpu7: cpu@700 {
+ 			d-cache-sets = <256>;
+ 			next-level-cache = <&l2_1>;
+ 			mediatek,cci = <&cci>;
++			cpu-idle-states = <&cpu_off>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
++		idle-states {
++			entry-method = "psci";
++
++			/*
++			 * Parameters from the vendor (Xiaomi begonia) device tree.
++			 * The vendor "mcdi-cluster" state (0x01010001) hangs the
++			 * system once all CPUs may enter it: powering down the
++			 * DynamIQ cluster needs the vendor MCDI/SPM support.
++			 */
++			cpu_off: cpu-off {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x00010001>;
++				local-timer-stop;
++				entry-latency-us = <600>;
++				exit-latency-us = <600>;
++				min-residency-us = <1200>;
++			};
++		};
++
+ 		l2_0: l2-cache0 {
+ 			compatible = "cache";
+ 			cache-level = <2>;
+-- 
+2.53.0
+

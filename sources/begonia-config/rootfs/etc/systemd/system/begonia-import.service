@@ -1,0 +1,17 @@
+[Unit]
+Description=Import this phone's radio calibration (NVRAM) from its Android partitions (begonia)
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service
+Before=begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem-load.service begonia-modem.service begonia-mnld.service begonia-gnss.service
+ConditionPathExists=|!/var/lib/begonia-wifi/nvram-WIFI
+ConditionPathExists=|!/var/lib/begonia-modem/fs/Z
+ConditionPathExists=|!/var/lib/begonia-gps/nvdata/APCFG/APRDEB/GPS
+ConditionPathExists=|!/var/lib/begonia-gps/root/vendor/bin/mnld
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/begonia-import/begonia-import.sh
+
+[Install]
+WantedBy=multi-user.target

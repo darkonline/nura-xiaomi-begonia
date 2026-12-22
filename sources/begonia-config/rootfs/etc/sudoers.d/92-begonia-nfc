@@ -1,0 +1,2 @@
+# NFC app (begonia-nfc): poll the NFC controller (generic netlink needs root)
+%netdev ALL=(root) NOPASSWD: /usr/bin/nfc-poll

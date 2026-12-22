@@ -1,0 +1,1153 @@
+From 5a0d4b0c05ba7abaed8c355a9421cb30bb3ac3f5 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 07:42:13 +0400
+Subject: [PATCH 76/77] media: mediatek: add MT6785 SENINF/CAMSV raw capture
+ driver
+
+CAMSV dumps the raw Bayer stream of a SENINF CSI-2 receiver to memory.
+Handle CSI port 2 (CSI2A+B, D-PHY, two lanes) -> SENINF5 -> CAMSV0 with
+a single video node (MC-centric) linked to the sensor, a queue-mode
+frame buffer controller ring and vb2 dma-contig buffers via the IOMMU.
+
+---
+ drivers/media/platform/mediatek/Kconfig       |    1 +
+ drivers/media/platform/mediatek/Makefile      |    1 +
+ drivers/media/platform/mediatek/camsv/Kconfig |   17 +
+ .../media/platform/mediatek/camsv/Makefile    |    1 +
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 1070 +++++++++++++++++
+ 5 files changed, 1090 insertions(+)
+ create mode 100644 drivers/media/platform/mediatek/camsv/Kconfig
+ create mode 100644 drivers/media/platform/mediatek/camsv/Makefile
+ create mode 100644 drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+
+diff --git a/drivers/media/platform/mediatek/Kconfig b/drivers/media/platform/mediatek/Kconfig
+index 84104e2cd..17f5c6231 100644
+--- a/drivers/media/platform/mediatek/Kconfig
++++ b/drivers/media/platform/mediatek/Kconfig
+@@ -2,6 +2,7 @@
+ 
+ comment "Mediatek media platform drivers"
+ 
++source "drivers/media/platform/mediatek/camsv/Kconfig"
+ source "drivers/media/platform/mediatek/jpeg/Kconfig"
+ source "drivers/media/platform/mediatek/mdp/Kconfig"
+ source "drivers/media/platform/mediatek/vcodec/Kconfig"
+diff --git a/drivers/media/platform/mediatek/Makefile b/drivers/media/platform/mediatek/Makefile
+index 38e6ba917..bb701e03d 100644
+--- a/drivers/media/platform/mediatek/Makefile
++++ b/drivers/media/platform/mediatek/Makefile
+@@ -1,4 +1,5 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++obj-y += camsv/
+ obj-y += jpeg/
+ obj-y += mdp/
+ obj-y += vcodec/
+diff --git a/drivers/media/platform/mediatek/camsv/Kconfig b/drivers/media/platform/mediatek/camsv/Kconfig
+new file mode 100644
+index 000000000..7847925e3
+--- /dev/null
++++ b/drivers/media/platform/mediatek/camsv/Kconfig
+@@ -0,0 +1,17 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config VIDEO_MTK_CAMSV_MT6785
++	tristate "MediaTek MT6785 SENINF/CAMSV raw capture"
++	depends on ARCH_MEDIATEK || COMPILE_TEST
++	depends on VIDEO_DEV
++	select MEDIA_CONTROLLER
++	select VIDEO_V4L2_SUBDEV_API
++	select VIDEOBUF2_DMA_CONTIG
++	select V4L2_FWNODE
++	help
++	  Raw Bayer capture from a MIPI CSI-2 camera sensor through the
++	  SENINF receiver and the CAMSV DMA engine of the MediaTek MT6785
++	  (Helio G90/G90T). No image processing is done in hardware; use
++	  libcamera's software ISP.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called mtk_camsv_mt6785.
+diff --git a/drivers/media/platform/mediatek/camsv/Makefile b/drivers/media/platform/mediatek/camsv/Makefile
+new file mode 100644
+index 000000000..92fda3d47
+--- /dev/null
++++ b/drivers/media/platform/mediatek/camsv/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_VIDEO_MTK_CAMSV_MT6785) += mtk_camsv_mt6785.o
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+new file mode 100644
+index 000000000..d116ff243
+--- /dev/null
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -0,0 +1,1070 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MediaTek MT6785 raw capture: MIPI CSI-2 RX (D-PHY) -> SENINF -> CAMSV -> memory.
++ *
++ * CAMSV dumps the raw Bayer stream of a SENINF CSI-2 receiver to memory
++ * without any processing; debayering is left to user space (libcamera's
++ * software ISP). Only CSI port 2 (CSI2A+B, two data lanes) behind SENINF5 and
++ * CAMSV0 are handled, which is how the ultra-wide OV8856 of the Xiaomi Redmi
++ * Note 8 Pro is wired.
++ *
++ * The register sequences follow the vendor camera HAL (seninf_drv, imageio)
++ * and kernel driver (cameraisp/mt6785) of that phone.
++ */
++
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/dma-mapping.h>
++#include <linux/gpio/consumer.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
++#include <linux/regulator/consumer.h>
++
++#include <media/media-device.h>
++#include <media/v4l2-async.h>
++#include <media/v4l2-device.h>
++#include <media/v4l2-fwnode.h>
++#include <media/v4l2-ioctl.h>
++#include <media/v4l2-mc.h>
++#include <media/v4l2-subdev.h>
++#include <media/videobuf2-dma-contig.h>
++
++#define CAMSV_DRV_NAME		"mtk-camsv"
++
++/* MIPI RX analog: CSI2A, CSI2B, DPHY2, CPHY2 blocks */
++#define ANA_CSI2A		0x8000
++#define ANA_CSI2B		0x9000
++#define ANA_DPHY2		0xa000
++#define ANA_CPHY2		0xb000
++
++/* SENINF: index 4 (SENINF5) control and CSI-2 blocks, top, mux 1, cam mux */
++#define SEN_IDX			4
++#define SEN_TOP_MUX		0x0010
++#define SEN_TOP_PHY		0x0068		/* CSI2 D-PHY/C-PHY select */
++#define SEN_CTRL		(0x1000 * SEN_IDX + 0x200)
++#define SEN_CSI2		(0x1000 * SEN_IDX + 0xa00)
++#define SEN_MUX1		0x1d00
++#define SEN_CAM_MUX_CTRL	0x0400		/* byte per cam mux: source seninf mux */
++#define SEN_CAM_MUX_EN		0x0410
++#define SEN_CAM_MUX2_CHK	0x0520
++#define SEN_MUX_SRC_MIPI	8
++
++/* CAMSV */
++#define SV_IMGO_BASE		0x0020
++#define SV_IMGO_XSIZE		0x0030
++#define SV_IMGO_YSIZE		0x0034
++#define SV_IMGO_STRIDE		0x0038
++#define SV_FBC_CTL1		0x0110
++#define SV_FBC_CTL2		0x0114
++#define SV_FBC_ENQ_ADDR		0x0118
++#define SV_TG_SEN_MODE		0x0230
++#define SV_TG_VF_CON		0x0234
++#define SV_TG_SEN_GRAB_PXL	0x0238
++#define SV_TG_SEN_GRAB_LIN	0x023c
++#define SV_TG_FRMSIZE_ST	0x0268
++#define SV_IMGO_FH_BASE		0x0404
++#define SV_MODULE_EN		0x0510
++#define SV_FMT_SEL		0x0514
++#define SV_INT_EN		0x0518
++#define SV_INT_STATUS		0x051c		/* read clear */
++#define SV_SW_CTL		0x0520
++#define SV_IMGO_FBC		0x052c
++#define SV_CLK_EN		0x0530
++
++#define SV_INT_VS1		BIT(0)
++#define SV_INT_TG_ERR		BIT(4)
++#define SV_INT_TG_GBERR		BIT(5)
++#define SV_INT_SOF		BIT(7)
++#define SV_INT_HW_P1_DONE	BIT(10)
++#define SV_INT_IMGO_ERR		BIT(16)
++#define SV_INT_IMGO_OVERRUN	BIT(17)
++#define SV_INT_SW_P1_DONE	BIT(20)
++#define SV_INT_ERRORS		(SV_INT_TG_ERR | SV_INT_TG_GBERR | SV_INT_IMGO_ERR | \
++				 SV_INT_IMGO_OVERRUN)
++
++#define SV_FBC_CNT(v)		((v) & 0x7f)
++#define SV_MAX_HW_BUFS		4
++#define SV_FH_SIZE		SZ_4K
++
++#define CAMSV_MIN_W		64
++#define CAMSV_MIN_H		64
++#define CAMSV_MAX_W		4096
++#define CAMSV_MAX_H		3072
++#define CAMSV_DEF_SETTLE	30
++
++static unsigned int settle = CAMSV_DEF_SETTLE;
++module_param(settle, uint, 0644);
++MODULE_PARM_DESC(settle, "D-PHY HS settle count");
++
++/*
++ * CAMSV output formats for a RAW10 CSI-2 stream:
++ *  - "pak" 8 bit: the 8 most significant bits of each pixel, one byte each;
++ *  - unpacked: one 16-bit little-endian word per pixel, the 10 bits in bits
++ *    13..4 (MODULE_EN bit 3), i.e. a 14-bit Bayer format with 4 zero LSBs.
++ * The hardware's packed 10-bit mode is a continuous little-endian bit
++ * stream (pixel n at bits 10n..10n+9), which is not the MIPI CSI-2 packing
++ * of V4L2_PIX_FMT_S*10P, so it is not offered.
++ */
++struct camsv_fmt {
++	u32 code;
++	u32 fourcc;
++	u8 bpp;		/* bytes per pixel in memory */
++};
++
++static const struct camsv_fmt camsv_fmts[] = {
++	{ MEDIA_BUS_FMT_SBGGR10_1X10, V4L2_PIX_FMT_SBGGR8, 1 },
++	{ MEDIA_BUS_FMT_SGBRG10_1X10, V4L2_PIX_FMT_SGBRG8, 1 },
++	{ MEDIA_BUS_FMT_SGRBG10_1X10, V4L2_PIX_FMT_SGRBG8, 1 },
++	{ MEDIA_BUS_FMT_SRGGB10_1X10, V4L2_PIX_FMT_SRGGB8, 1 },
++	{ MEDIA_BUS_FMT_SBGGR10_1X10, V4L2_PIX_FMT_SBGGR14, 2 },
++	{ MEDIA_BUS_FMT_SGBRG10_1X10, V4L2_PIX_FMT_SGBRG14, 2 },
++	{ MEDIA_BUS_FMT_SGRBG10_1X10, V4L2_PIX_FMT_SGRBG14, 2 },
++	{ MEDIA_BUS_FMT_SRGGB10_1X10, V4L2_PIX_FMT_SRGGB14, 2 },
++};
++
++struct camsv_buffer {
++	struct vb2_v4l2_buffer vb;
++	struct list_head list;
++};
++
++struct mtk_camsv {
++	struct device *dev;
++	void __iomem *sen, *ana, *sv;
++	struct clk_bulk_data *clks;
++	int nclks;
++	struct regulator *va09;
++	struct gpio_desc *mipi_sel;
++	u32 efuse_a, efuse_b;
++	int irq;
++
++	struct media_device mdev;
++	struct v4l2_device v4l2_dev;
++	struct v4l2_async_notifier notifier;
++	struct v4l2_subdev *sensor;
++	struct media_pipeline pipe;
++
++	struct video_device vdev;
++	struct media_pad vpad;
++	struct vb2_queue queue;
++	struct mutex lock;		/* video device and queue */
++	struct v4l2_pix_format fmt;
++	const struct camsv_fmt *cfmt;
++
++	spinlock_t irqlock;		/* buffer lists, hw queue */
++	struct list_head pending;
++	struct list_head hwq;
++	unsigned int hw_cnt;
++	bool streaming;
++	u32 sequence;
++	u64 sof_ns;
++
++	void *fh;
++	dma_addr_t fh_dma;
++};
++
++#define SR(c, o)		readl((c)->sen + (o))
++#define SW(c, o, v)		writel((v), (c)->sen + (o))
++#define SM(c, o, clr, set)	SW(c, o, (SR(c, o) & ~(u32)(clr)) | (set))
++#define AR(c, o)		readl((c)->ana + (o))
++#define AW(c, o, v)		writel((v), (c)->ana + (o))
++#define AM(c, o, clr, set)	AW(c, o, (AR(c, o) & ~(u32)(clr)) | (set))
++#define VR(c, o)		readl((c)->sv + (o))
++#define VW(c, o, v)		writel((v), (c)->sv + (o))
++#define VM(c, o, clr, set)	VW(c, o, (VR(c, o) & ~(u32)(clr)) | (set))
++
++static const struct camsv_fmt *camsv_find_code(u32 code)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(camsv_fmts); i++)
++		if (camsv_fmts[i].code == code)
++			return &camsv_fmts[i];
++	return NULL;
++}
++
++static const struct camsv_fmt *camsv_find_fourcc(u32 fourcc)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(camsv_fmts); i++)
++		if (camsv_fmts[i].fourcc == fourcc)
++			return &camsv_fmts[i];
++	return NULL;
++}
++
++/* ------------------------------------------------------------------------- */
++/* MIPI RX                                                                   */
++
++static void camsv_phya_init(struct mtk_camsv *c, u32 p)
++{
++	u32 r;
++
++	AM(c, p + 4, 0x7, 0x4);
++	AM(c, p + 4, 0x70, 0x40);
++	AM(c, p + 4, 0x700, 0x400);
++	AM(c, p + 4, 0x7000, 0x4000);
++	AM(c, p + 4, 0xf0000, 0x80000);
++	for (r = 0x18; r <= 0x20; r += 4) {
++		AM(c, p + r, 0x30, 0x10);
++		AM(c, p + r, 0x300000, 0x100000);
++	}
++	for (r = 0x18; r <= 0x20; r += 4) {
++		AM(c, p + r, 0xc0, 0x40);
++		AM(c, p + r, 0xc00000, 0x400000);
++	}
++	for (r = 0x18; r <= 0x20; r += 4) {
++		AM(c, p + r, 0, 4);
++		AM(c, p + r, 0, 0x40000);
++	}
++	for (r = 0x18; r <= 0x20; r += 4) {
++		AM(c, p + r, 0xf00, 0x300);
++		AM(c, p + r, 0xf000000, 0x3000000);
++	}
++	AM(c, p + 8, 0x1f, 0x10);
++	AM(c, p + 8, 0x1f00, 0x1000);
++	AM(c, p + 8, 0x1f0000, 0x100000);
++	AM(c, p + 8, 0x1f000000, 0x10000000);
++	AM(c, p + 0xc, 0x1f, 0x10);
++	AM(c, p + 0xc, 0x1f00, 0x1000);
++	for (r = 0x30; r <= 0x3c; r += 0xc) {
++		AM(c, p + r, 0x1f, 8);
++		AM(c, p + r, 0x1f00, 0x800);
++		AM(c, p + r, 0x1f0000, 0x80000);
++	}
++	AM(c, p + 0x28, 0, 1);
++	AM(c, p + 0x34, 0, 1);
++	AM(c, p + 0x30, 0x1f000000, 0x1000000);
++	AM(c, p + 0x3c, 0x1f000000, 0x1000000);
++}
++
++/* Per-chip termination/offset trim from eFuse (devinfo words 116/117) */
++static void camsv_efuse_one(struct mtk_camsv *c, u32 p, u32 v, bool hi)
++{
++	u32 a = hi ? 27 : 12, b = hi ? 22 : 7, s = hi ? 17 : 2;
++
++	AM(c, p + 8, 0x1f, (v >> a) & 0x1f);
++	AM(c, p + 8, 0x1f00, ((v >> a) & 0x1f) << 8);
++	AM(c, p + 8, 0x1f0000, ((v >> b) & 0x1f) << 16);
++	AM(c, p + 8, 0x1f000000, ((v >> b) & 0x1f) << 24);
++	AM(c, p + 0xc, 0x1f, (v >> s) & 0x1f);
++	AM(c, p + 0xc, 0x1f00, ((v >> s) & 0x1f) << 8);
++}
++
++static void camsv_phya_power_on(struct mtk_camsv *c, u32 p)
++{
++	unsigned int i;
++	u32 r;
++
++	for (r = 0x18; r <= 0x20; r += 4)
++		AM(c, p + r, 0x10001, 0);
++	AM(c, p, 0xc, 0);
++	usleep_range(200, 300);
++	AM(c, p, 0, 8);
++	udelay(30);
++	AM(c, p, 0, 4);
++	udelay(1);
++	for (r = 0x18; r <= 0x20; r += 4)
++		AM(c, p + r, 0, 0x10001);
++	udelay(1);
++	for (i = 0; i < 100 && (~AR(c, p + 0x48) & 0x29); i++)
++		udelay(30);
++	if (~AR(c, p + 0x48) & 0x29)
++		dev_warn(c->dev, "MIPI RX %#x calibration timeout (%#x)\n", p,
++			 AR(c, p + 0x48));
++}
++
++static void camsv_rx_start(struct mtk_camsv *c, u32 dt)
++{
++	u32 r;
++
++	camsv_phya_init(c, ANA_CSI2A);
++	camsv_phya_init(c, ANA_CSI2B);
++	if (c->efuse_a && c->efuse_b) {
++		camsv_efuse_one(c, ANA_CSI2A, c->efuse_a, false);
++		camsv_efuse_one(c, ANA_CSI2B, c->efuse_b, true);
++	}
++
++	/* D-PHY lane init: settle count */
++	for (r = 0x20; r <= 0x2c; r += 4) {
++		AM(c, ANA_DPHY2 + r, 0xff0000, 0x200000);
++		AM(c, ANA_DPHY2 + r, 0xff00, (settle & 0xff) << 8);
++		AM(c, ANA_DPHY2 + r, 0, 0x20000000);
++	}
++	AM(c, ANA_CPHY2 + 0x18, 0, 0x10);
++
++	/* SENINF5 CSI-2 receiver, D-PHY */
++	SM(c, SEN_CSI2 + 0x10, 0, 0x100);
++	SM(c, SEN_CSI2 + 8, 0x7ff, 0);
++	SM(c, SEN_CSI2 + 4, 1, 0);
++	SM(c, SEN_CSI2 + 0xc0, 0, 0x80000000);
++	SW(c, SEN_CSI2, 3);
++	/* accept data type dt in DI slot 0, VC 0 */
++	SW(c, SEN_CSI2 + 0x64, 0);
++	SW(c, SEN_CSI2 + 0x68, 0);
++	SW(c, SEN_CSI2 + 0x6c, 0);
++	SW(c, SEN_CSI2 + 0x20, (SR(c, SEN_CSI2 + 0x20) & 0xffc0c0ce) | (dt << 16) | 0x11);
++	for (r = 0x24; r <= 0x34; r += 4)
++		SM(c, SEN_CSI2 + r, 0x31, 0);
++	SM(c, SEN_CTRL + 0x10, 0, 1);
++	SM(c, SEN_CTRL, 0, 1);
++	/* CSI2 port in D-PHY mode */
++	SM(c, SEN_TOP_PHY, 2, 0);
++	SM(c, SEN_TOP_PHY, 0, 1);
++
++	/* analog front end: port 2 = CSI2A + CSI2B together */
++	AM(c, ANA_CSI2A, 1, 0);
++	AM(c, ANA_CSI2B, 1, 0);
++	AM(c, ANA_CSI2A, 0x120, 0x800);
++	AM(c, ANA_CSI2B, 0x920, 0);
++	AM(c, ANA_CSI2A, 0, 0x1240);
++	AM(c, ANA_CSI2B, 0, 0x1240);
++	camsv_phya_power_on(c, ANA_CSI2A);
++	camsv_phya_power_on(c, ANA_CSI2B);
++
++	/* D-PHY lane selection and enable: clock + 2 data lanes */
++	AM(c, ANA_DPHY2 + 4, 0x70000, 0);
++	AM(c, ANA_DPHY2 + 4, 0x700, 0x100);
++	AM(c, ANA_DPHY2 + 4, 0x7, 0x2);
++	AM(c, ANA_DPHY2 + 4, 0x7000, 0x3000);
++	AM(c, ANA_DPHY2 + 4, 0x700000, 0x400000);
++	AM(c, ANA_DPHY2, 0, 0xf01);
++	AM(c, ANA_DPHY2, 2, 0);
++	AM(c, ANA_DPHY2 + 4, 0, 0x80000000);
++
++	/* seninf mux 1 <- SENINF5, MIPI source, 1 pixel/clock */
++	SM(c, SEN_TOP_MUX, 0xf00, SEN_IDX << 8);
++	SM(c, SEN_MUX1 + 4, 0xf, SEN_MUX_SRC_MIPI);
++	SM(c, SEN_MUX1 + 4, 0x300, 0);
++	SM(c, SEN_MUX1 + 8, 0x30000, 0);
++	r = SR(c, SEN_MUX1);
++	SW(c, SEN_MUX1, r | 6);
++	SW(c, SEN_MUX1, r & ~6u);
++	SM(c, SEN_MUX1, 0, 1);
++	/* cam mux 2 (CAMSV0) <- seninf mux 1 */
++	SM(c, SEN_CAM_MUX_CTRL, 0xff0000, 1 << 16);
++	SM(c, SEN_CAM_MUX2_CHK, 3, 0);
++}
++
++static void camsv_rx_stop(struct mtk_camsv *c)
++{
++	SM(c, SEN_CAM_MUX_EN, BIT(2), 0);
++	SM(c, SEN_MUX1, 1, 0);
++	SM(c, SEN_CTRL, 1, 0);
++	SW(c, SEN_CSI2, 0);
++	AM(c, ANA_CSI2A, 0xc, 0);
++	AM(c, ANA_CSI2B, 0xc, 0);
++	AM(c, ANA_DPHY2, 0xf03, 0);
++}
++
++/* ------------------------------------------------------------------------- */
++/* CAMSV DMA                                                                 */
++
++static void camsv_hw_enqueue(struct mtk_camsv *c, struct camsv_buffer *b)
++{
++	dma_addr_t addr = vb2_dma_contig_plane_dma_addr(&b->vb.vb2_buf, 0);
++
++	VW(c, SV_FBC_ENQ_ADDR, lower_32_bits(addr));
++	VW(c, SV_IMGO_FH_BASE, lower_32_bits(c->fh_dma));
++	VM(c, SV_IMGO_FBC, 0, 1);
++	list_add_tail(&b->list, &c->hwq);
++	c->hw_cnt++;
++}
++
++/* irqlock held */
++static void camsv_hw_fill(struct mtk_camsv *c)
++{
++	struct camsv_buffer *b;
++
++	while (c->hw_cnt < SV_MAX_HW_BUFS && !list_empty(&c->pending)) {
++		b = list_first_entry(&c->pending, struct camsv_buffer, list);
++		list_del(&b->list);
++		camsv_hw_enqueue(c, b);
++	}
++}
++
++static void camsv_dma_start(struct mtk_camsv *c)
++{
++	u32 bpl = c->fmt.bytesperline, h = c->fmt.height;
++	struct camsv_buffer *b;
++	unsigned long flags;
++	unsigned int i;
++
++	VW(c, SV_SW_CTL, 4);
++	VW(c, SV_SW_CTL, 0);
++	VW(c, SV_SW_CTL, 1);
++	for (i = 0; i < 10000 && (VR(c, SV_SW_CTL) & 3) != 3; i++)
++		udelay(1);
++	VW(c, SV_SW_CTL, 0);
++	VM(c, SV_MODULE_EN, 0, 1 | 0x40000000);
++	VW(c, SV_FMT_SEL, 1);				/* TG: RAW10 input */
++	VW(c, SV_INT_EN, SV_INT_VS1 | SV_INT_SOF | SV_INT_HW_P1_DONE | SV_INT_SW_P1_DONE |
++	   SV_INT_ERRORS);
++	VM(c, SV_MODULE_EN, 0x20, 0);
++	VM(c, SV_MODULE_EN, 8, 4);
++	if (c->cfmt->bpp == 2)
++		VM(c, SV_MODULE_EN, 0, 8);		/* unpacked, 16 bit/pixel */
++	VM(c, 0x54c, 7, 0);				/* PAK: 8 bit unless unpacked */
++	VM(c, 0x54c, 0x30, 0);
++	VW(c, 0x400, 0);
++	VM(c, 0x3b0, 0x80000000, 0);
++	VW(c, 0x3c4, 0xffffffff);
++	VM(c, 0x18, 0, 0x61000000);
++	VM(c, SV_TG_SEN_MODE, 1, 0);
++	VM(c, SV_TG_SEN_MODE, 0x60000, 0);
++	VW(c, 0x2a4, 0);
++	VM(c, SV_TG_SEN_MODE, 0, 0x10000);
++	VM(c, SV_TG_VF_CON, 2, 0);
++	VM(c, SV_TG_SEN_MODE, 0x2002, 0);
++	VW(c, SV_TG_SEN_GRAB_PXL, c->fmt.width << 16);
++	VW(c, SV_TG_SEN_GRAB_LIN, h << 16);
++	VW(c, SV_IMGO_XSIZE, bpl - 1);
++	VW(c, SV_IMGO_YSIZE, h - 1);
++	VW(c, SV_IMGO_STRIDE, bpl | 0x1010000);
++	VW(c, 0x48, 0);
++	VW(c, 0x3c, 0x80000080);
++	VW(c, 0x40, 0x20002);
++	VW(c, 0x44, 0x20002);
++	VW(c, SV_FBC_CTL1, 0);
++	VM(c, SV_FBC_CTL1, 0, 0x10000);			/* FBC_MODE: queue */
++	VW(c, 0x28, 0);
++
++	spin_lock_irqsave(&c->irqlock, flags);
++	b = list_first_entry_or_null(&c->pending, struct camsv_buffer, list);
++	if (b)
++		VW(c, SV_IMGO_BASE,
++		   lower_32_bits(vb2_dma_contig_plane_dma_addr(&b->vb.vb2_buf, 0)));
++	VM(c, SV_CLK_EN, 0, 1 | 4 | 0x8000);
++	VM(c, SV_MODULE_EN, 0, 0x10);			/* IMGO */
++	VM(c, SV_FBC_CTL1, 0xff000000, 0);
++	VM(c, SV_FBC_CTL1, 0, 0x8000);			/* FBC_EN */
++	VM(c, SV_FBC_CTL1, 0, 0x400000);
++	c->hw_cnt = 0;
++	camsv_hw_fill(c);
++	c->streaming = true;
++	spin_unlock_irqrestore(&c->irqlock, flags);
++
++	SM(c, SEN_CAM_MUX_EN, 0, BIT(2));
++	VM(c, SV_TG_SEN_MODE, 0, 1);
++	VM(c, SV_TG_VF_CON, 0, 1);
++}
++
++static void camsv_dma_stop(struct mtk_camsv *c)
++{
++	unsigned long flags;
++
++	VM(c, SV_TG_VF_CON, 1, 0);
++	/* let the current frame end; long exposures can take up to ~0.5 s */
++	msleep(100);
++	spin_lock_irqsave(&c->irqlock, flags);
++	c->streaming = false;
++	VW(c, SV_INT_EN, 0);
++	spin_unlock_irqrestore(&c->irqlock, flags);
++	VM(c, SV_TG_SEN_MODE, 1, 0);
++	VW(c, SV_MODULE_EN, 0);
++	VW(c, SV_CLK_EN, 0);
++	VW(c, SV_SW_CTL, 4);
++	usleep_range(1000, 2000);
++	VW(c, SV_SW_CTL, 0);
++}
++
++static irqreturn_t camsv_irq(int irq, void *data)
++{
++	struct mtk_camsv *c = data;
++	struct camsv_buffer *b;
++	u32 st, avail;
++	int done;
++
++	st = VR(c, SV_INT_STATUS);
++	if (!st)
++		return IRQ_NONE;
++
++	spin_lock(&c->irqlock);
++	if (!c->streaming)
++		goto out;
++
++	if (st & SV_INT_SW_P1_DONE) {
++		avail = SV_FBC_CNT(VR(c, SV_FBC_CTL2));
++		done = (int)c->hw_cnt - (int)avail;
++		while (done-- > 0 && !list_empty(&c->hwq)) {
++			b = list_first_entry(&c->hwq, struct camsv_buffer, list);
++			list_del(&b->list);
++			c->hw_cnt--;
++			b->vb.vb2_buf.timestamp = c->sof_ns;
++			b->vb.sequence = c->sequence ? c->sequence - 1 : 0;
++			b->vb.field = V4L2_FIELD_NONE;
++			vb2_buffer_done(&b->vb.vb2_buf, VB2_BUF_STATE_DONE);
++		}
++		camsv_hw_fill(c);
++	}
++	if (st & SV_INT_SOF) {
++		c->sof_ns = ktime_get_ns();
++		c->sequence++;
++	}
++	if (st & SV_INT_ERRORS)
++		dev_warn_ratelimited(c->dev, "CAMSV error %#x (frame size %#x)\n", st,
++				     VR(c, SV_TG_FRMSIZE_ST));
++out:
++	spin_unlock(&c->irqlock);
++	return IRQ_HANDLED;
++}
++
++/* ------------------------------------------------------------------------- */
++/* Power                                                                     */
++
++static int camsv_power_on(struct mtk_camsv *c)
++{
++	int ret;
++
++	ret = pm_runtime_resume_and_get(c->dev);
++	if (ret)
++		return ret;
++	if (c->va09) {
++		ret = regulator_enable(c->va09);
++		if (ret)
++			goto err_pm;
++		usleep_range(200, 300);
++	}
++	ret = clk_bulk_prepare_enable(c->nclks, c->clks);
++	if (ret)
++		goto err_reg;
++	gpiod_set_value_cansleep(c->mipi_sel, 1);
++	return 0;
++
++err_reg:
++	if (c->va09)
++		regulator_disable(c->va09);
++err_pm:
++	pm_runtime_put(c->dev);
++	return ret;
++}
++
++static void camsv_power_off(struct mtk_camsv *c)
++{
++	gpiod_set_value_cansleep(c->mipi_sel, 0);
++	clk_bulk_disable_unprepare(c->nclks, c->clks);
++	if (c->va09)
++		regulator_disable(c->va09);
++	pm_runtime_put(c->dev);
++}
++
++/* ------------------------------------------------------------------------- */
++/* vb2                                                                       */
++
++static int camsv_queue_setup(struct vb2_queue *q, unsigned int *nbuf, unsigned int *nplanes,
++			     unsigned int sizes[], struct device *alloc_devs[])
++{
++	struct mtk_camsv *c = vb2_get_drv_priv(q);
++
++	if (*nplanes)
++		return sizes[0] < c->fmt.sizeimage ? -EINVAL : 0;
++	*nplanes = 1;
++	sizes[0] = c->fmt.sizeimage;
++	return 0;
++}
++
++static int camsv_buf_prepare(struct vb2_buffer *vb)
++{
++	struct mtk_camsv *c = vb2_get_drv_priv(vb->vb2_queue);
++
++	if (vb2_plane_size(vb, 0) < c->fmt.sizeimage)
++		return -EINVAL;
++	if (upper_32_bits(vb2_dma_contig_plane_dma_addr(vb, 0)))
++		return -EINVAL;
++	vb2_set_plane_payload(vb, 0, c->fmt.sizeimage);
++	return 0;
++}
++
++static void camsv_buf_queue(struct vb2_buffer *vb)
++{
++	struct mtk_camsv *c = vb2_get_drv_priv(vb->vb2_queue);
++	struct camsv_buffer *b = container_of(to_vb2_v4l2_buffer(vb), struct camsv_buffer, vb);
++	unsigned long flags;
++
++	spin_lock_irqsave(&c->irqlock, flags);
++	list_add_tail(&b->list, &c->pending);
++	if (c->streaming)
++		camsv_hw_fill(c);
++	spin_unlock_irqrestore(&c->irqlock, flags);
++}
++
++static void camsv_return_all(struct mtk_camsv *c, enum vb2_buffer_state state)
++{
++	struct camsv_buffer *b, *n;
++	unsigned long flags;
++
++	spin_lock_irqsave(&c->irqlock, flags);
++	list_for_each_entry_safe(b, n, &c->hwq, list) {
++		list_del(&b->list);
++		vb2_buffer_done(&b->vb.vb2_buf, state);
++	}
++	list_for_each_entry_safe(b, n, &c->pending, list) {
++		list_del(&b->list);
++		vb2_buffer_done(&b->vb.vb2_buf, state);
++	}
++	c->hw_cnt = 0;
++	spin_unlock_irqrestore(&c->irqlock, flags);
++}
++
++static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
++{
++	struct mtk_camsv *c = vb2_get_drv_priv(q);
++	int ret;
++
++	if (!c->sensor) {
++		ret = -ENODEV;
++		goto err_ret;
++	}
++	ret = video_device_pipeline_start(&c->vdev, &c->pipe);
++	if (ret)
++		goto err_ret;
++	ret = camsv_power_on(c);
++	if (ret)
++		goto err_pipe;
++	/* sensor powered (lanes in LP-11) before the receiver calibrates */
++	ret = pm_runtime_resume_and_get(c->sensor->dev);
++	if (ret)
++		goto err_power;
++
++	c->sequence = 0;
++	c->sof_ns = 0;
++	camsv_rx_start(c, 0x2b);		/* RAW10 */
++	camsv_dma_start(c);
++
++	ret = v4l2_subdev_call(c->sensor, video, s_stream, 1);
++	if (ret) {
++		dev_err(c->dev, "sensor stream on: %d\n", ret);
++		goto err_hw;
++	}
++	return 0;
++
++err_hw:
++	camsv_dma_stop(c);
++	camsv_rx_stop(c);
++	pm_runtime_put(c->sensor->dev);
++err_power:
++	camsv_power_off(c);
++err_pipe:
++	video_device_pipeline_stop(&c->vdev);
++err_ret:
++	camsv_return_all(c, VB2_BUF_STATE_QUEUED);
++	return ret;
++}
++
++static void camsv_stop_streaming(struct vb2_queue *q)
++{
++	struct mtk_camsv *c = vb2_get_drv_priv(q);
++
++	v4l2_subdev_call(c->sensor, video, s_stream, 0);
++	camsv_dma_stop(c);
++	camsv_rx_stop(c);
++	pm_runtime_put(c->sensor->dev);
++	camsv_power_off(c);
++	video_device_pipeline_stop(&c->vdev);
++	camsv_return_all(c, VB2_BUF_STATE_ERROR);
++}
++
++static const struct vb2_ops camsv_vb2_ops = {
++	.queue_setup = camsv_queue_setup,
++	.buf_prepare = camsv_buf_prepare,
++	.buf_queue = camsv_buf_queue,
++	.start_streaming = camsv_start_streaming,
++	.stop_streaming = camsv_stop_streaming,
++};
++
++/* ------------------------------------------------------------------------- */
++/* V4L2 video node                                                           */
++
++static void camsv_try_fmt(struct v4l2_pix_format *pix)
++{
++	if (!camsv_find_fourcc(pix->pixelformat))
++		pix->pixelformat = camsv_fmts[0].fourcc;
++	pix->width = clamp_t(u32, ALIGN(pix->width, 8), CAMSV_MIN_W, CAMSV_MAX_W);
++	pix->height = clamp_t(u32, pix->height, CAMSV_MIN_H, CAMSV_MAX_H);
++	pix->field = V4L2_FIELD_NONE;
++	pix->bytesperline = pix->width * camsv_find_fourcc(pix->pixelformat)->bpp;
++	pix->sizeimage = pix->bytesperline * pix->height;
++	pix->colorspace = V4L2_COLORSPACE_RAW;
++	pix->ycbcr_enc = V4L2_YCBCR_ENC_DEFAULT;
++	pix->quantization = V4L2_QUANTIZATION_FULL_RANGE;
++	pix->xfer_func = V4L2_XFER_FUNC_NONE;
++}
++
++static int camsv_querycap(struct file *file, void *fh, struct v4l2_capability *cap)
++{
++	strscpy(cap->driver, CAMSV_DRV_NAME, sizeof(cap->driver));
++	strscpy(cap->card, "MediaTek MT6785 CAMSV", sizeof(cap->card));
++	return 0;
++}
++
++static int camsv_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
++{
++	unsigned int i, n = 0;
++
++	for (i = 0; i < ARRAY_SIZE(camsv_fmts); i++) {
++		if (f->mbus_code && camsv_fmts[i].code != f->mbus_code)
++			continue;
++		if (n++ == f->index) {
++			f->pixelformat = camsv_fmts[i].fourcc;
++			return 0;
++		}
++	}
++	return -EINVAL;
++}
++
++static int camsv_g_fmt(struct file *file, void *fh, struct v4l2_format *f)
++{
++	struct mtk_camsv *c = video_drvdata(file);
++
++	f->fmt.pix = c->fmt;
++	return 0;
++}
++
++static int camsv_try_fmt_vid(struct file *file, void *fh, struct v4l2_format *f)
++{
++	camsv_try_fmt(&f->fmt.pix);
++	return 0;
++}
++
++static int camsv_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
++{
++	struct mtk_camsv *c = video_drvdata(file);
++
++	if (vb2_is_busy(&c->queue))
++		return -EBUSY;
++	camsv_try_fmt(&f->fmt.pix);
++	c->fmt = f->fmt.pix;
++	c->cfmt = camsv_find_fourcc(c->fmt.pixelformat);
++	return 0;
++}
++
++static int camsv_enum_framesizes(struct file *file, void *fh, struct v4l2_frmsizeenum *fs)
++{
++	if (fs->index || !camsv_find_fourcc(fs->pixel_format))
++		return -EINVAL;
++	fs->type = V4L2_FRMSIZE_TYPE_STEPWISE;
++	fs->stepwise.min_width = CAMSV_MIN_W;
++	fs->stepwise.max_width = CAMSV_MAX_W;
++	fs->stepwise.step_width = 8;
++	fs->stepwise.min_height = CAMSV_MIN_H;
++	fs->stepwise.max_height = CAMSV_MAX_H;
++	fs->stepwise.step_height = 1;
++	return 0;
++}
++
++static const struct v4l2_ioctl_ops camsv_ioctl_ops = {
++	.vidioc_querycap = camsv_querycap,
++	.vidioc_enum_fmt_vid_cap = camsv_enum_fmt,
++	.vidioc_g_fmt_vid_cap = camsv_g_fmt,
++	.vidioc_s_fmt_vid_cap = camsv_s_fmt,
++	.vidioc_try_fmt_vid_cap = camsv_try_fmt_vid,
++	.vidioc_enum_framesizes = camsv_enum_framesizes,
++	.vidioc_reqbufs = vb2_ioctl_reqbufs,
++	.vidioc_create_bufs = vb2_ioctl_create_bufs,
++	.vidioc_prepare_buf = vb2_ioctl_prepare_buf,
++	.vidioc_querybuf = vb2_ioctl_querybuf,
++	.vidioc_qbuf = vb2_ioctl_qbuf,
++	.vidioc_dqbuf = vb2_ioctl_dqbuf,
++	.vidioc_expbuf = vb2_ioctl_expbuf,
++	.vidioc_streamon = vb2_ioctl_streamon,
++	.vidioc_streamoff = vb2_ioctl_streamoff,
++};
++
++static const struct v4l2_file_operations camsv_fops = {
++	.owner = THIS_MODULE,
++	.open = v4l2_fh_open,
++	.release = vb2_fop_release,
++	.unlocked_ioctl = video_ioctl2,
++	.mmap = vb2_fop_mmap,
++	.poll = vb2_fop_poll,
++};
++
++static int camsv_link_validate(struct media_link *link)
++{
++	struct video_device *vdev = media_entity_to_video_device(link->sink->entity);
++	struct mtk_camsv *c = video_get_drvdata(vdev);
++	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(link->source->entity);
++	struct v4l2_subdev_format sf = {
++		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
++		.pad = link->source->index,
++	};
++	int ret;
++
++	ret = v4l2_subdev_call_state_active(sd, pad, get_fmt, &sf);
++	if (ret)
++		return ret;
++	if (!camsv_find_code(sf.format.code))
++		return -EPIPE;
++	if (sf.format.width != c->fmt.width || sf.format.height != c->fmt.height ||
++	    sf.format.code != c->cfmt->code) {
++		dev_dbg(c->dev, "format mismatch: sensor %ux%u %#x, video %ux%u %#x\n",
++			sf.format.width, sf.format.height, sf.format.code,
++			c->fmt.width, c->fmt.height, c->cfmt->code);
++		return -EPIPE;
++	}
++	return 0;
++}
++
++static const struct media_entity_operations camsv_entity_ops = {
++	.link_validate = camsv_link_validate,
++};
++
++/* ------------------------------------------------------------------------- */
++/* Sensor binding                                                            */
++
++static int camsv_notify_bound(struct v4l2_async_notifier *nf, struct v4l2_subdev *sd,
++			      struct v4l2_async_connection *asc)
++{
++	struct mtk_camsv *c = container_of(nf, struct mtk_camsv, notifier);
++	int pad, ret;
++
++	pad = media_entity_get_fwnode_pad(&sd->entity, asc->match.fwnode, MEDIA_PAD_FL_SOURCE);
++	if (pad < 0)
++		return pad;
++	ret = media_create_pad_link(&sd->entity, pad, &c->vdev.entity, 0,
++				    MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
++	if (ret)
++		return ret;
++	c->sensor = sd;
++	return 0;
++}
++
++static void camsv_notify_unbind(struct v4l2_async_notifier *nf, struct v4l2_subdev *sd,
++				struct v4l2_async_connection *asc)
++{
++	struct mtk_camsv *c = container_of(nf, struct mtk_camsv, notifier);
++
++	c->sensor = NULL;
++}
++
++static int camsv_notify_complete(struct v4l2_async_notifier *nf)
++{
++	struct mtk_camsv *c = container_of(nf, struct mtk_camsv, notifier);
++
++	return v4l2_device_register_subdev_nodes(&c->v4l2_dev);
++}
++
++static const struct v4l2_async_notifier_operations camsv_notify_ops = {
++	.bound = camsv_notify_bound,
++	.unbind = camsv_notify_unbind,
++	.complete = camsv_notify_complete,
++};
++
++static int camsv_parse_endpoint(struct mtk_camsv *c)
++{
++	struct v4l2_fwnode_endpoint vep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++	struct v4l2_async_connection *asc;
++	struct fwnode_handle *ep;
++	int ret;
++
++	ep = fwnode_graph_get_endpoint_by_id(dev_fwnode(c->dev), 0, 0, 0);
++	if (!ep)
++		return dev_err_probe(c->dev, -ENODEV, "no endpoint\n");
++	ret = v4l2_fwnode_endpoint_parse(ep, &vep);
++	if (ret) {
++		fwnode_handle_put(ep);
++		return dev_err_probe(c->dev, ret, "bad endpoint\n");
++	}
++	if (vep.bus.mipi_csi2.num_data_lanes != 2) {
++		fwnode_handle_put(ep);
++		return dev_err_probe(c->dev, -EINVAL, "only 2 data lanes supported\n");
++	}
++	asc = v4l2_async_nf_add_fwnode_remote(&c->notifier, ep, struct v4l2_async_connection);
++	fwnode_handle_put(ep);
++	return PTR_ERR_OR_ZERO(asc);
++}
++
++static void camsv_read_efuse(struct mtk_camsv *c)
++{
++	struct device_node *np = of_find_node_by_path("/chosen");
++	const __le32 *p;
++	int len;
++
++	if (!np)
++		return;
++	p = of_get_property(np, "atag,devinfo", &len);
++	if (p && len >= 118 * 4) {
++		c->efuse_a = le32_to_cpu(p[116]);
++		c->efuse_b = le32_to_cpu(p[117]);
++	}
++	of_node_put(np);
++}
++
++/* ------------------------------------------------------------------------- */
++
++static int camsv_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct video_device *vdev;
++	struct mtk_camsv *c;
++	struct vb2_queue *q;
++	int ret;
++
++	c = devm_kzalloc(dev, sizeof(*c), GFP_KERNEL);
++	if (!c)
++		return -ENOMEM;
++	c->dev = dev;
++	mutex_init(&c->lock);
++	spin_lock_init(&c->irqlock);
++	INIT_LIST_HEAD(&c->pending);
++	INIT_LIST_HEAD(&c->hwq);
++	platform_set_drvdata(pdev, c);
++
++	c->sen = devm_platform_ioremap_resource_byname(pdev, "seninf");
++	if (IS_ERR(c->sen))
++		return PTR_ERR(c->sen);
++	c->ana = devm_platform_ioremap_resource_byname(pdev, "mipi-rx");
++	if (IS_ERR(c->ana))
++		return PTR_ERR(c->ana);
++	c->sv = devm_platform_ioremap_resource_byname(pdev, "camsv");
++	if (IS_ERR(c->sv))
++		return PTR_ERR(c->sv);
++	c->irq = platform_get_irq(pdev, 0);
++	if (c->irq < 0)
++		return c->irq;
++
++	c->nclks = devm_clk_bulk_get_all(dev, &c->clks);
++	if (c->nclks < 0)
++		return dev_err_probe(dev, c->nclks, "clocks\n");
++	c->va09 = devm_regulator_get_optional(dev, "va09");
++	if (IS_ERR(c->va09)) {
++		if (PTR_ERR(c->va09) != -ENODEV)
++			return dev_err_probe(dev, PTR_ERR(c->va09), "va09\n");
++		c->va09 = NULL;
++	}
++	c->mipi_sel = devm_gpiod_get_optional(dev, "mipi-switch", GPIOD_OUT_LOW);
++	if (IS_ERR(c->mipi_sel))
++		return dev_err_probe(dev, PTR_ERR(c->mipi_sel), "mipi-switch gpio\n");
++	camsv_read_efuse(c);
++
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++	vb2_dma_contig_set_max_seg_size(dev, DMA_BIT_MASK(32));
++	c->fh = dmam_alloc_coherent(dev, SV_FH_SIZE, &c->fh_dma, GFP_KERNEL);
++	if (!c->fh)
++		return -ENOMEM;
++	if (upper_32_bits(c->fh_dma))
++		return -EINVAL;
++
++	ret = devm_request_irq(dev, c->irq, camsv_irq, 0, dev_name(dev), c);
++	if (ret)
++		return ret;
++
++	devm_pm_runtime_enable(dev);
++
++	c->mdev.dev = dev;
++	strscpy(c->mdev.model, CAMSV_DRV_NAME, sizeof(c->mdev.model));
++	media_device_init(&c->mdev);
++	c->v4l2_dev.mdev = &c->mdev;
++	ret = v4l2_device_register(dev, &c->v4l2_dev);
++	if (ret)
++		goto err_mdev;
++
++	c->fmt.pixelformat = camsv_fmts[0].fourcc;
++	c->fmt.width = 1632;
++	c->fmt.height = 1224;
++	camsv_try_fmt(&c->fmt);
++	c->cfmt = &camsv_fmts[0];
++
++	q = &c->queue;
++	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++	q->io_modes = VB2_MMAP | VB2_DMABUF;
++	q->drv_priv = c;
++	q->buf_struct_size = sizeof(struct camsv_buffer);
++	q->ops = &camsv_vb2_ops;
++	q->mem_ops = &vb2_dma_contig_memops;
++	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
++	q->min_queued_buffers = 1;
++	q->lock = &c->lock;
++	q->dev = dev;
++	ret = vb2_queue_init(q);
++	if (ret)
++		goto err_v4l2;
++
++	vdev = &c->vdev;
++	strscpy(vdev->name, "mtk-camsv0", sizeof(vdev->name));
++	vdev->fops = &camsv_fops;
++	vdev->ioctl_ops = &camsv_ioctl_ops;
++	vdev->release = video_device_release_empty;
++	vdev->v4l2_dev = &c->v4l2_dev;
++	vdev->queue = q;
++	vdev->lock = &c->lock;
++	vdev->vfl_dir = VFL_DIR_RX;
++	vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING | V4L2_CAP_IO_MC;
++	vdev->entity.ops = &camsv_entity_ops;
++	vdev->entity.function = MEDIA_ENT_F_IO_V4L;
++	c->vpad.flags = MEDIA_PAD_FL_SINK | MEDIA_PAD_FL_MUST_CONNECT;
++	ret = media_entity_pads_init(&vdev->entity, 1, &c->vpad);
++	if (ret)
++		goto err_v4l2;
++	video_set_drvdata(vdev, c);
++	ret = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
++	if (ret)
++		goto err_entity;
++
++	v4l2_async_nf_init(&c->notifier, &c->v4l2_dev);
++	c->notifier.ops = &camsv_notify_ops;
++	ret = camsv_parse_endpoint(c);
++	if (ret)
++		goto err_nf;
++	ret = v4l2_async_nf_register(&c->notifier);
++	if (ret)
++		goto err_nf;
++
++	ret = media_device_register(&c->mdev);
++	if (ret)
++		goto err_nf_unreg;
++
++	dev_info(dev, "CAMSV0 on CSI2 port 2 (efuse %#x %#x, %d clocks%s)\n",
++		 c->efuse_a, c->efuse_b, c->nclks, c->va09 ? ", va09" : "");
++	return 0;
++
++err_nf_unreg:
++	v4l2_async_nf_unregister(&c->notifier);
++err_nf:
++	v4l2_async_nf_cleanup(&c->notifier);
++	video_unregister_device(vdev);
++err_entity:
++	media_entity_cleanup(&vdev->entity);
++err_v4l2:
++	v4l2_device_unregister(&c->v4l2_dev);
++err_mdev:
++	media_device_cleanup(&c->mdev);
++	return ret;
++}
++
++static void camsv_remove(struct platform_device *pdev)
++{
++	struct mtk_camsv *c = platform_get_drvdata(pdev);
++
++	media_device_unregister(&c->mdev);
++	v4l2_async_nf_unregister(&c->notifier);
++	v4l2_async_nf_cleanup(&c->notifier);
++	video_unregister_device(&c->vdev);
++	media_entity_cleanup(&c->vdev.entity);
++	v4l2_device_unregister(&c->v4l2_dev);
++	media_device_cleanup(&c->mdev);
++}
++
++static const struct of_device_id camsv_of_match[] = {
++	{ .compatible = "mediatek,mt6785-camsv" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, camsv_of_match);
++
++static struct platform_driver camsv_driver = {
++	.probe = camsv_probe,
++	.remove = camsv_remove,
++	.driver = {
++		.name = CAMSV_DRV_NAME,
++		.of_match_table = camsv_of_match,
++	},
++};
++module_platform_driver(camsv_driver);
++
++MODULE_DESCRIPTION("MediaTek MT6785 SENINF/CAMSV raw capture");
++MODULE_LICENSE("GPL");
+-- 
+2.53.0
+

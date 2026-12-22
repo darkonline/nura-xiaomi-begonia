@@ -1,0 +1,40 @@
+From 95c5c566f1d72dc7e1a31df2b477ef25ac37c8c0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 03:46:48 +0400
+Subject: [PATCH] power: supply: mtk_battery: Use LK swocv for initial SOC
+ after power-off
+
+PTIM is sampled under boot load and reads ~0.25 V low, giving e.g.
+70% instead of ~90% after a real power-off. Use the light-load voltage
+measured by LK (atag,fg_swocv_v) when it is within 3.0-4.5 V.
+---
+ drivers/power/supply/mtk_battery_algo.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index 60215992b..1d9c77865 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -1203,6 +1203,19 @@ void fgr_dod_init(struct mtk_battery *gm)
+ 	init_swocv = gauge_get_int_property(gm, GAUGE_PROP_PTIM_BATTERY_VOLTAGE)
+ 		* 10;
+ 
++	/*
++	 * PTIM is sampled while the kernel boots under heavy load and reads
++	 * up to ~0.25 V below the open-circuit voltage, so the initial SOC
++	 * after a real power-off comes out far too low. LK measures the
++	 * battery under light load and passes it in atag,fg_swocv_v (0.1 mV,
++	 * same unit as init_swocv): prefer it when it looks sane.
++	 */
++	if (gm->ptim_lk_v > 30000 && gm->ptim_lk_v < 45000) {
++		bm_err(gm, "[%s] using LK swocv %d instead of PTIM %d\n",
++			__func__, gm->ptim_lk_v, init_swocv);
++		init_swocv = gm->ptim_lk_v;
++	}
++
+ 	if (algo->rtc_ui_soc == 0 || con0_soc == 0) {
+ 		algo->rtc_ui_soc = OCV_to_SOC_c(gm, init_swocv);
+ 		algo->fg_c_d0_soc = algo->rtc_ui_soc;
+-- 
+2.53.0
+

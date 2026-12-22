@@ -1,0 +1,11 @@
+[Unit]
+Description=Suspend while the screen is off (begonia)
+After=systemd-logind.service ModemManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/begonia-autosleep.sh
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

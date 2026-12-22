@@ -1,0 +1,2 @@
+# begonia: STK3332 ALS channel is dead (reads 0); light comes from the TSL2591.
+SUBSYSTEM=="iio", ATTR{name}=="stk3310", ENV{IIO_SENSOR_PROXY_TYPE}="iio-poll-proximity"

@@ -1,0 +1,12 @@
+#!/usr/sbin/nft -f
+# KDE Connect protocol (Valent): UDP 1716 discovery, TCP/UDP 1714-1764 links,
+# mDNS (UDP 5353, avahi) — the iOS KDE Connect app discovers devices only by it.
+# Local interfaces only (Wi-Fi incl. the hotspot on wlan0, USB), never the mobile network.
+
+table inet filter {
+	chain input {
+		iifname { "wlan*", "usb*" } udp dport 1714-1764 accept comment "KDE Connect"
+		iifname { "wlan*", "usb*" } tcp dport 1714-1764 accept comment "KDE Connect"
+		iifname { "wlan*", "usb*" } udp dport 5353 accept comment "mDNS (avahi)"
+	}
+}

@@ -1,0 +1,8 @@
+# Android properties for stock mnld in the chroot (read by libpropshim.so)
+persist.vendor.connsys.chipid=0x6785
+vendor.service.nvram_init=Ready
+vendor.connsys.driver.ready=yes
+ro.build.type=user
+vendor.gpsdbglog.enable=0
+hwservicemanager.ready=true
+ro.hardware=mt6785

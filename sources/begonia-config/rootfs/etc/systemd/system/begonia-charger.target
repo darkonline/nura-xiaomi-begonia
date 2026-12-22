@@ -1,0 +1,6 @@
+[Unit]
+Description=Off-mode charging screen (begonia, KPOC)
+Documentation=file:/etc/systemd/system-generators/begonia-kpoc
+Requires=sysinit.target begonia-charger.service
+After=sysinit.target begonia-charger.service
+AllowIsolate=yes

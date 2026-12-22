@@ -1,0 +1,19 @@
+#!/bin/sh
+# begonia-kpoc: off-mode charging (KPOC). A powered-off phone that gets a
+# charger is started by LK in "power-off charging" mode: boot mode 8
+# (KERNEL_POWER_OFF_CHARGING_BOOT) in the atag,boot of /chosen (raw
+# little-endian words: size, tag 0x41000802, boot mode, boot type), with
+# androidboot.bootreason=usb. As in the stock firmware, this boot shows only a
+# charging screen (begonia-charger.target) instead of the whole system: Wi-Fi
+# and the modem do not start in it anyway. /etc/begonia-kpoc.off disables it.
+early=${2:-/run/systemd/generator.early}
+[ -e /etc/begonia-kpoc.off ] && exit 0
+mode=$(od -An -tu4 -j8 -N4 /proc/device-tree/chosen/atag,boot 2>/dev/null | tr -d ' ')
+if [ -z "$mode" ]; then
+	# no atag (another boot loader?): fall back to the boot reason
+	grep -qw "androidboot.bootreason=usb" /proc/cmdline && mode=8
+fi
+[ "$mode" = 8 ] || exit 0
+mkdir -p "$early"
+ln -sf /etc/systemd/system/begonia-charger.target "$early/default.target"
+exit 0

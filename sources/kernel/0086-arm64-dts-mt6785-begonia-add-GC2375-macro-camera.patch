@@ -1,0 +1,87 @@
+From a79ed7d2840d0a94e875d1bc2b7ec5024bfe3435 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 01:12:39 +0400
+Subject: [PATCH 86/86] arm64: dts: mt6785-begonia: add GC2375 macro camera
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 48 ++++++++++++++++++-
+ 1 file changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 60c087335..45f133471 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1001,9 +1001,39 @@ s5k3t1_ep: endpoint {
+ 			};
+ 		};
+ 	};
++
++	/*
++	 * Macro camera GC2375 (stock "sub2", cam3): the stock "RST" line
++	 * GPIO119 is the sensor PWDN (high = standby); AVDD/DVDD LDOs share the
++	 * GPIO195 enable with the OV8856 (stock cam3_ldo_vcama/vcamd states).
++	 */
++	gc2375: camera@17 {
++		compatible = "galaxycore,gc2375";
++		reg = <0x17>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam3_pins>;
++		clocks = <&topckgen CLK_TOP_CAMTG2>;
++		clock-names = "xvclk";
++		assigned-clocks = <&topckgen CLK_TOP_CAMTG2>;
++		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
++		powerdown-gpios = <&pio 119 GPIO_ACTIVE_HIGH>;
++		/* rear-facing; stock orientation 90 like the OV8856 */
++		orientation = <1>;
++		rotation = <270>;
++		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
++		avdd-supply = <&cam4_avdd>;
++
++		port {
++			gc2375_ep: endpoint {
++				data-lanes = <1>;
++				link-frequencies = /bits/ 64 <312000000>;
++				remote-endpoint = <&camsv_macro_ep>;
++			};
++		};
++	};
+ };
+ 
+-/* OV8856 and the front S5K3T1 on CSI port 2, through the MIPI switch */
++/* OV8856 and the front S5K3T1 on CSI port 2 (MIPI switch), GC2375 on CSI port 1B */
+ &camsv {
+ 	va09-supply = <&mt6359_va09_ldo_reg>;
+ 	mipi-switch-gpios = <&pio 94 GPIO_ACTIVE_HIGH>;
+@@ -1028,6 +1058,14 @@ camsv_front_ep: endpoint@1 {
+ 			mediatek,mipi-switch-sel = <0>;
+ 			remote-endpoint = <&s5k3t1_ep>;
+ 		};
++
++		/* macro GC2375: CSI port 1B (stock sub2), one lane */
++		camsv_macro_ep: endpoint@2 {
++			reg = <2>;
++			data-lanes = <1>;
++			mediatek,csi-port = <6>;
++			remote-endpoint = <&gc2375_ep>;
++		};
+ 	};
+ };
+ 
+@@ -1556,6 +1594,14 @@ pins-mclk {
+ 		};
+ 	};
+ 
++	/* macro GC2375: MCLK1 on GPIO117 (stock cam3_mclk) */
++	cam3_pins: cam3-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO117__FUNC_CMMCLK1>;
++			drive-strength = <4>;
++		};
++	};
++
+ 	/* OV8856: MCLK4 (stock cam4_mclk_4mA), PDN GPIO115 held high */
+ 	cam4_pins: cam4-pins {
+ 		pins-mclk {
+-- 
+2.53.0
+

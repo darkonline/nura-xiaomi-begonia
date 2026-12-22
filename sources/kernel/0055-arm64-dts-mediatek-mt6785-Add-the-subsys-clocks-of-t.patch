@@ -1,0 +1,68 @@
+From 4750246fc11aaa83e45f286eb5e9b758e5b45007 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 08:46:14 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785: Add the subsys clocks of the
+ MM, ISP and VENC power domains
+
+The bus protection and SMI clamp acknowledges of the VENC and ISP domains
+only come back while the SMI common clock and the clocks of the bus
+endpoints run; without them every power-off timed out (1 s each, also in
+suspend_noirq). Measured one by one on begonia:
+ - VENC: INFRA_TOPAXI_PROTECTEN_MM bit 0 needs venc_gals, the SMI clamp
+   needs mm_smi_common;
+ - ISP: protect bit 3 needs img_larb5, bit 8 img_larb4, the clamp
+   mm_smi_common.
+List them as subsys clocks, which mtk-pm-domains keeps enabled while the
+domain is on, as on MT8183/MT8192. The MM domain also gets the GALS
+common clocks.
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785.dtsi | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785.dtsi b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+index 5e0c0438b..8f23e3995 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+@@ -1236,8 +1236,11 @@ power-domain@MT6785_POWER_DOMAIN_MFG_CORE3 {
+ 
+ 				power-domain@MT6785_POWER_DOMAIN_MM {
+ 					reg = <MT6785_POWER_DOMAIN_MM>;
+-					clocks = <&topckgen CLK_TOP_MM>;
+-					clock-names = "mm";
++					clocks = <&topckgen CLK_TOP_MM>,
++						 <&mmsys CLK_MM_SMI_COMMON>,
++						 <&mmsys CLK_MM_GALS_COMM0>,
++						 <&mmsys CLK_MM_GALS_COMM1>;
++					clock-names = "mm", "mm-0", "mm-1", "mm-2";
+ 					mediatek,infracfg-nao = <&infracfg_nao>;
+ 					mediatek,infracfg = <&infracfg>;
+ 					mediatek,smi = <&smi_common>;
+@@ -1256,8 +1259,10 @@ power-domain@MT6785_POWER_DOMAIN_CAM {
+ 
+ 					power-domain@MT6785_POWER_DOMAIN_ISP {
+ 						reg = <MT6785_POWER_DOMAIN_ISP>;
+-						clocks = <&topckgen CLK_TOP_IMG>;
+-						clock-names = "isp";
++						clocks = <&topckgen CLK_TOP_IMG>,
++							 <&imgsys CLK_IMG_LARB5>,
++							 <&imgsys CLK_IMG_LARB4>;
++						clock-names = "isp", "isp-0", "isp-1";
+ 						mediatek,infracfg = <&infracfg>;
+ 						mediatek,smi = <&smi_common>;
+ 						#power-domain-cells = <0>;
+@@ -1274,8 +1279,9 @@ power-domain@MT6785_POWER_DOMAIN_VDEC {
+ 
+ 					power-domain@MT6785_POWER_DOMAIN_VENC {
+ 						reg = <MT6785_POWER_DOMAIN_VENC>;
+-						clocks = <&topckgen CLK_TOP_VENC>;
+-						clock-names = "venc";
++						clocks = <&topckgen CLK_TOP_VENC>,
++							 <&vencsys CLK_VENC_GALS>;
++						clock-names = "venc", "venc-0";
+ 						mediatek,infracfg = <&infracfg>;
+ 						mediatek,smi = <&smi_common>;
+ 						#power-domain-cells = <0>;
+-- 
+2.53.0
+

@@ -1,0 +1,88 @@
+From 6cbd2d12e0004184e3598309f0cfe2dd5d5fceef Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 11:26:42 +0400
+Subject: [PATCH] usb: mtu3: Stop the device controller without a cable
+
+With a peripheral default role and no cable (USB_ROLE_NONE) the device
+controller was started with the D+ pull-up on. The IP then never enters
+sleep, and every system suspend failed with "ip sleep failed" (EBUSY).
+Treat USB_ROLE_NONE as device mode with the controller stopped; it is
+started when the cable is attached (USB_ROLE_DEVICE), as the vendor
+kernel does on its cable events. Start in that state at probe.
+
+---
+ drivers/usb/mtu3/mtu3_dr.c | 36 ++++++++++++++++++++++++++++++------
+ 1 file changed, 30 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/usb/mtu3/mtu3_dr.c b/drivers/usb/mtu3/mtu3_dr.c
+index ffa5b9401..bc4f41390 100644
+--- a/drivers/usb/mtu3/mtu3_dr.c
++++ b/drivers/usb/mtu3/mtu3_dr.c
+@@ -134,13 +134,25 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 	enum usb_role desired_role = otg_sx->desired_role;
+ 	enum usb_role current_role;
+ 
+-	current_role = ssusb->is_host ? USB_ROLE_HOST : USB_ROLE_DEVICE;
++	/*
++	 * USB_ROLE_NONE with a peripheral default: device mode with the
++	 * controller stopped (D+ pull-up off).  With the pull-up on and no
++	 * cable the IP never enters sleep and system suspend fails with
++	 * "ip sleep failed".  The controller is started when the cable is
++	 * attached (USB_ROLE_DEVICE).
++	 */
++	if (ssusb->is_host)
++		current_role = USB_ROLE_HOST;
++	else if (otg_sx->default_role == USB_ROLE_DEVICE && !mtu->is_active)
++		current_role = USB_ROLE_NONE;
++	else
++		current_role = USB_ROLE_DEVICE;
+ 
+ 	if (desired_role == USB_ROLE_NONE) {
+ 		/* the default mode is host as probe does */
+ 		desired_role = USB_ROLE_HOST;
+ 		if (otg_sx->default_role == USB_ROLE_DEVICE)
+-			desired_role = USB_ROLE_DEVICE;
++			desired_role = USB_ROLE_NONE;
+ 	}
+ 
+ 	if (current_role == desired_role)
+@@ -160,12 +172,23 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 		break;
+ 	case USB_ROLE_DEVICE:
+ 		ssusb_set_force_mode(ssusb, MTU3_DR_FORCE_DEVICE);
+-		ssusb->is_host = false;
+-		ssusb_set_vbus(otg_sx, 0);
+-		switch_port_to_device(ssusb);
++		if (current_role == USB_ROLE_HOST) {
++			ssusb->is_host = false;
++			ssusb_set_vbus(otg_sx, 0);
++			switch_port_to_device(ssusb);
++		}
+ 		mtu3_start(mtu);
+ 		break;
+ 	case USB_ROLE_NONE:
++		ssusb_set_force_mode(ssusb, MTU3_DR_FORCE_DEVICE);
++		if (current_role == USB_ROLE_HOST) {
++			ssusb->is_host = false;
++			ssusb_set_vbus(otg_sx, 0);
++			switch_port_to_device(ssusb);
++		} else {
++			mtu3_stop(mtu);
++		}
++		break;
+ 	default:
+ 		dev_err(ssusb->dev, "invalid role\n");
+ 	}
+@@ -300,7 +323,8 @@ static int ssusb_role_sw_register(struct otg_switch_mtk *otg_sx)
+ 	if (IS_ERR(otg_sx->role_sw))
+ 		return PTR_ERR(otg_sx->role_sw);
+ 
+-	ssusb_set_mode(otg_sx, otg_sx->default_role);
++	/* no cable yet: NONE resolves to the default role (stopped if device) */
++	ssusb_set_mode(otg_sx, USB_ROLE_NONE);
+ 
+ 	return 0;
+ }
+-- 
+2.53.0
+

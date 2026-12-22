@@ -1,0 +1,38 @@
+From 75f8c2877a81d88b7a5d5851a6e8578318346126 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 21:51:07 +0400
+Subject: [PATCH 39/40] power: supply: mtk_battery: Use the stock battery ID
+ voltage bounds
+
+The first bound was 500 mV instead of the stock MT6785 0.9 V, so the
+battery of the Redmi Note 8 Pro (ID pin at 734 mV, battery 0 in the stock
+kernel) was taken for battery 1 whenever the AUXADC channel was already
+available at probe, and the gauge used another vendor's OCV profile
+(4521 instead of 4466 mAh).  When the channel deferred, the default 0 was
+used, so the profile depended on probe order.
+
+---
+ drivers/power/supply/mtk_battery_table.h | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/mtk_battery_table.h b/drivers/power/supply/mtk_battery_table.h
+index 9d0ad9248..0e74225d5 100755
+--- a/drivers/power/supply/mtk_battery_table.h
++++ b/drivers/power/supply/mtk_battery_table.h
+@@ -90,8 +90,12 @@ int g_iavg_th[MAX_TABLE][TOTAL_BATTERY_NUMBER] = {
+ };
+ /* 0~0.9V for battery 0, 0.9~1.29V for battery 1*/
+ /* 1.29~1.8V for battery 2, -1 for the last one (battery 3) */
++/*
++ * Battery ID pin voltage (mV) upper bounds, from the stock MT6785 table
++ * (0-0.9 V battery 0, 0.9-1.29 V battery 1, 1.29-1.8 V battery 2).
++ */
+ int g_battery_id_voltage[TOTAL_BATTERY_NUMBER] = {
+-	500, 1290, 1800, -1};
++	900, 1290, 1800, -1};
+ 
+ int g_FG_PSEUDO1[MAX_TABLE][TOTAL_BATTERY_NUMBER] = {
+ 	/*bat1,   bat2,   bat3,    bat4*/
+-- 
+2.53.0
+

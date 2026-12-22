@@ -1,0 +1,48 @@
+From 19ea43e180b5fbf0872221bd9756628d57ac35f0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 21:47:46 +0400
+Subject: [PATCH] ASoC: mediatek: mt6785: mix both DL1 channels into I2S3_CH1
+
+The begonia loudspeaker amplifier (TFA9874) plays only the left I2S slot.
+The AFE interconnect can feed DL1_CH2 into output O_00 as well, and
+AFE_CONN_RS bit 0 shifts that output right by one bit, giving (L+R)/2 in
+hardware. Expose the DL1_CH2 input and an "I2S3_CH1 Shift" switch so that
+UCM can keep the speaker a stereo device like the earpiece and headphones.
+
+---
+ sound/soc/mediatek/mt6785/mt6785-dai-i2s.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/sound/soc/mediatek/mt6785/mt6785-dai-i2s.c b/sound/soc/mediatek/mt6785/mt6785-dai-i2s.c
+index 55bed02e2..abe5b062d 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-dai-i2s.c
++++ b/sound/soc/mediatek/mt6785/mt6785-dai-i2s.c
+@@ -171,6 +171,8 @@ static const struct snd_kcontrol_new mtk_dai_i2s_controls[] = {
+ 		     mt6785_i2s_hd_get, mt6785_i2s_hd_set),
+ 	SOC_ENUM_EXT(MTK_AFE_I2S5_KCONTROL_NAME, mt6785_i2s_enum,
+ 		     mt6785_i2s_hd_get, mt6785_i2s_hd_set),
++	/* interconnect output O_00 (I2S3_CH1) shifted right by one bit (-6 dB) */
++	SOC_SINGLE("I2S3_CH1 Shift", AFE_CONN_RS, 0, 1, 0),
+ };
+ 
+ /* dai component */
+@@ -235,6 +237,8 @@ static const struct snd_kcontrol_new i2s2_lpbk_mux_control =
+ /* interconnection */
+ static const struct snd_kcontrol_new mtk_i2s3_ch1_mix[] = {
+ 	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH1", AFE_CONN0, I_DL1_CH1, 1, 0),
++	/* L+R into one slot for a mono amplifier, see "I2S3_CH1 Shift" */
++	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH2", AFE_CONN0, I_DL1_CH2, 1, 0),
+ 	SOC_DAPM_SINGLE_AUTODISABLE("DL2_CH1", AFE_CONN0, I_DL2_CH1, 1, 0),
+ 	SOC_DAPM_SINGLE_AUTODISABLE("DL3_CH1", AFE_CONN0, I_DL3_CH1, 1, 0),
+ 	SOC_DAPM_SINGLE_AUTODISABLE("DL12_CH1", AFE_CONN0, I_DL12_CH1, 1, 0),
+@@ -806,6 +810,7 @@ static const struct snd_soc_dapm_route mtk_dai_i2s_routes[] = {
+ 
+ 	/* i2s3 */
+ 	{"I2S3_CH1", "DL1_CH1", "DL1"},
++	{"I2S3_CH1", "DL1_CH2", "DL1"},
+ 	{"I2S3_CH2", "DL1_CH2", "DL1"},
+ 
+ 	{"I2S3_CH1", "DL2_CH1", "DL2"},
+-- 
+2.53.0
+

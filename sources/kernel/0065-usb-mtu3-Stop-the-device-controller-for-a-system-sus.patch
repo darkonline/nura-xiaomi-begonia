@@ -1,0 +1,71 @@
+From 1f4b71daf04d6e64537a90351a0b1aee5bb01d20 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 16 Dec 2026 01:28:21 +0400
+Subject: [PATCH] usb: mtu3: Stop the device controller for a system suspend
+ without a host
+
+On a wall charger the cable starts the device controller (USB_ROLE_DEVICE)
+with D+ pulled up, but no host ever resets the bus: with D+/D- shorted the
+line never idles, the IP does not enter sleep and every system suspend
+fails with "ip sleep failed" (EBUSY). The stock kernel starts the gadget
+only for a host. When nothing is connected, stop the controller for the
+system suspend, as without a cable, and start it again on resume (after
+the IP set-up done for a powered-down SSUSB). A connected host still
+keeps the phone awake (-EBUSY), runtime PM is unchanged.
+
+---
+ drivers/usb/mtu3/mtu3.h      |  1 +
+ drivers/usb/mtu3/mtu3_core.c | 19 +++++++++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/drivers/usb/mtu3/mtu3.h b/drivers/usb/mtu3/mtu3.h
+index fa7883951..aa82452b8 100644
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -361,6 +361,7 @@ struct mtu3 {
+ 	unsigned connected:1;
+ 	unsigned async_callbacks:1;
+ 	unsigned separate_fifo:1;
++	unsigned sleep_stopped:1;
+ 
+ 	u8 address;
+ 	u8 test_mode_nr;
+diff --git a/drivers/usb/mtu3/mtu3_core.c b/drivers/usb/mtu3/mtu3_core.c
+index 5a1ab7597..b064ce5a0 100644
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -1070,6 +1070,20 @@ int ssusb_gadget_suspend(struct ssusb_mtk *ssusb, pm_message_t msg)
+ 	if (mtu->connected)
+ 		return -EBUSY;
+ 
++	/*
++	 * Started for a cable, but no host ever reset the bus: a wall
++	 * charger (D+/D- shorted).  With D+ pulled up the line never idles
++	 * and the IP does not enter sleep ("ip sleep failed").  Stop the
++	 * controller for the system suspend, as without a cable, and start
++	 * it again on resume.
++	 */
++	if (!PMSG_IS_AUTO(msg) && mtu->is_active) {
++		mtu3_stop(mtu);
++		mtu->sleep_stopped = 1;
++		synchronize_irq(mtu->irq);
++		return 0;
++	}
++
+ 	mtu3_dev_suspend(mtu);
+ 	synchronize_irq(mtu->irq);
+ 
+@@ -1106,5 +1120,10 @@ int ssusb_gadget_resume(struct ssusb_mtk *ssusb, pm_message_t msg)
+ 
+ 	mtu3_dev_resume(mtu);
+ 
++	if (mtu->sleep_stopped) {
++		mtu->sleep_stopped = 0;
++		mtu3_start(mtu);
++	}
++
+ 	return 0;
+ }
+-- 
+2.53.0
+

@@ -1,0 +1,10 @@
+[Unit]
+Description=MediaTek GNSS daemon mnld (begonia)
+After=begonia-wmt.service
+Requires=begonia-wmt.service
+ConditionPathExists=/var/lib/begonia-gps/root/vendor/bin/mnld
+
+[Service]
+ExecStart=/usr/lib/begonia-gps/begonia-mnld.sh
+Restart=on-failure
+RestartSec=5

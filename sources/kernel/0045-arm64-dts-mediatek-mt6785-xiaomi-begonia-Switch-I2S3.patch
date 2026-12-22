@@ -1,0 +1,69 @@
+From 78c0501ee4cf8a612548f94734cfdb6ddce668e2 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 23:04:33 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Switch I2S3 pins
+ from the AFE
+
+Give the sound node the stock aud_gpio_i2s3_off/on states instead of a
+default state on the amplifier, so the pins follow the I2S3 DAI and the
+AFE stops logging "gpio type 15 not prepared" on every stream.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 20 ++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index c20c35550..78509b6db 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -34,7 +34,8 @@ sound: sound {
+ 				"aud_dat_mosi_off", "aud_dat_mosi_on",
+ 				"aud_dat_miso_off", "aud_dat_miso_on",
+ 				"aud_dat_mosi_ch34_off", "aud_dat_mosi_ch34_on",
+-				"aud_dat_miso_ch34_off", "aud_dat_miso_ch34_on";
++				"aud_dat_miso_ch34_off", "aud_dat_miso_ch34_on",
++				"aud_gpio_i2s3_off", "aud_gpio_i2s3_on";
+ 		pinctrl-0 = <&aud_clk_mosi_off>;
+ 		pinctrl-1 = <&aud_clk_mosi_on>;
+ 		pinctrl-2 = <&aud_dat_mosi_off>;
+@@ -45,6 +46,8 @@ sound: sound {
+ 		pinctrl-7 = <&aud_dat_mosi_ch34_on>;
+ 		pinctrl-8 = <&aud_dat_miso_ch34_off>;
+ 		pinctrl-9 = <&aud_dat_miso_ch34_on>;
++		pinctrl-10 = <&aud_gpio_i2s3_off>;
++		pinctrl-11 = <&aud_gpio_i2s3_on>;
+ 		mediatek,accdet = <&accdet>;
+ 		mediatek,speaker-codec = <&speaker_amp>;
+ 	};
+@@ -1093,9 +1096,7 @@ speaker_amp: audio-amplifier@34 {
+ 		reset-gpio = <&pio 24 GPIO_ACTIVE_HIGH>;
+ 		irq-gpio = <&pio 69 GPIO_ACTIVE_HIGH>;
+ 
+-		/* I2S3 out (stock aud_gpio_i2s3_on): LRCK, DO, BCK */
+-		pinctrl-names = "default";
+-		pinctrl-0 = <&speaker_i2s_pins>;
++		/* fed from I2S3: pins are switched by the AFE (aud_gpio_i2s3_*) */
+ 	};
+ };
+ 
+@@ -1321,7 +1322,16 @@ pins-bus {
+ 		};
+ 	};
+ 
+-	speaker_i2s_pins: speaker-i2s-pins {
++	/* I2S3 to the speaker amplifier: LRCK, DO, BCK (stock aud_gpio_i2s3_*) */
++	aud_gpio_i2s3_off: aud-gpio-i2s3-off-pins {
++		pins-i2s3 {
++			pinmux = <PINMUX_GPIO67__FUNC_GPIO67>,
++				 <PINMUX_GPIO68__FUNC_GPIO68>,
++				 <PINMUX_GPIO71__FUNC_GPIO71>;
++		};
++	};
++
++	aud_gpio_i2s3_on: aud-gpio-i2s3-on-pins {
+ 		pins-i2s3 {
+ 			pinmux = <PINMUX_GPIO67__FUNC_I2S3_LRCK>,
+ 				 <PINMUX_GPIO68__FUNC_I2S3_DO>,
+-- 
+2.53.0
+

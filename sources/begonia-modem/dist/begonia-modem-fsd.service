@@ -1,0 +1,9 @@
+[Unit]
+Description=Modem file system server (begonia, md_fsd)
+Requires=begonia-modem-load.service
+After=begonia-modem-load.service
+PartOf=begonia-modem.service
+
+[Service]
+ExecStart=/usr/lib/begonia-modem/md_fsd -q -r /var/lib/begonia-modem/fs
+Restart=on-failure

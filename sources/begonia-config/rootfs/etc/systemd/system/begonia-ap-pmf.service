@@ -1,0 +1,8 @@
+[Unit]
+Description=Disable PMF on Wi-Fi access point profiles (begonia, gen4m soft AP)
+After=NetworkManager.service
+Requires=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/begonia-ap-pmf.sh

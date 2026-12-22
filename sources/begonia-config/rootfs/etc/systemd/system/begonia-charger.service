@@ -1,0 +1,20 @@
+[Unit]
+Description=Off-mode charging screen (begonia, KPOC)
+After=sysinit.target systemd-udev-settle.service
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+# a screen that keeps failing: boot the system instead (a plain reboot is not
+# a "usb" boot, so LK starts it normally) rather than staying dark
+StartLimitIntervalSec=60
+StartLimitBurst=4
+StartLimitAction=reboot
+
+[Service]
+# The initramfs starts plymouthd ("Starting" and the spinning logo); in a
+# normal boot the display manager stops it, here nothing would: it keeps the
+# display (DRM master) and the screen below never shows (23.12.2026).
+ExecStartPre=-/bin/sh -c 'plymouth quit; for i in 1 2 3 4 5; do pidof plymouthd >/dev/null || exit 0; sleep 1; done; pkill -9 -x plymouthd'
+ExecStart=/usr/bin/python3 /usr/lib/begonia-charger/begonia-charger.py
+Restart=on-failure
+RestartSec=2

@@ -1,0 +1,135 @@
+From bbd595b35691676972aebc793edd5ce8c4851c1a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 22 Dec 2026 16:00:20 +0400
+Subject: [PATCH] media: i2c: dw9719: move the lens at a limited speed
+
+Large steps of the motor current throw the lens against its end stops
+with an audible click (camera switch, autofocus jumps, power down). Move
+at most 32 codes per millisecond, 8 near the resting stop. Suspend and
+resume use the same path.
+
+---
+ drivers/media/i2c/dw9719.c | 66 ++++++++++++++++++++++++++------------
+ 1 file changed, 45 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index e028e7d1e..645bfb87b 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -20,7 +20,6 @@
+ #include <media/v4l2-subdev.h>
+ 
+ #define DW9719_MAX_FOCUS_POS	1023
+-#define DW9719_CTRL_STEPS	16
+ #define DW9719_CTRL_DELAY_US	1000
+ 
+ #define DW9719_INFO			CCI_REG8(0)
+@@ -69,6 +68,8 @@ struct dw9719_device {
+ 	u32 vcm_freq;
+ 	/* powered together with its sensor (device link), not by open() */
+ 	bool power_with_sensor;
++	/* last current written to the motor (0 = lens resting on its stop) */
++	int pos;
+ 
+ 	struct dw9719_v4l2_ctrls {
+ 		struct v4l2_ctrl_handler handler;
+@@ -154,7 +155,40 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 
+ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
+ {
+-	return cci_write(dw9719->regmap, DW9719_VCM_CURRENT, value, NULL);
++	int ret = cci_write(dw9719->regmap, DW9719_VCM_CURRENT, value, NULL);
++
++	if (!ret)
++		dw9719->pos = value;
++	return ret;
++}
++
++/*
++ * Move the lens without audible clicks: a large step of the motor current
++ * throws the lens against its end stops. Limit the speed (as the vendor
++ * camera HAL does), slower still near the resting stop at 0.
++ */
++#define DW9719_MOVE_STEP	32
++#define DW9719_LAND_ZONE	160
++#define DW9719_LAND_STEP	8
++
++static int dw9719_move(struct dw9719_device *dw9719, s32 target)
++{
++	int ret = 0;
++
++	while (dw9719->pos != target && !ret) {
++		int pos = dw9719->pos, step;
++
++		step = pos < DW9719_LAND_ZONE ? DW9719_LAND_STEP :
++						DW9719_MOVE_STEP;
++		if (abs(target - pos) <= step) {
++			ret = dw9719_t_focus_abs(dw9719, target);
++			break;
++		}
++		ret = dw9719_t_focus_abs(dw9719, target > pos ? pos + step :
++							      pos - step);
++		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
++	}
++	return ret;
+ }
+ 
+ static int dw9719_set_ctrl(struct v4l2_ctrl *ctrl)
+@@ -170,7 +204,7 @@ static int dw9719_set_ctrl(struct v4l2_ctrl *ctrl)
+ 
+ 	switch (ctrl->id) {
+ 	case V4L2_CID_FOCUS_ABSOLUTE:
+-		ret = dw9719_t_focus_abs(dw9719, ctrl->val);
++		ret = dw9719_move(dw9719, ctrl->val);
+ 		break;
+ 	default:
+ 		ret = -EINVAL;
+@@ -190,16 +224,10 @@ static int dw9719_suspend(struct device *dev)
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct dw9719_device *dw9719 = to_dw9719_device(sd);
+ 	int ret;
+-	int val;
+-
+-	for (val = dw9719->ctrls.focus->val; val >= 0;
+-	     val -= DW9719_CTRL_STEPS) {
+-		ret = dw9719_t_focus_abs(dw9719, val);
+-		if (ret)
+-			return ret;
+ 
+-		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
+-	}
++	ret = dw9719_move(dw9719, 0);
++	if (ret)
++		return ret;
+ 
+ 	return dw9719_power_down(dw9719);
+ }
+@@ -210,20 +238,16 @@ static int dw9719_resume(struct device *dev)
+ 	struct dw9719_device *dw9719 = to_dw9719_device(sd);
+ 	int current_focus = dw9719->ctrls.focus->val;
+ 	int ret;
+-	int val;
+ 
+ 	ret = dw9719_power_up(dw9719, false);
+ 	if (ret)
+ 		return ret;
+ 
+-	for (val = current_focus % DW9719_CTRL_STEPS; val < current_focus;
+-	     val += DW9719_CTRL_STEPS) {
+-		ret = dw9719_t_focus_abs(dw9719, val);
+-		if (ret)
+-			goto err_power_down;
+-
+-		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
+-	}
++	/* unpowered, the lens rests on its stop */
++	dw9719->pos = 0;
++	ret = dw9719_move(dw9719, current_focus);
++	if (ret)
++		goto err_power_down;
+ 
+ 	return 0;
+ 
+-- 
+2.53.0
+

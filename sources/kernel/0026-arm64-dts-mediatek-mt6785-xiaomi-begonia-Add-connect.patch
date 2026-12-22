@@ -1,0 +1,112 @@
+From 1532321e7b84facc84389d5048caf7f6ffc4e01d Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 06:16:25 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add connectivity
+ nodes
+
+Add BTIF, CONSYS and Wi-Fi nodes plus their reserved memory, taken
+from the stock begonia device tree, for the out-of-tree MediaTek
+WMT/gen4m drivers. CONN MTCMOS is referenced as the mainline power
+domain. Pin VCN33_1 to 3.3 V, the only voltage the stock drivers use.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 79 +++++++++++++++++++
+ 1 file changed, 79 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 90162560a..b29de4eb9 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -78,6 +78,74 @@ reserved-memory {
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
++
++		/* connectivity (WMT/CONNSYS) EMI, from stock begonia DT */
++		consys_mem: consys-reserve-memory {
++			compatible = "mediatek,consys-reserve-memory";
++			no-map;
++			size = <0 0x400000>;
++			alignment = <0 0x1000000>;
++			alloc-ranges = <0 0x40000000 0 0x80000000>;
++		};
++
++		wifi_mem: wifi-reserve-memory {
++			compatible = "shared-dma-pool";
++			no-map;
++			size = <0 0x300000>;
++			alignment = <0 0x1000000>;
++			alloc-ranges = <0 0x40000000 0 0x80000000>;
++		};
++	};
++
++	/*
++	 * Connectivity (Wi-Fi/BT/GPS/FM) for the out-of-tree MediaTek WMT,
++	 * BTIF and gen4m drivers. Register map, interrupts and memory taken
++	 * from the stock begonia DT; the CONN MTCMOS is the mainline power
++	 * domain instead of the stock "conn" pseudo clock.
++	 */
++	btif@1100c000 {
++		compatible = "mediatek,btif";
++		reg = <0 0x1100c000 0 0x1000>,
++		      <0 0x11000b80 0 0x80>,
++		      <0 0x11000c00 0 0x80>;
++		interrupts = <GIC_SPI 138 IRQ_TYPE_LEVEL_LOW>,
++			     <GIC_SPI 155 IRQ_TYPE_LEVEL_LOW>,
++			     <GIC_SPI 154 IRQ_TYPE_LEVEL_LOW>;
++		clocks = <&infracfg CLK_INFRA_BTIF>,
++			 <&infracfg CLK_INFRA_AP_DMA>;
++		clock-names = "btifc", "apdmac";
++	};
++
++	consys: consys@18002000 {
++		compatible = "mediatek,mt6785-consys";
++		reg = <0 0x18002000 0 0x1000>,	/* CONN_MCU_CONFIG */
++		      <0 0x10007000 0 0x0100>,	/* TOP_RGU */
++		      <0 0x10001000 0 0x1000>,	/* INFRACFG_AO */
++		      <0 0x10006000 0 0x1000>,	/* SPM */
++		      <0 0x18007000 0 0x1000>,	/* CONN_HIF_ON */
++		      <0 0x180b1000 0 0x1000>,	/* CONN_TOP_MISC_OFF */
++		      <0 0x180a3000 0 0x1000>,	/* CONN_MCU_CFG_ON */
++		      <0 0x180a5000 0 0x800>,	/* CONN_MCU_CIRQ */
++		      <0 0x180c1000 0 0x1000>,	/* CONN_TOP_MISC_ON */
++		      <0 0x18004000 0 0x1000>,	/* CONN_HIF_PDMA */
++		      <0 0x1024c000 0 0x40>,	/* AP2MD_PCCIF4 */
++		      <0 0x10003000 0 0x1000>;	/* INFRA_AO_PERICFG */
++		interrupts = <GIC_SPI 321 IRQ_TYPE_LEVEL_LOW>,	/* BGF_EINT */
++			     <GIC_SPI 78 IRQ_TYPE_LEVEL_LOW>,	/* WDT_EINT */
++			     <GIC_SPI 323 IRQ_TYPE_EDGE_RISING>;	/* conn2ap_sw_irq */
++		clocks = <&infracfg CLK_INFRA_CCIF4_AP>;
++		clock-names = "ccif";
++		power-domains = <&spm MT6785_POWER_DOMAIN_CONN>;
++		memory-region = <&consys_mem>;
++		vcn18-supply = <&mt6359_vcn18_ldo_reg>;
++		vcn33_1_wifi-supply = <&mt6359_vcn33_1_wifi_ldo_reg>;
++	};
++
++	wifi@18000000 {
++		compatible = "mediatek,wifi";
++		reg = <0 0x18000000 0 0x100000>;
++		interrupts = <GIC_SPI 322 IRQ_TYPE_LEVEL_LOW>;
++		memory-region = <&wifi_mem>;
+ 	};
+ 
+ 	/* needed by Little Kernel */
+@@ -1292,3 +1360,14 @@ &xhci {
+ 	vusb33-supply = <&mt6359_vusb_ldo_reg>;
+ 	status = "okay";
+ };
++
++/* Stock WMT/BT drivers run VCN33_1 at 3.3 V only: pin it there. */
++&mt6359_vcn33_1_bt_ldo_reg {
++	regulator-min-microvolt = <3300000>;
++	regulator-max-microvolt = <3300000>;
++};
++
++&mt6359_vcn33_1_wifi_ldo_reg {
++	regulator-min-microvolt = <3300000>;
++	regulator-max-microvolt = <3300000>;
++};
+-- 
+2.53.0
+

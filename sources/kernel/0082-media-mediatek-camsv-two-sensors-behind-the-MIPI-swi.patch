@@ -1,0 +1,278 @@
+From 74b37005dff3d19932dc2fc7d5779d10b104d5b1 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 00:30:34 +0400
+Subject: [PATCH 82/83] media: mediatek: camsv: two sensors behind the MIPI
+ switch
+
+The front S5K3T1 (four lanes) shares CSI port 2 with the OV8856 (two
+lanes) through an analog switch. Accept up to two endpoints, each with
+its lane count and switch position (mediatek,mipi-switch-sel); every
+sensor gets a link to the video node, one enabled at a time, which
+selects the sensor at stream on. Four lanes: CSI2 lane enable 0xf.
+
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 137 +++++++++++++-----
+ 1 file changed, 104 insertions(+), 33 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index d116ff243..7ca229880 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -4,9 +4,11 @@
+  *
+  * CAMSV dumps the raw Bayer stream of a SENINF CSI-2 receiver to memory
+  * without any processing; debayering is left to user space (libcamera's
+- * software ISP). Only CSI port 2 (CSI2A+B, two data lanes) behind SENINF5 and
+- * CAMSV0 are handled, which is how the ultra-wide OV8856 of the Xiaomi Redmi
+- * Note 8 Pro is wired.
++ * software ISP). Only CSI port 2 (CSI2A+B) behind SENINF5 and CAMSV0 are
++ * handled. On the Xiaomi Redmi Note 8 Pro two sensors share that port through
++ * an analog MIPI switch: the ultra-wide OV8856 (two lanes) and the front
++ * S5K3T1 (four lanes). Each sensor gets a link to the video node; one link
++ * may be enabled at a time, and it selects the switch position and lanes.
+  *
+  * The register sequences follow the vendor camera HAL (seninf_drv, imageio)
+  * and kernel driver (cameraisp/mt6785) of that phone.
+@@ -95,6 +97,7 @@
+ #define CAMSV_MAX_W		4096
+ #define CAMSV_MAX_H		3072
+ #define CAMSV_DEF_SETTLE	30
++#define CAMSV_MAX_SRC		2
+ 
+ static unsigned int settle = CAMSV_DEF_SETTLE;
+ module_param(settle, uint, 0644);
+@@ -144,7 +147,15 @@ struct mtk_camsv {
+ 	struct media_device mdev;
+ 	struct v4l2_device v4l2_dev;
+ 	struct v4l2_async_notifier notifier;
+-	struct v4l2_subdev *sensor;
++	struct camsv_src {
++		struct v4l2_subdev *sd;
++		struct media_link *link;
++		u32 lanes;
++		int mipi_sel;		/* MIPI switch position for this sensor */
++	} src[CAMSV_MAX_SRC];
++	unsigned int nsrc;
++	struct camsv_src *active;	/* while streaming */
++	struct v4l2_subdev *sensor;	/* active->sd */
+ 	struct media_pipeline pipe;
+ 
+ 	struct video_device vdev;
+@@ -277,7 +288,7 @@ static void camsv_phya_power_on(struct mtk_camsv *c, u32 p)
+ 			 AR(c, p + 0x48));
+ }
+ 
+-static void camsv_rx_start(struct mtk_camsv *c, u32 dt)
++static void camsv_rx_start(struct mtk_camsv *c, u32 dt, u32 lanes)
+ {
+ 	u32 r;
+ 
+@@ -301,7 +312,8 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt)
+ 	SM(c, SEN_CSI2 + 8, 0x7ff, 0);
+ 	SM(c, SEN_CSI2 + 4, 1, 0);
+ 	SM(c, SEN_CSI2 + 0xc0, 0, 0x80000000);
+-	SW(c, SEN_CSI2, 3);
++	/* data lane enable: 2 lanes 0x3, 4 lanes 0xf (vendor csi2_setting) */
++	SW(c, SEN_CSI2, lanes == 4 ? 0xf : 0x3);
+ 	/* accept data type dt in DI slot 0, VC 0 */
+ 	SW(c, SEN_CSI2 + 0x64, 0);
+ 	SW(c, SEN_CSI2 + 0x68, 0);
+@@ -531,7 +543,7 @@ static int camsv_power_on(struct mtk_camsv *c)
+ 	ret = clk_bulk_prepare_enable(c->nclks, c->clks);
+ 	if (ret)
+ 		goto err_reg;
+-	gpiod_set_value_cansleep(c->mipi_sel, 1);
++	gpiod_set_value_cansleep(c->mipi_sel, c->active->mipi_sel);
+ 	return 0;
+ 
+ err_reg:
+@@ -614,10 +626,16 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 	struct mtk_camsv *c = vb2_get_drv_priv(q);
+ 	int ret;
+ 
+-	if (!c->sensor) {
+-		ret = -ENODEV;
++	c->active = NULL;
++	for (unsigned int i = 0; i < c->nsrc; i++)
++		if (c->src[i].sd && c->src[i].link &&
++		    (c->src[i].link->flags & MEDIA_LNK_FL_ENABLED))
++			c->active = &c->src[i];
++	if (!c->active) {
++		ret = -EPIPE;
+ 		goto err_ret;
+ 	}
++	c->sensor = c->active->sd;
+ 	ret = video_device_pipeline_start(&c->vdev, &c->pipe);
+ 	if (ret)
+ 		goto err_ret;
+@@ -631,7 +649,7 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 
+ 	c->sequence = 0;
+ 	c->sof_ns = 0;
+-	camsv_rx_start(c, 0x2b);		/* RAW10 */
++	camsv_rx_start(c, 0x2b, c->active->lanes);	/* RAW10 */
+ 	camsv_dma_start(c);
+ 
+ 	ret = v4l2_subdev_call(c->sensor, video, s_stream, 1);
+@@ -808,27 +826,60 @@ static int camsv_link_validate(struct media_link *link)
+ 	return 0;
+ }
+ 
++/* one sensor link at a time, and none changed while streaming */
++static int camsv_link_setup(struct media_entity *entity, const struct media_pad *local,
++			    const struct media_pad *remote, u32 flags)
++{
++	struct video_device *vdev = media_entity_to_video_device(entity);
++	struct mtk_camsv *c = video_get_drvdata(vdev);
++
++	if (vb2_is_busy(&c->queue))
++		return -EBUSY;
++	if (!(flags & MEDIA_LNK_FL_ENABLED))
++		return 0;
++	for (unsigned int i = 0; i < c->nsrc; i++) {
++		struct media_link *l = c->src[i].link;
++
++		if (l && l->source != remote && (l->flags & MEDIA_LNK_FL_ENABLED))
++			return -EBUSY;
++	}
++	return 0;
++}
++
+ static const struct media_entity_operations camsv_entity_ops = {
++	.link_setup = camsv_link_setup,
+ 	.link_validate = camsv_link_validate,
+ };
+ 
+ /* ------------------------------------------------------------------------- */
+ /* Sensor binding                                                            */
+ 
++struct camsv_asc {
++	struct v4l2_async_connection asc;
++	unsigned int idx;
++};
++
+ static int camsv_notify_bound(struct v4l2_async_notifier *nf, struct v4l2_subdev *sd,
+ 			      struct v4l2_async_connection *asc)
+ {
+ 	struct mtk_camsv *c = container_of(nf, struct mtk_camsv, notifier);
++	struct camsv_src *src = &c->src[container_of(asc, struct camsv_asc, asc)->idx];
++	bool first = true;
+ 	int pad, ret;
+ 
+ 	pad = media_entity_get_fwnode_pad(&sd->entity, asc->match.fwnode, MEDIA_PAD_FL_SOURCE);
+ 	if (pad < 0)
+ 		return pad;
++	for (unsigned int i = 0; i < c->nsrc; i++)
++		if (c->src[i].link)
++			first = false;
++	/* the first sensor bound starts enabled; the others are switched to */
+ 	ret = media_create_pad_link(&sd->entity, pad, &c->vdev.entity, 0,
+-				    MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
++				    first ? MEDIA_LNK_FL_ENABLED : 0);
+ 	if (ret)
+ 		return ret;
+-	c->sensor = sd;
++	src->link = media_entity_find_link(&sd->entity.pads[pad], &c->vpad);
++	src->sd = sd;
+ 	return 0;
+ }
+ 
+@@ -836,8 +887,10 @@ static void camsv_notify_unbind(struct v4l2_async_notifier *nf, struct v4l2_subd
+ 				struct v4l2_async_connection *asc)
+ {
+ 	struct mtk_camsv *c = container_of(nf, struct mtk_camsv, notifier);
++	struct camsv_src *src = &c->src[container_of(asc, struct camsv_asc, asc)->idx];
+ 
+-	c->sensor = NULL;
++	src->sd = NULL;
++	src->link = NULL;
+ }
+ 
+ static int camsv_notify_complete(struct v4l2_async_notifier *nf)
+@@ -853,28 +906,46 @@ static const struct v4l2_async_notifier_operations camsv_notify_ops = {
+ 	.complete = camsv_notify_complete,
+ };
+ 
+-static int camsv_parse_endpoint(struct mtk_camsv *c)
++static int camsv_parse_endpoints(struct mtk_camsv *c)
+ {
+-	struct v4l2_fwnode_endpoint vep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
+-	struct v4l2_async_connection *asc;
+ 	struct fwnode_handle *ep;
+ 	int ret;
+ 
+-	ep = fwnode_graph_get_endpoint_by_id(dev_fwnode(c->dev), 0, 0, 0);
+-	if (!ep)
+-		return dev_err_probe(c->dev, -ENODEV, "no endpoint\n");
+-	ret = v4l2_fwnode_endpoint_parse(ep, &vep);
+-	if (ret) {
+-		fwnode_handle_put(ep);
+-		return dev_err_probe(c->dev, ret, "bad endpoint\n");
+-	}
+-	if (vep.bus.mipi_csi2.num_data_lanes != 2) {
+-		fwnode_handle_put(ep);
+-		return dev_err_probe(c->dev, -EINVAL, "only 2 data lanes supported\n");
++	fwnode_graph_for_each_endpoint(dev_fwnode(c->dev), ep) {
++		struct v4l2_fwnode_endpoint vep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++		struct camsv_src *src;
++		struct camsv_asc *casc;
++		u32 sel = 1;
++
++		if (c->nsrc == CAMSV_MAX_SRC) {
++			dev_warn(c->dev, "more than %d sensors, rest ignored\n", CAMSV_MAX_SRC);
++			fwnode_handle_put(ep);
++			break;
++		}
++		ret = v4l2_fwnode_endpoint_parse(ep, &vep);
++		if (ret) {
++			fwnode_handle_put(ep);
++			return dev_err_probe(c->dev, ret, "bad endpoint\n");
++		}
++		if (vep.bus.mipi_csi2.num_data_lanes != 2 &&
++		    vep.bus.mipi_csi2.num_data_lanes != 4) {
++			fwnode_handle_put(ep);
++			return dev_err_probe(c->dev, -EINVAL, "2 or 4 data lanes only\n");
++		}
++		fwnode_property_read_u32(ep, "mediatek,mipi-switch-sel", &sel);
++		src = &c->src[c->nsrc];
++		src->lanes = vep.bus.mipi_csi2.num_data_lanes;
++		src->mipi_sel = !!sel;
++		casc = v4l2_async_nf_add_fwnode_remote(&c->notifier, ep, struct camsv_asc);
++		if (IS_ERR(casc)) {
++			fwnode_handle_put(ep);
++			return PTR_ERR(casc);
++		}
++		casc->idx = c->nsrc++;
+ 	}
+-	asc = v4l2_async_nf_add_fwnode_remote(&c->notifier, ep, struct v4l2_async_connection);
+-	fwnode_handle_put(ep);
+-	return PTR_ERR_OR_ZERO(asc);
++	if (!c->nsrc)
++		return dev_err_probe(c->dev, -ENODEV, "no endpoint\n");
++	return 0;
+ }
+ 
+ static void camsv_read_efuse(struct mtk_camsv *c)
+@@ -1008,7 +1079,7 @@ static int camsv_probe(struct platform_device *pdev)
+ 
+ 	v4l2_async_nf_init(&c->notifier, &c->v4l2_dev);
+ 	c->notifier.ops = &camsv_notify_ops;
+-	ret = camsv_parse_endpoint(c);
++	ret = camsv_parse_endpoints(c);
+ 	if (ret)
+ 		goto err_nf;
+ 	ret = v4l2_async_nf_register(&c->notifier);
+@@ -1019,8 +1090,8 @@ static int camsv_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_nf_unreg;
+ 
+-	dev_info(dev, "CAMSV0 on CSI2 port 2 (efuse %#x %#x, %d clocks%s)\n",
+-		 c->efuse_a, c->efuse_b, c->nclks, c->va09 ? ", va09" : "");
++	dev_info(dev, "CAMSV0 on CSI2 port 2, %u sensor(s) (efuse %#x %#x, %d clocks%s)\n",
++		 c->nsrc, c->efuse_a, c->efuse_b, c->nclks, c->va09 ? ", va09" : "");
+ 	return 0;
+ 
+ err_nf_unreg:
+-- 
+2.53.0
+

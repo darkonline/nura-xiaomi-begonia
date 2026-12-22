@@ -1,0 +1,48 @@
+From d23daa5790d7d45c3521d39d504c5d5aa32d2d1f Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 20:45:08 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add light
+ sensor, fix proximity level
+
+The ambient light sensor is an AMS TSL2591 at 0x39 on the sensor bus;
+the STK3332 at 0x47 is only used for proximity (its ALS reads 0).
+Its PS reads ~79 with nothing in front of it, so the near level of 70
+reported "near" all the time; raise it to 100 from measurements.
+
+---
+ .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts    | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 3d9d19d2c..81f9adf2e 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -89,12 +89,24 @@ magnetometer@c {
+ 			vdd-supply = <&mt6359_vio18_ldo_reg>;
+ 		};
+ 
++		/* AMS TSL2591 (ID 0x50), behind the dark glass above the display */
++		light-sensor@39 {
++			compatible = "amstaos,tsl2591";
++			reg = <0x39>;
++		};
++
++		/*
++		 * Sensortek STK3332 (ID 0x52), compatible enough with STK3310 for
++		 * proximity.  Its ALS channel reads 0 on this phone.  Measured PS:
++		 * ~79 with nothing in front (crosstalk), 83-140 hand at 3-5 cm,
++		 * 170-190 covered by a finger.
++		 */
+ 		proximity@47 {
+ 			compatible = "sensortek,stk3310";
+ 			reg = <0x47>;
+ 
+ 			interrupts-extended = <&pio 6 IRQ_TYPE_EDGE_FALLING>;
+-			proximity-near-level = <70>;
++			proximity-near-level = <100>;
+ 
+ 			pinctrl-names = "default";
+ 			pinctrl-0 = <&proximity_pins>;
+-- 
+2.53.0
+

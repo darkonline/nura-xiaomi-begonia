@@ -1,0 +1,12 @@
+[Unit]
+Description=SD card as an MTP storage (begonia)
+BindsTo=begonia-mtp.service
+After=begonia-mtp.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/begonia-mtp/begonia-mtp-sd.sh
+Restart=on-failure
+
+[Install]
+WantedBy=begonia-mtp.service

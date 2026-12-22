@@ -1,0 +1,40 @@
+From 8b7d6a1438243f0fcd64efb60f2d5b3ac9093b93 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sun, 13 Dec 2026 02:38:12 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Keep the modem
+ supplies on
+
+The preloader turns VMODEM and VSRAM_MD on and the stock kernel never
+turns them off; the modem power domain is switched by the MTCMOS alone.
+With the supplies switched off as unused, attaching the modem device to
+its power domain (done by the driver core before probe) fails waiting
+for the power acknowledge and leaves the domain half on with the buck
+isolation released.  Keep both supplies always on, as in stock.
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 5e35e4014..439834c75 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1489,11 +1489,15 @@ modem: modem@10209000 {
+ &mt6359_vmodem_buck_reg {
+ 	regulator-min-microvolt = <875000>;
+ 	regulator-max-microvolt = <875000>;
++	/* left on by the preloader and never switched off by the stock kernel */
++	regulator-always-on;
+ };
+ 
+ &mt6359_vsram_md_ldo_reg {
+ 	regulator-min-microvolt = <993750>;
+ 	regulator-max-microvolt = <993750>;
++	/* left on by the preloader and never switched off by the stock kernel */
++	regulator-always-on;
+ };
+ 
+ &mt6359codec {
+-- 
+2.53.0
+

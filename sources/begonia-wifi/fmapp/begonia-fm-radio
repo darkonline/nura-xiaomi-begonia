@@ -1,0 +1,320 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0
+"""FM radio for the Xiaomi Redmi Note 8 Pro (begonia) on postmarketOS.
+
+The tuner (MT6631, /dev/fm) is driven by `fm_tool daemon` (commands on its
+stdin, state on its stdout). Its audio comes over I2S into the sound card:
+the mixer connects CONNSYS_I2S to UL2, `arecord` captures PCM "Capture_2" and
+`pacat` plays it through PulseAudio, so volume and output work as for any
+program. The headphone cable is the antenna.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+APP_ID = "org.begonia.FmRadio"
+FM_TOOL = "/usr/lib/begonia-wifi/fm_tool"
+CARD = "mt6785mt6359"
+PCM = f"hw:{CARD},3"
+LOW, HIGH = 8750, 10800          # 10 kHz units, as the driver
+STATE = os.path.join(GLib.get_user_config_dir(), "begonia-fm-radio.json")
+
+
+def mhz(f):
+    return f"{f / 100:.1f}"
+
+
+def mixer(on):
+    for ch in ("1", "2"):
+        subprocess.run(["amixer", "-q", "-c", CARD, "cset",
+                        f"name=UL2_CH{ch} CONNSYS_I2S_CH{ch}", "on" if on else "off"],
+                       check=False)
+
+
+def headphones_in():
+    r = subprocess.run(["amixer", "-c", CARD, "cget", "iface=CARD,name=Headphone Jack"],
+                       capture_output=True, text=True, check=False)
+    return ": values=on" in r.stdout
+
+
+class Radio(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="FM-радио", default_width=360,
+                         default_height=640)
+        self.tool = None        # fm_tool daemon
+        self.rec = self.play = None
+        self.scanning = False
+        self.found = []
+        st = self.load()
+        self.freq = st.get("freq", 9630)
+        self.stations = st.get("stations", [])
+
+        tb = Adw.ToolbarView()
+        hb = Adw.HeaderBar()
+        tb.add_top_bar(hb)
+
+        self.banner = Adw.Banner(title="Подключите проводные наушники — они служат антенной")
+        tb.add_top_bar(self.banner)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                      margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
+        self.flabel = Gtk.Label(css_classes=["title-1"])
+        self.ps = Gtk.Label(css_classes=["title-3"])
+        self.rt = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER,
+                            css_classes=["dim-label"])
+        self.sig = Gtk.Label(css_classes=["caption", "dim-label"])
+        for w in (self.flabel, self.ps, self.rt, self.sig):
+            box.append(w)
+
+        row = Gtk.Box(spacing=6, homogeneous=True)
+        for label, tip, cb in (("⏮", "Предыдущая станция", lambda *_: self.jump(-1)),
+                               ("−0,1", "−0,1 МГц", lambda *_: self.step(-10)),
+                               ("+0,1", "+0,1 МГц", lambda *_: self.step(10)),
+                               ("⏭", "Следующая станция", lambda *_: self.jump(1))):
+            b = Gtk.Button(label=label, tooltip_text=tip, css_classes=["pill"])
+            b.connect("clicked", cb)
+            row.append(b)
+        box.append(row)
+
+        self.power = Gtk.ToggleButton(css_classes=["pill"])
+        self.power.connect("toggled", self.on_power)
+        self.power_look()
+        box.append(self.power)
+
+        self.scanbtn = Gtk.Button(label="Найти станции", css_classes=["pill"])
+        self.scanbtn.connect("clicked", self.on_scan)
+        box.append(self.scanbtn)
+
+        self.list = Gtk.ListBox(css_classes=["boxed-list"],
+                                selection_mode=Gtk.SelectionMode.NONE)
+        self.list.connect("row-activated", lambda _l, r: self.tune(r.freq))
+        sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.set_child(self.list)
+        box.append(sw)
+
+        tb.set_content(box)
+        self.set_content(tb)
+        self.connect("close-request", self.on_close)
+        self.fill_list()
+        self.show_freq()
+        self.sig.set_label("Выключено")
+        self.check_jack()
+        GLib.timeout_add_seconds(2, self.check_jack)
+
+    # state ---------------------------------------------------------------
+    def load(self):
+        try:
+            with open(STATE) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def save(self):
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(STATE, "w") as f:
+            json.dump({"freq": self.freq, "stations": self.stations}, f)
+
+    def fill_list(self):
+        while (r := self.list.get_row_at_index(0)) is not None:
+            self.list.remove(r)
+        for f, rssi in self.stations:
+            r = Adw.ActionRow(title=f"{mhz(f)} МГц", activatable=True)
+            r.freq = f
+            self.list.append(r)
+
+    def show_freq(self):
+        self.flabel.set_label(f"{mhz(self.freq)} МГц")
+
+    def check_jack(self):
+        self.banner.set_revealed(not headphones_in())
+        return True
+
+    # tuner ---------------------------------------------------------------
+    def send(self, line):
+        if self.tool and self.tool.poll() is None:
+            try:
+                self.tool.stdin.write((line + "\n").encode())
+            except OSError:
+                pass
+
+    def tune(self, f):
+        f = max(LOW, min(HIGH, f))
+        self.freq = f
+        self.show_freq()
+        self.ps.set_label("")
+        self.rt.set_label("")
+        self.save()
+        if self.tool:
+            self.send(f"tune {f}")
+        else:
+            self.power.set_active(True)
+
+    def step(self, d):
+        self.tune(self.freq + d)
+
+    def jump(self, d):
+        fs = sorted(f for f, _ in self.stations)
+        if not fs:
+            return self.step(10 * d)
+        nxt = [f for f in fs if (f - self.freq) * d > 0]
+        self.tune((min(nxt) if d > 0 else max(nxt)) if nxt else (fs[0] if d > 0 else fs[-1]))
+
+    def power_look(self):
+        on = self.power.get_active()
+        self.power.set_label("■  Стоп" if on else "▶  Слушать")
+        for c, want in (("suggested-action", not on), ("destructive-action", on)):
+            (self.power.add_css_class if want else self.power.remove_css_class)(c)
+
+    def on_power(self, btn):
+        self.power_look()
+        if btn.get_active():
+            self.start()
+        else:
+            self.stop()
+
+    def start(self):
+        if self.tool:
+            return
+        try:
+            self.tool = subprocess.Popen([FM_TOOL, "daemon", mhz(self.freq)],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, bufsize=0)
+        except OSError as e:
+            self.sig.set_label(f"Ошибка: {e}")
+            self.power.set_active(False)
+            return
+        self.sig.set_label("Включается…")
+        self.buf = b""
+        GLib.io_add_watch(self.tool.stdout.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_line, self.tool)
+
+    def start_audio(self):
+        if self.rec:
+            return
+        mixer(True)
+        self.rec = subprocess.Popen(["arecord", "-q", "-D", PCM, "-f", "S16_LE", "-r", "48000",
+                                     "-c", "2", "-t", "raw"], stdout=subprocess.PIPE)
+        self.play = subprocess.Popen(["pacat", "--playback", "--format=s16le", "--rate=48000",
+                                      "--channels=2", "--latency-msec=100",
+                                      "--client-name=FM-радио",
+                                      "--property=media.role=music",
+                                      "--property=application.icon_name=" + APP_ID,
+                                      f"--stream-name=FM {mhz(self.freq)} МГц"],
+                                     stdin=self.rec.stdout)
+        self.rec.stdout.close()
+
+    def stop_audio(self):
+        for p in (self.play, self.rec):
+            if p and p.poll() is None:
+                p.terminate()
+        for p in (self.play, self.rec):
+            if p:
+                try:
+                    p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+        self.rec = self.play = None
+        mixer(False)
+
+    def stop(self):
+        self.stop_audio()
+        if self.tool:
+            self.send("quit")
+            try:
+                self.tool.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.tool.kill()
+            self.tool = None
+        self.scanning = False
+        self.scanbtn.set_sensitive(True)
+        self.scanbtn.set_label("Найти станции")
+        self.sig.set_label("Выключено")
+        self.ps.set_label("")
+        self.rt.set_label("")
+        if self.power.get_active():
+            self.power.set_active(False)
+
+    def on_line(self, fd, cond, proc):
+        if proc is not self.tool:
+            return False
+        try:
+            data = os.read(fd, 4096)
+        except OSError:
+            data = b""
+        if not data:
+            self.tool = None
+            self.stop()
+            self.sig.set_label("FM выключилось (ошибка тюнера)")
+            return False
+        self.buf += data
+        *lines, self.buf = self.buf.split(b"\n")
+        for line in lines:
+            try:
+                self.handle(line.decode(errors="replace"))
+            except Exception as e:  # keep reading the tuner whatever happens
+                print(f"begonia-fm-radio: {line!r}: {e}", file=sys.stderr)
+        return True
+
+    def handle(self, line):
+        cmd, _, arg = line.partition(" ")
+        if cmd == "on":
+            try:
+                self.start_audio()
+            except OSError as e:
+                self.stop_audio()
+                self.rt.set_label(f"Нет звука: {e}")
+        elif cmd == "freq":
+            self.freq = int(arg)
+            self.show_freq()
+        elif cmd == "sig" and not self.scanning:
+            rssi, stereo = arg.split()
+            self.sig.set_label(f"Сигнал {rssi} дБм · {'стерео' if stereo == '1' else 'моно'}")
+        elif cmd == "ps":
+            self.ps.set_label(arg.strip())
+        elif cmd == "rt":
+            self.rt.set_label(arg.strip())
+        elif cmd == "found":
+            f, rssi = (int(x) for x in arg.split())
+            self.found.append([f, rssi])
+            self.sig.set_label(f"Поиск… найдено {len(self.found)} ({mhz(f)} МГц)")
+        elif cmd == "scanned":
+            self.scanning = False
+            self.stations = self.found
+            self.save()
+            self.fill_list()
+            self.scanbtn.set_sensitive(True)
+            self.scanbtn.set_label("Найти станции")
+            self.sig.set_label(f"Найдено станций: {len(self.stations)}")
+
+    def on_scan(self, _btn):
+        if not self.tool:
+            self.power.set_active(True)
+        self.scanning = True
+        self.found = []
+        self.scanbtn.set_sensitive(False)
+        self.scanbtn.set_label("Идёт поиск…")
+        self.sig.set_label("Поиск…")
+        self.send("scan")
+
+    def on_close(self, *_):
+        self.stop()
+        return False
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+
+    def do_activate(self):
+        win = self.get_active_window() or Radio(self)
+        win.present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

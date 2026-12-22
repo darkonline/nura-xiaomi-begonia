@@ -1,0 +1,53 @@
+From a27d43d866509f4ef24e39d0c2af765afe212872 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 00:32:09 +0400
+Subject: [PATCH] nfc: number targets only when nfc_targets_found() takes the
+ list
+
+NCI reports a card with several RF protocols (an EMV card: ISO-DEP and
+a MIFARE emulation) with one RF_DISCOVER_NTF per protocol and calls
+nfc_targets_found() for each, passing its own target array. The first
+call stops polling and stores a copy; the second one returned early
+but had already renumbered the driver's array. dev->targets then held
+an index the driver no longer knew and the range check in
+rawsock_connect() rejected it: connecting to the card failed with
+EINVAL whatever index was used.
+
+---
+ net/nfc/core.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/net/nfc/core.c b/net/nfc/core.c
+index ae1c842f9..fe6366cd7 100644
+--- a/net/nfc/core.c
++++ b/net/nfc/core.c
+@@ -772,9 +772,6 @@ int nfc_targets_found(struct nfc_dev *dev,
+ 
+ 	pr_debug("dev_name=%s n_targets=%d\n", dev_name(&dev->dev), n_targets);
+ 
+-	for (i = 0; i < n_targets; i++)
+-		targets[i].idx = dev->target_next_idx++;
+-
+ 	device_lock(&dev->dev);
+ 
+ 	if (dev->polling == false) {
+@@ -782,6 +779,16 @@ int nfc_targets_found(struct nfc_dev *dev,
+ 		return 0;
+ 	}
+ 
++	/* Number the targets only when the list is taken: NCI reports a
++	 * card with several RF protocols (an EMV card: ISO-DEP plus a MIFARE
++	 * emulation) in one notification per protocol and calls this for
++	 * each, with its own target array. Renumbering that array after
++	 * polling already stopped left dev->targets with indexes that no
++	 * longer matched the driver's, and connecting to the target failed.
++	 */
++	for (i = 0; i < n_targets; i++)
++		targets[i].idx = dev->target_next_idx++;
++
+ 	dev->polling = false;
+ 
+ 	dev->targets_generation++;
+-- 
+2.53.0
+

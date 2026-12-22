@@ -1,0 +1,80 @@
+From b3fa7b689011861c0ed196f45485c069819dae41 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sun, 13 Dec 2026 02:17:03 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Describe the
+ modem
+
+Add the MD1 node with the resources the stock "mediatek,mddriver" node
+uses: AP/MD CCIF0, the MD watchdog and CCIF interrupts, the CCIF and
+DPMAIF clocks, the MD power domain and the VMODEM/VSRAM_MD supplies.
+LK loads the modem image and programs the MPU itself.
+
+VMODEM is fixed to the 875 mV the preloader programs (the stock kernel
+records that value and restores it before every modem power-on) and
+VSRAM_MD to the stock 993.75 mV.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 47 +++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 535e201b5..5e35e4014 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1449,6 +1449,53 @@ &afe {
+ 	status = "okay";
+ };
+ 
++/*
++ * Modem (MD1, Gen93): LK loads and verifies md1img into its reserved memory
++ * and programs the MPU; the kernel only powers the modem on and releases
++ * it.  AP/MD CCIF0 and the modem power resources, as in the stock
++ * "mediatek,mddriver" node.  VMODEM keeps the voltage the preloader set
++ * (stock vmd1_pmic_setting_on() restores that recorded value), VSRAM_MD is
++ * the stock fixed 993750 uV.
++ */
++&{/soc} {
++	modem: modem@10209000 {
++		compatible = "mediatek,mt6785-ccci";
++		reg = <0 0x10209000 0 0x1000>,	/* AP_CCIF0 */
++		      <0 0x1020a000 0 0x1000>;	/* MD_CCIF0 */
++		interrupts = <GIC_SPI 77 IRQ_TYPE_EDGE_FALLING>,	/* MD WDT */
++			     <GIC_SPI 174 IRQ_TYPE_LEVEL_LOW>,	/* CCIF0 */
++			     <GIC_SPI 175 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-names = "mdwdt", "ccif0", "ccif1";
++		power-domains = <&spm MT6785_POWER_DOMAIN_MD>;
++		clocks = <&infracfg CLK_INFRA_DPMAIF>,
++			 <&infracfg CLK_INFRA_CCIF_AP>,
++			 <&infracfg CLK_INFRA_CCIF_MD>,
++			 <&infracfg CLK_INFRA_CCIF1_AP>,
++			 <&infracfg CLK_INFRA_CCIF1_MD>,
++			 <&infracfg CLK_INFRA_CCIF2_AP>,
++			 <&infracfg CLK_INFRA_CCIF2_MD>,
++			 <&infracfg CLK_INFRA_CCIF4_MD>;
++		clock-names = "infra-dpmaif-clk",
++			      "infra-ccif-ap", "infra-ccif-md",
++			      "infra-ccif1-ap", "infra-ccif1-md",
++			      "infra-ccif2-ap", "infra-ccif2-md",
++			      "infra-ccif4-md";
++		vmodem-supply = <&mt6359_vmodem_buck_reg>;
++		vsram-md-supply = <&mt6359_vsram_md_ldo_reg>;
++		mediatek,infracfg = <&infracfg>;
++	};
++};
++
++&mt6359_vmodem_buck_reg {
++	regulator-min-microvolt = <875000>;
++	regulator-max-microvolt = <875000>;
++};
++
++&mt6359_vsram_md_ldo_reg {
++	regulator-min-microvolt = <993750>;
++	regulator-max-microvolt = <993750>;
++};
++
+ &mt6359codec {
+ 	/*
+ 	 * DC-coupled analog microphones (MIC_TYPE_MUX_DCC): the stock accdet
+-- 
+2.53.0
+

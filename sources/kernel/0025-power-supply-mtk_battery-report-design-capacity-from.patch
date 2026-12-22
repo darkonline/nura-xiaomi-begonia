@@ -1,0 +1,46 @@
+From 2927a5ee632c928554a98639a62b9de1cec838bf Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 05:40:11 +0400
+Subject: [PATCH] power: supply: mtk_battery: report design capacity from the
+ OCV profile
+
+---
+ drivers/power/supply/mtk_battery_manager.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index b6192bd02..5e9c08a5f 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -1067,12 +1067,26 @@ static int bm_update_psy_property(struct mtk_battery *gm, enum bm_psy_prop prop)
+ 	case TEMP:
+ 		ret_val = battery_get_int_property(gm, BAT_PROP_TEMPERATURE);
+ 		break;
+-	case QMAX_DESIGN:
+-		if (gm->battery_id < 0 || gm->battery_id >= TOTAL_BATTERY_NUMBER)
++	case QMAX_DESIGN: {
++		/*
++		 * Report-only value (CHARGE_FULL*, CHARGE_COUNTER, TIME_TO_FULL).
++		 * The q_max column comes from the generic MTK g_Q_MAX header
++		 * table when the DT has no g_Q_MAX (2851 mAh), which is not the
++		 * real battery. Use the capacity axis of the battery's own OCV
++		 * profile from the DT instead (last row, 0.1 mAh units). The
++		 * gauge algorithm keeps using q_max unchanged.
++		 */
++		struct fuel_gauge_table *tb = &gm->fg_table_cust_data.fg_profile[0];
++
++		if (tb->size > 0 && tb->size <= 100 &&
++		    tb->fg_profile[tb->size - 1].mah > 0)
++			ret_val = tb->fg_profile[tb->size - 1].mah;
++		else if (gm->battery_id < 0 || gm->battery_id >= TOTAL_BATTERY_NUMBER)
+ 			ret_val = gm->fg_table_cust_data.fg_profile[0].q_max * 10;
+ 		else
+ 			ret_val = gm->fg_table_cust_data.fg_profile[gm->battery_id].q_max * 10;
+ 		break;
++	}
+ 	case QMAX:
+ 		ret_val = gm->daemon_data.qmxa_t_0ma;
+ 		break;
+-- 
+2.53.0
+

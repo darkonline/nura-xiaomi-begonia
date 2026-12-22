@@ -1,0 +1,97 @@
+From 2a4f42b2f8c93587cbc0af48b8d32b741bd88c9f Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 22 Dec 2026 19:03:40 +0400
+Subject: [PATCH 96/98] media: mediatek: camsv: support CSI port 1A
+
+The depth camera of the Redmi Note 8 Pro is on CSI port 1A alone (vendor
+HAL: port 5, SENINF3, one lane). Its analog and D-PHY set-up follows the
+vendor seninf driver: the same as for the B half except the D-PHY lane
+selection, and the trim comes from devinfo word 105.
+
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 32 +++++++++++++------
+ 1 file changed, 23 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 642e05298..8c3445cc6 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -45,6 +45,7 @@
+ #define ANA_CSI0B		0x1000
+ #define ANA_DPHY0		0x2000
+ #define ANA_CPHY0		0x3000
++#define ANA_CSI1A		0x4000
+ #define ANA_CSI1B		0x5000
+ #define ANA_DPHY1		0x6000
+ #define ANA_CPHY1		0x7000
+@@ -105,11 +106,12 @@
+ #define CAMSV_MAX_W		4096
+ #define CAMSV_MAX_H		3072
+ #define CAMSV_DEF_SETTLE	30
+-#define CAMSV_MAX_SRC		4
++#define CAMSV_MAX_SRC		5
+ 
+ /* CSI ports of the vendor HAL (CUSTOM_CFG_CSI_PORT) that are handled */
+ #define CAMSV_PORT_CSI0		0	/* CSI0A+B: 4D1C or C-PHY */
+ #define CAMSV_PORT_CSI2		2	/* CSI2A+B, 4D1C */
++#define CAMSV_PORT_CSI1A	5
+ #define CAMSV_PORT_CSI1B	6
+ 
+ struct camsv_port {
+@@ -125,6 +127,7 @@ struct camsv_port {
+ static const struct camsv_port camsv_ports[] = {
+ 	{ CAMSV_PORT_CSI0, 0, 0x60, { ANA_CSI0A, ANA_CSI0B }, ANA_DPHY0, ANA_CPHY0, 4, true },
+ 	{ CAMSV_PORT_CSI2, 4, 0x68, { ANA_CSI2A, ANA_CSI2B }, ANA_DPHY2, ANA_CPHY2, 4, false },
++	{ CAMSV_PORT_CSI1A, 2, 0x64, { ANA_CSI1A, 0 }, ANA_DPHY1, ANA_CPHY1, 2, false },
+ 	{ CAMSV_PORT_CSI1B, 3, 0x64, { ANA_CSI1B, 0 }, ANA_DPHY1, ANA_CPHY1, 2, false },
+ };
+ 
+@@ -343,9 +346,13 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 		}
+ 	} else {
+ 		camsv_phya_init(c, pt->ana[0]);
+-		/* CSI1B trim: high bits of devinfo 116 (vendor Efuse(), mode 1) */
++		/*
++		 * CSI1A/CSI1B trim: high bits of devinfo 105 / 116 (vendor
++		 * Efuse(), mode 1, which needs both words)
++		 */
+ 		if (c->efuse_c && c->efuse_a)
+-			camsv_efuse_one(c, pt->ana[0], c->efuse_a, true);
++			camsv_efuse_one(c, pt->ana[0], pt->id == CAMSV_PORT_CSI1A ?
++					c->efuse_c : c->efuse_a, true);
+ 	}
+ 
+ 	/* D-PHY lane init: settle count */
+@@ -420,16 +427,23 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 		AM(c, d, 0, 0xf01);
+ 		AM(c, d, 2, 0);
+ 	} else {
+-		/* a "B" half port alone, one or two lanes (vendor phyA_setting) */
++		/* a half port alone, one or two lanes (vendor phyA_setting) */
+ 		AM(c, pt->ana[0], 1, 0);
+ 		AM(c, pt->ana[0], 0x1a60, 0x100);
+ 		camsv_phya_power_on(c, pt->ana[0]);
+ 
+-		/* D-PHY lanes of the B half (vendor dphy_setting) */
+-		AM(c, d + 4, 0x70000, 0x30000);
+-		AM(c, d + 4, 0x70, 0x40);
+-		AM(c, d + 4, 0x700000, 0x500000);
+-		AM(c, d, 0, 0x400 | 2 | (lanes == 2 ? 0x800 : 0));
++		/* D-PHY lanes of that half (vendor dphy_setting) */
++		if (pt->id == CAMSV_PORT_CSI1A) {
++			AM(c, d + 4, 0x700, 0);
++			AM(c, d + 4, 0x7, 0x1);
++			AM(c, d + 4, 0x7000, 0x2000);
++			AM(c, d, 0, 0x100 | 1 | (lanes == 2 ? 0x200 : 0));
++		} else {
++			AM(c, d + 4, 0x70000, 0x30000);
++			AM(c, d + 4, 0x70, 0x40);
++			AM(c, d + 4, 0x700000, 0x500000);
++			AM(c, d, 0, 0x400 | 2 | (lanes == 2 ? 0x800 : 0));
++		}
+ 	}
+ 	AM(c, d + 4, 0, 0x80000000);
+ 
+-- 
+2.53.0
+

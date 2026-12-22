@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NFC
+Comment=Прочитать метку или карту NFC
+Exec=begonia-nfc
+Icon=org.begonia.Nfc
+Terminal=false
+Categories=Utility;
+X-Purism-FormFactor=Workstation;Mobile;

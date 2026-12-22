@@ -1,0 +1,883 @@
+diff --git a/src/app/handlers/camera.rs b/src/app/handlers/camera.rs
+index f8d22db..ba25269 100644
+--- a/src/app/handlers/camera.rs
++++ b/src/app/handlers/camera.rs
+@@ -174,7 +174,7 @@ impl AppModel {
+     ///
+     /// If the target camera was added via hotplug and has no libcamera path yet,
+     /// a full re-enumeration is performed first to discover the correct path.
+-    fn do_camera_switch(&mut self, new_index: usize) -> Task<cosmic::Action<Message>> {
++    pub(crate) fn do_camera_switch(&mut self, new_index: usize) -> Task<cosmic::Action<Message>> {
+         self.invalidate_qr_detection();
+         // If the target camera has no libcamera path (hotplug placeholder),
+         // we need a full re-enumeration first.
+@@ -267,7 +267,9 @@ impl AppModel {
+             "Received SwitchCamera message"
+         );
+         if self.available_cameras.len() > 1 {
+-            let new_index = (self.current_camera_index + 1) % self.available_cameras.len();
++            let new_index = self.lens_switch_index().unwrap_or(
++                (self.current_camera_index + 1) % self.available_cameras.len(),
++            );
+             let camera_name = &self.available_cameras[new_index].name;
+             info!(new_index, camera = %camera_name, "Switching to camera");
+ 
+@@ -310,6 +312,9 @@ impl AppModel {
+             }
+             return Task::none();
+         }
++        if let Some(task) = self.lens_group_frame(&frame) {
++            return task;
++        }
+         static FIRST_FRAME: std::sync::atomic::AtomicBool =
+             std::sync::atomic::AtomicBool::new(false);
+         crate::startup::milestone_once("first_frame_updated_in_ui", &FIRST_FRAME);
+diff --git a/src/app/handlers/capture.rs b/src/app/handlers/capture.rs
+index 4a68f6b..7337249 100644
+--- a/src/app/handlers/capture.rs
++++ b/src/app/handlers/capture.rs
+@@ -1279,6 +1279,9 @@ impl AppModel {
+         if self.burst_mode.is_collecting_frames() {
+             return Task::none();
+         }
++        if let Some(task) = self.set_logical_zoom(self.logical_zoom() * 1.02) {
++            return task;
++        }
+         // Multiplicative zoom: each step is ~2% magnification change,
+         // so it feels consistent at any zoom level.
+         let new_zoom = (self.zoom_level * 1.02).min(10.0);
+@@ -1295,6 +1298,9 @@ impl AppModel {
+         if self.burst_mode.is_collecting_frames() {
+             return Task::none();
+         }
++        if let Some(task) = self.set_logical_zoom(self.logical_zoom() / 1.02) {
++            return task;
++        }
+         // Multiplicative zoom: each step is ~2% magnification change.
+         let new_zoom = (self.zoom_level / 1.02).max(1.0);
+         if (new_zoom - self.zoom_level).abs() > 0.001 {
+@@ -1314,6 +1320,9 @@ impl AppModel {
+         if self.burst_mode.is_collecting_frames() {
+             return Task::none();
+         }
++        if let Some(task) = self.lens_reset_zoom() {
++            return task;
++        }
+         let from = self.current_zoom_level();
+         if (from - 1.0).abs() <= 0.001 {
+             return Task::none();
+@@ -1337,6 +1346,9 @@ impl AppModel {
+         if self.burst_mode.is_collecting_frames() {
+             return Task::none();
+         }
++        if let Some(task) = self.set_logical_zoom(level) {
++            return task;
++        }
+         let new_zoom = level.clamp(1.0, 10.0);
+         if (new_zoom - self.zoom_level).abs() > 0.001 {
+             self.zoom_level = new_zoom;
+diff --git a/src/app/lens_group.rs b/src/app/lens_group.rs
+new file mode 100644
+index 0000000..7b4643a
+--- /dev/null
++++ b/src/app/lens_group.rs
+@@ -0,0 +1,602 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//
++// Phone lens group: the rear main, ultra-wide and macro cameras act as one
++// camera. Zooming out below 1x on the main camera switches to the
++// ultra-wide one (logical zoom = ultra-wide zoom x its relative focal
++// length); zooming back to 1x returns to the main camera. When the main
++// camera's autofocus ends at the near limit, the preview switches to the
++// macro camera, and back to the main one when the scene changes or the
++// user zooms.
++//
++// Cameras are recognised by a substring of their libcamera ID, set with
++// COSMIC_CAMERA_LENS_MAIN / _WIDE / _MACRO (defaults: Xiaomi Redmi Note 8
++// Pro). COSMIC_CAMERA_WIDE_FACTOR is the ultra-wide magnification relative
++// to the main camera (default 0.5); COSMIC_CAMERA_AUTO_MACRO=0 disables the
++// automatic macro switch.
++
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::{Duration, Instant};
++
++use cosmic::Task;
++use tracing::info;
++
++use crate::app::state::{AppModel, CameraMode, Message};
++use crate::backends::camera::types::{AfState, CameraFrame};
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum LensRole {
++    Main,
++    Wide,
++    Macro,
++}
++
++/// Highest logical zoom (digital, like the 5x of a dual-camera iPhone);
++/// COSMIC_CAMERA_MAX_ZOOM overrides. Beyond it the 2320x1736 main camera
++/// stream is cropped to a few hundred pixels.
++fn max_zoom() -> f32 {
++    std::env::var("COSMIC_CAMERA_MAX_ZOOM")
++        .ok()
++        .and_then(|v| v.parse::<f32>().ok())
++        .filter(|z| *z >= 1.0 && *z <= 10.0)
++        .unwrap_or(5.0)
++}
++/// Main camera lens position (dioptres, 0..10 on the soft ISP AF scale)
++/// treated as "too close to focus"; COSMIC_CAMERA_MACRO_DIOPTRES overrides.
++fn macro_dioptres() -> f32 {
++    std::env::var("COSMIC_CAMERA_MACRO_DIOPTRES")
++        .ok()
++        .and_then(|v| v.parse::<f32>().ok())
++        .unwrap_or(8.0)
++}
++/// How long the main camera must stay at the near limit before macro.
++const MACRO_ENTER_HOLD: Duration = Duration::from_millis(900);
++/// Settling time of the macro camera exposure before scene tracking.
++const MACRO_SETTLE: Duration = Duration::from_millis(1500);
++/// Exposure change (x or /) that means the phone moved away.
++const MACRO_EXIT_RATIO: f64 = 2.5;
++const MACRO_EXIT_HOLD: Duration = Duration::from_millis(800);
++/// No automatic macro again right after leaving it.
++const MACRO_COOLDOWN: Duration = Duration::from_secs(3);
++
++fn env_or(name: &str, default: &str) -> String {
++    std::env::var(name)
++        .ok()
++        .filter(|v| !v.is_empty())
++        .unwrap_or_else(|| default.to_string())
++}
++
++fn role_of(path: &str) -> Option<LensRole> {
++    let main = env_or("COSMIC_CAMERA_LENS_MAIN", "i2c@11009000/camera@2d");
++    let wide = env_or("COSMIC_CAMERA_LENS_WIDE", "i2c@1101a000/camera@10");
++    let mac = env_or("COSMIC_CAMERA_LENS_MACRO", "i2c@11011000/camera@17");
++    if path.contains(&main) {
++        Some(LensRole::Main)
++    } else if path.contains(&wide) {
++        Some(LensRole::Wide)
++    } else if path.contains(&mac) {
++        Some(LensRole::Macro)
++    } else {
++        None
++    }
++}
++
++pub(crate) fn wide_factor() -> f32 {
++    std::env::var("COSMIC_CAMERA_WIDE_FACTOR")
++        .ok()
++        .and_then(|v| v.parse::<f32>().ok())
++        .filter(|f| *f > 0.1 && *f < 1.0)
++        .unwrap_or(0.5)
++}
++
++fn auto_macro_enabled() -> bool {
++    std::env::var("COSMIC_CAMERA_AUTO_MACRO").map_or(true, |v| v != "0")
++}
++
++#[derive(Default)]
++struct AutoState {
++    /// Main camera has been at the near focus limit since.
++    near_since: Option<Instant>,
++    /// Macro was entered automatically at.
++    macro_since: Option<Instant>,
++    /// Reference exposure (time x gain) of the settled macro preview.
++    macro_ref: Option<f64>,
++    macro_change_since: Option<Instant>,
++    cooldown_until: Option<Instant>,
++}
++
++static AUTO: Mutex<Option<AutoState>> = Mutex::new(None);
++/// Zoom to (re)apply to a freshly switched camera: (camera index, zoom,
++/// switched at). The app resets zoom to 1x when it picks the new camera's
++/// format, after the switch itself.
++static PENDING: Mutex<Option<(usize, f32, Instant)>> = Mutex::new(None);
++const PENDING_FOR: Duration = Duration::from_millis(2500);
++/// (logical zoom, minimum logical zoom) for the pinch gesture of the preview.
++static PINCH: Mutex<(f32, f32)> = Mutex::new((1.0, 1.0));
++/// Automatic macro switched off by the user (macro chip) for this run.
++static AUTO_MACRO_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++fn auto_macro_on() -> bool {
++    auto_macro_enabled() && !AUTO_MACRO_OFF.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// Highest zoom a pinch may reach.
++pub(crate) fn pinch_max() -> f32 {
++    max_zoom()
++}
++
++/// Start on the main camera when the app was last left on the ultra-wide
++/// or macro camera (like a phone camera app, which always opens at 1x).
++pub(crate) fn startup_path<'a>(
++    cameras: &'a [crate::backends::camera::types::CameraDevice],
++    last: &'a str,
++) -> &'a str {
++    match role_of(last) {
++        Some(LensRole::Wide | LensRole::Macro) => cameras
++            .iter()
++            .find(|c| role_of(&c.path) == Some(LensRole::Main))
++            .map_or(last, |c| c.path.as_str()),
++        _ => last,
++    }
++}
++
++/// Diagnostics line of the last preview frame (temporary, for testing):
++/// (camera index, frame size, lens position, AF state, exposure us, gain).
++static DIAG: Mutex<Option<(usize, u32, u32, Option<f32>, Option<AfState>, Option<u64>, Option<f32>)>> =
++    Mutex::new(None);
++
++fn sensor_name(path: &str) -> &'static str {
++    if path.contains("i2c@11009000/camera@2d") {
++        "Основная S5KGW1 64 Мп"
++    } else if path.contains("i2c@1101a000/camera@10") {
++        "Сверхширокая OV8856 8 Мп"
++    } else if path.contains("i2c@11011000/camera@17") {
++        "Макро GC2375 2 Мп"
++    } else if path.contains("i2c@11011000/camera@2d") {
++        "Фронтальная S5K3T1 20 Мп"
++    } else if path.contains("i2c@1101a000/camera@37") {
++        "Глубина GC5035"
++    } else {
++        "Камера"
++    }
++}
++
++fn fmt_zoom(z: f32) -> String {
++    let s = if (z - z.round()).abs() < 0.05 {
++        format!("{}", z.round() as u32)
++    } else {
++        format!("{:.1}", z)
++    };
++    let ru = std::env::var("LANG").is_ok_and(|l| l.starts_with("ru"));
++    if ru { s.replace('.', ",") } else { s }
++}
++
++fn with_auto<R>(f: impl FnOnce(&mut AutoState) -> R) -> R {
++    let mut guard = AUTO.lock().unwrap_or_else(|e| e.into_inner());
++    f(guard.get_or_insert_with(AutoState::default))
++}
++
++/// Logical zoom at which a pinch gesture starts (preview widget).
++pub(crate) fn pinch_base(fallback: f32) -> f32 {
++    let (base, _) = *PINCH.lock().unwrap_or_else(|e| e.into_inner());
++    if base > 0.0 { base } else { fallback }
++}
++
++/// Lowest logical zoom a pinch may reach.
++pub(crate) fn pinch_min() -> f32 {
++    PINCH.lock().unwrap_or_else(|e| e.into_inner()).1
++}
++
++fn frame_exposure(frame: &CameraFrame) -> Option<f64> {
++    let m = frame.libcamera_metadata.as_ref()?;
++    let t = m.exposure_time? as f64;
++    let g = f64::from(m.analogue_gain.unwrap_or(1.0)) * f64::from(m.digital_gain.unwrap_or(1.0));
++    (t > 0.0).then_some(t * g)
++}
++
++/// The session is locked (org.freedesktop.ScreenSaver): the camera stream is
++/// stopped meanwhile, as phone cameras do, so that a camera left open does not
++/// stream (and keep the phone awake) with the screen off. Not while recording.
++pub(crate) static SCREEN_LOCKED: AtomicBool = AtomicBool::new(false);
++
++pub(crate) fn camera_paused_by_lock(recording: bool) -> bool {
++    SCREEN_LOCKED.load(Ordering::Relaxed) && !recording
++}
++
++pub(crate) fn screen_lock_subscription() -> cosmic::iced::Subscription<Message> {
++    super::subscription_with_id(
++        "screen-lock",
++        cosmic::iced::stream::channel(4, async move |mut output| {
++            use cosmic::iced::futures::{SinkExt, StreamExt};
++
++            let result: Result<(), zbus::Error> = async {
++                let conn = zbus::Connection::session().await?;
++                let proxy = zbus::Proxy::new(
++                    &conn,
++                    "org.freedesktop.ScreenSaver",
++                    "/org/freedesktop/ScreenSaver",
++                    "org.freedesktop.ScreenSaver",
++                )
++                .await?;
++                let mut signals = proxy.receive_signal("ActiveChanged").await?;
++                if let Ok(active) = proxy.call::<_, _, bool>("GetActive", &()).await {
++                    let _ = output.send(Message::ScreenLockChanged(active)).await;
++                }
++                while let Some(msg) = signals.next().await {
++                    if let Ok(active) = msg.body().deserialize::<bool>() {
++                        let _ = output.send(Message::ScreenLockChanged(active)).await;
++                    }
++                }
++                Ok(())
++            }
++            .await;
++            if let Err(e) = result {
++                tracing::warn!(error = %e, "screen lock signal unavailable");
++            }
++            std::future::pending::<()>().await;
++        }),
++    )
++}
++
++impl AppModel {
++    fn lens_index(&self, role: LensRole) -> Option<usize> {
++        self.available_cameras
++            .iter()
++            .position(|c| role_of(&c.path) == Some(role))
++    }
++
++    pub(crate) fn current_lens_role(&self) -> Option<LensRole> {
++        self.available_cameras
++            .get(self.current_camera_index)
++            .and_then(|c| role_of(&c.path))
++    }
++
++    /// Lowest logical zoom: the ultra-wide factor when it can be reached.
++    pub(crate) fn lens_min_zoom(&self) -> f32 {
++        match self.current_lens_role() {
++            Some(LensRole::Main | LensRole::Wide) if self.lens_index(LensRole::Wide).is_some() => {
++                wide_factor()
++            }
++            _ => 1.0,
++        }
++    }
++
++    /// Zoom relative to the main camera.
++    pub(crate) fn logical_zoom(&self) -> f32 {
++        let z = self.current_zoom_level();
++        match self.current_lens_role() {
++            Some(LensRole::Wide) => z * wide_factor(),
++            _ => z,
++        }
++    }
++
++    /// Publish the pinch reference for the preview widget.
++    pub(crate) fn update_pinch_reference(&self) {
++        *PINCH.lock().unwrap_or_else(|e| e.into_inner()) =
++            (self.logical_zoom(), self.lens_min_zoom());
++    }
++
++    fn switch_lens(&mut self, role: LensRole, zoom: f32) -> Task<cosmic::Action<Message>> {
++        let Some(index) = self.lens_index(role) else {
++            return Task::none();
++        };
++        info!(?role, zoom, "Lens group: switching camera");
++        let task = self.do_camera_switch(index);
++        self.zoom_level = zoom.clamp(1.0, max_zoom());
++        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) =
++            Some((index, self.zoom_level, Instant::now()));
++        self.zoom_animation = None;
++        self.sync_zoom_control();
++        self.update_pinch_reference();
++        task
++    }
++
++    /// Zoom chip text for the lens group: zoom relative to the main camera,
++    /// "M" on the macro camera.
++    pub(crate) fn lens_zoom_label(&self) -> Option<String> {
++        let z = match self.current_lens_role()? {
++            LensRole::Macro => return Some("M".to_string()),
++            _ => self.logical_zoom(),
++        };
++        Some(if z >= 9.95 {
++            "10x".to_string()
++        } else if (z - z.round()).abs() < 0.05 && z >= 1.0 {
++            format!("{}x", z.round() as u32)
++        } else {
++            format!("{:.1}x", z)
++        })
++    }
++
++    pub(crate) fn lens_is_zoomed(&self) -> Option<bool> {
++        match self.current_lens_role()? {
++            LensRole::Macro => Some(true),
++            _ => Some((self.logical_zoom() - 1.0).abs() > 0.01),
++        }
++    }
++
++    /// Tapping the zoom chip returns to the main camera at 1x.
++    pub(crate) fn lens_reset_zoom(&mut self) -> Option<Task<cosmic::Action<Message>>> {
++        match self.current_lens_role()? {
++            LensRole::Main => None,
++            _ => Some(self.set_logical_zoom(1.0).unwrap_or_else(Task::none)),
++        }
++    }
++
++    /// Set a zoom relative to the main camera, switching lenses as needed.
++    /// Returns `None` when the current camera is not part of the lens group.
++    pub(crate) fn set_logical_zoom(&mut self, z: f32) -> Option<Task<cosmic::Action<Message>>> {
++        let role = self.current_lens_role()?;
++        with_auto(|a| {
++            a.near_since = None;
++            a.cooldown_until = Some(Instant::now() + MACRO_COOLDOWN);
++        });
++        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
++        let factor = wide_factor();
++        let z = z.clamp(self.lens_min_zoom(), max_zoom());
++        let has_wide = self.lens_index(LensRole::Wide).is_some();
++        let task = match role {
++            LensRole::Main if z < 0.98 && has_wide => self.switch_lens(LensRole::Wide, z / factor),
++            LensRole::Wide if z >= 1.0 => self.switch_lens(LensRole::Main, z),
++            LensRole::Macro => {
++                // Any zoom gesture leaves macro for the main camera.
++                with_auto(|a| {
++                    a.macro_since = None;
++                    a.cooldown_until = Some(Instant::now() + MACRO_COOLDOWN);
++                });
++                if z < 0.98 && has_wide {
++                    self.switch_lens(LensRole::Wide, z / factor)
++                } else {
++                    self.switch_lens(LensRole::Main, z.max(1.0))
++                }
++            }
++            LensRole::Wide => {
++                self.zoom_level = (z / factor).clamp(1.0, max_zoom());
++                self.zoom_animation = None;
++                self.sync_zoom_control();
++                Task::none()
++            }
++            LensRole::Main => {
++                self.zoom_level = z.clamp(1.0, max_zoom());
++                self.zoom_animation = None;
++                self.sync_zoom_control();
++                Task::none()
++            }
++        };
++        self.update_pinch_reference();
++        Some(task)
++    }
++
++    /// Lens chips of the rear camera group, like the iPhone camera app:
++    /// (zoom of the chip, its label, active). The active chip shows the
++    /// current zoom with "x"; the others their preset ("0,5", "1", "2").
++    pub(crate) fn lens_chips(&self) -> Option<Vec<(f32, String, bool)>> {
++        let role = self.current_lens_role()?;
++        let mut presets = Vec::new();
++        if self.lens_index(LensRole::Wide).is_some() {
++            presets.push(wide_factor());
++        }
++        presets.push(1.0);
++        presets.push(2.0);
++        let z = self.logical_zoom();
++        let active = if role == LensRole::Macro {
++            usize::MAX
++        } else {
++            presets.iter().rposition(|p| z >= p - 0.01).unwrap_or(0)
++        };
++        Some(
++            presets
++                .iter()
++                .enumerate()
++                .map(|(i, p)| {
++                    if i == active {
++                        (*p, format!("{}x", fmt_zoom(z)), true)
++                    } else {
++                        (*p, fmt_zoom(*p), false)
++                    }
++                })
++                .collect(),
++        )
++    }
++
++    /// Macro chip: `None` when it is hidden, else whether macro is active.
++    /// Always shown on the rear lens group: on the macro camera a tap goes
++    /// back to 1x and switches automatic macro off (like the iPhone flower
++    /// button); elsewhere a tap selects the macro camera by hand and
++    /// switches automatic macro on again.
++    pub(crate) fn macro_chip(&self) -> Option<bool> {
++        self.lens_index(LensRole::Macro)?;
++        Some(self.current_lens_role()? == LensRole::Macro)
++    }
++
++    /// Camera switch button with a lens group: the rear group counts as one
++    /// camera (its main lens); then the cameras outside it (front, depth).
++    pub(crate) fn lens_switch_index(&self) -> Option<usize> {
++        let main = self.lens_index(LensRole::Main)?;
++        let n = self.available_cameras.len();
++        let others: Vec<usize> = (0..n)
++            .filter(|&i| role_of(&self.available_cameras[i].path).is_none())
++            .collect();
++        let cur = self.current_camera_index;
++        if role_of(&self.available_cameras.get(cur)?.path).is_some() {
++            return Some(others.first().copied().unwrap_or(main));
++        }
++        let pos = others.iter().position(|&i| i == cur)?;
++        Some(others.get(pos + 1).copied().unwrap_or(main))
++    }
++
++    /// Temporary diagnostics text: which camera runs, focus, depth sensor.
++    pub(crate) fn lens_diag_text(&self) -> String {
++        let path = self
++            .available_cameras
++            .get(self.current_camera_index)
++            .map_or("", |c| c.path.as_str());
++        let mut s = sensor_name(path).to_string();
++        if let Some((idx, w, h, lens, af, exp, gain)) =
++            *DIAG.lock().unwrap_or_else(|e| e.into_inner())
++            && idx == self.current_camera_index
++        {
++            s += &format!(" · {w}×{h}");
++            if let Some(p) = lens {
++                let st = match af {
++                    Some(AfState::Focused) => "резко",
++                    Some(AfState::Scanning) => "поиск",
++                    Some(AfState::Failed) => "не найден",
++                    _ => "—",
++                };
++                s += &format!("\nФокус {:.1} дп ({st})", p);
++            }
++            if let (Some(e), Some(g)) = (exp, gain) {
++                s += &format!(" · выдержка {:.1} мс ×{:.1}", e as f32 / 1000.0, g);
++            }
++        }
++        let depth = self
++            .available_cameras
++            .iter()
++            .any(|c| c.path.contains("i2c@1101a000/camera@37"));
++        s += if depth {
++            "\nГлубина GC5035: найден (камерой не используется)"
++        } else {
++            "\nГлубина: не найден"
++        };
++        if AUTO_MACRO_OFF.load(std::sync::atomic::Ordering::Relaxed) {
++            s += " · автомакро выкл.";
++        }
++        s
++    }
++
++    pub(crate) fn handle_lens_preset(&mut self, z: f32) -> Task<cosmic::Action<Message>> {
++        self.set_logical_zoom(z).unwrap_or_else(Task::none)
++    }
++
++    pub(crate) fn handle_screen_lock_changed(&mut self, locked: bool) -> Task<cosmic::Action<Message>> {
++        if SCREEN_LOCKED.swap(locked, Ordering::Relaxed) != locked {
++            info!(locked, "screen lock changed: camera stream {}",
++                  if camera_paused_by_lock(self.recording.is_recording()) { "stopped" } else { "running" });
++        }
++        Task::none()
++    }
++
++    pub(crate) fn handle_toggle_auto_macro(&mut self) -> Task<cosmic::Action<Message>> {
++        use std::sync::atomic::Ordering::Relaxed;
++        if self.current_lens_role() == Some(LensRole::Macro) {
++            AUTO_MACRO_OFF.store(true, Relaxed);
++            info!("Lens group: automatic macro off");
++            self.set_logical_zoom(1.0).unwrap_or_else(Task::none)
++        } else {
++            AUTO_MACRO_OFF.store(false, Relaxed);
++            info!("Lens group: macro chosen by hand, automatic macro on");
++            with_auto(|a| {
++                a.near_since = None;
++                a.macro_since = None; // chosen by hand: stays until a zoom
++            });
++            *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
++            self.switch_lens(LensRole::Macro, 1.0)
++        }
++    }
++
++    /// Automatic macro: called for every preview frame.
++    pub(crate) fn lens_group_frame(
++        &mut self,
++        frame: &CameraFrame,
++    ) -> Option<Task<cosmic::Action<Message>>> {
++        {
++            let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
++            if let Some((index, zoom, at)) = *pending {
++                if at.elapsed() > PENDING_FOR || index != self.current_camera_index {
++                    *pending = None;
++                } else if (self.zoom_level - zoom).abs() > 0.001 {
++                    self.zoom_level = zoom;
++                    self.zoom_animation = None;
++                    self.sync_zoom_control();
++                }
++            }
++        }
++        self.update_pinch_reference();
++        {
++            let m = frame.libcamera_metadata.as_ref();
++            *DIAG.lock().unwrap_or_else(|e| e.into_inner()) = Some((
++                self.current_camera_index,
++                frame.width,
++                frame.height,
++                m.and_then(|m| m.lens_position),
++                m.and_then(|m| m.af_state),
++                m.and_then(|m| m.exposure_time),
++                m.and_then(|m| m.analogue_gain),
++            ));
++        }
++        if !auto_macro_on() || self.mode != CameraMode::Photo {
++            return None;
++        }
++        let now = Instant::now();
++        match self.current_lens_role() {
++            Some(LensRole::Main) => {
++                if self.lens_index(LensRole::Macro).is_none() || self.zoom_level > 1.01 {
++                    with_auto(|a| a.near_since = None);
++                    return None;
++                }
++                let near = frame.libcamera_metadata.as_ref().is_some_and(|m| {
++                    // Closer than the main camera can focus the whole sweep
++                    // is blurred: the scan then often ends "failed", at the
++                    // near end. Both count.
++                    m.lens_position.is_some_and(|p| p >= macro_dioptres())
++                        && matches!(m.af_state, Some(AfState::Focused | AfState::Failed))
++                });
++                let enter = with_auto(|a| {
++                    if a.cooldown_until.is_some_and(|t| now < t) || !near {
++                        a.near_since = None;
++                        return false;
++                    }
++                    let since = *a.near_since.get_or_insert(now);
++                    if now.duration_since(since) >= MACRO_ENTER_HOLD {
++                        a.near_since = None;
++                        a.macro_since = Some(now);
++                        a.macro_ref = None;
++                        a.macro_change_since = None;
++                        true
++                    } else {
++                        false
++                    }
++                });
++                if enter {
++                    info!("Lens group: subject too close for the main camera, macro");
++                    return Some(self.switch_lens(LensRole::Macro, 1.0));
++                }
++            }
++            Some(LensRole::Macro) => {
++                let exposure = frame_exposure(frame);
++                let leave = with_auto(|a| {
++                    let Some(since) = a.macro_since else {
++                        return false; // chosen by hand: stay
++                    };
++                    if now.duration_since(since) < MACRO_SETTLE {
++                        return false;
++                    }
++                    let Some(e) = exposure else { return false };
++                    let Some(r) = a.macro_ref else {
++                        a.macro_ref = Some(e);
++                        return false;
++                    };
++                    let ratio = if e > r { e / r } else { r / e };
++                    if ratio < MACRO_EXIT_RATIO {
++                        a.macro_change_since = None;
++                        return false;
++                    }
++                    let c = *a.macro_change_since.get_or_insert(now);
++                    if now.duration_since(c) >= MACRO_EXIT_HOLD {
++                        a.macro_since = None;
++                        a.cooldown_until = Some(now + MACRO_COOLDOWN);
++                        true
++                    } else {
++                        false
++                    }
++                });
++                if leave {
++                    info!("Lens group: scene changed, back to the main camera");
++                    return Some(self.switch_lens(LensRole::Main, 1.0));
++                }
++            }
++            _ => {}
++        }
++        None
++    }
++}
+diff --git a/src/app/mod.rs b/src/app/mod.rs
+index b4b1643..22de657 100644
+--- a/src/app/mod.rs
++++ b/src/app/mod.rs
+@@ -43,6 +43,7 @@ mod gallery_widget;
+ mod handlers;
+ pub mod insights;
+ pub mod keybind;
++mod lens_group;
+ mod motor_picker;
+ mod overlay_style;
+ mod preview_geometry;
+@@ -187,6 +188,7 @@ fn pick_startup_camera_index(
+     last_path: Option<&str>,
+     failed_paths: &[String],
+ ) -> usize {
++    let last_path = last_path.map(|p| lens_group::startup_path(cameras, p));
+     if let Some(last_path) = last_path
+         && !failed_paths.iter().any(|p| p == last_path)
+         && let Some((idx, _)) = cameras
+@@ -1026,7 +1028,9 @@ impl cosmic::Application for AppModel {
+         // This applies in Virtual mode OR when --preview-source was used (any mode)
+         let file_source_active = self.virtual_camera_file_source.is_some();
+ 
+-        let camera_sub = if file_source_active {
++        let camera_sub = if file_source_active
++            || lens_group::camera_paused_by_lock(self.recording.is_recording())
++        {
+             // No camera subscription when file source is active (file source handles preview)
+             Subscription::none()
+         } else {
+@@ -1766,6 +1770,7 @@ impl cosmic::Application for AppModel {
+             volume_keys_sub,
+             window_focus_sub,
+             display_orientation_sub,
++            lens_group::screen_lock_subscription(),
+         ])
+     }
+ 
+diff --git a/src/app/state.rs b/src/app/state.rs
+index f950992..316a943 100644
+--- a/src/app/state.rs
++++ b/src/app/state.rs
+@@ -1639,6 +1639,12 @@ pub enum Message {
+     ZoomOut,
+     /// Reset zoom to 1.0
+     ResetZoom,
++    /// Lens chip of the rear camera group (zoom relative to the main camera)
++    LensPreset(f32),
++    /// Macro chip: leave macro / allow automatic macro again
++    ToggleAutoMacro,
++    /// Session lock state from org.freedesktop.ScreenSaver (true = locked)
++    ScreenLockChanged(bool),
+     /// Toggle between Cover (fill) and Contain (fit) preview mode
+     TogglePreviewFit,
+     /// Show/hide all overlay chrome, leaving just the live preview
+diff --git a/src/app/update.rs b/src/app/update.rs
+index afc2dae..095d1d0 100644
+--- a/src/app/update.rs
++++ b/src/app/update.rs
+@@ -266,6 +266,9 @@ impl AppModel {
+             Message::ZoomIn => self.handle_zoom_in(),
+             Message::ZoomOut => self.handle_zoom_out(),
+             Message::ResetZoom => self.handle_reset_zoom(),
++            Message::LensPreset(z) => self.handle_lens_preset(z),
++            Message::ToggleAutoMacro => self.handle_toggle_auto_macro(),
++            Message::ScreenLockChanged(l) => self.handle_screen_lock_changed(l),
+             Message::TogglePreviewFit => {
+                 // Snapshot the animated values before toggling so a
+                 // mid-animation reversal starts from where the eye currently
+diff --git a/src/app/video_widget.rs b/src/app/video_widget.rs
+index c171314..3720421 100644
+--- a/src/app/video_widget.rs
++++ b/src/app/video_widget.rs
+@@ -257,7 +257,8 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+                             let dx = pts[0].x - pts[1].x;
+                             let dy = pts[0].y - pts[1].y;
+                             pinch.initial_distance = Some((dx * dx + dy * dy).sqrt());
+-                            pinch.zoom_at_pinch_start = self.zoom_level;
++                            pinch.zoom_at_pinch_start =
++                                crate::app::lens_group::pinch_base(self.zoom_level);
+                         }
+                         return;
+                     }
+@@ -277,7 +278,11 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+                             let dy = pts[0].y - pts[1].y;
+                             let current_dist = (dx * dx + dy * dy).sqrt();
+                             let scale = current_dist / initial_dist;
+-                            let new_zoom = (pinch.zoom_at_pinch_start * scale).clamp(1.0, 10.0);
++                            let new_zoom = (pinch.zoom_at_pinch_start * scale)
++                                .clamp(
++                                    crate::app::lens_group::pinch_min(),
++                                    crate::app::lens_group::pinch_max(),
++                                );
+                             shell.publish(Message::PinchZoom(new_zoom));
+                         }
+                         return;
+diff --git a/src/app/view.rs b/src/app/view.rs
+index ccf381a..52f147c 100644
+--- a/src/app/view.rs
++++ b/src/app/view.rs
+@@ -1532,6 +1532,9 @@ impl AppModel {
+     /// Rendered zoom level, e.g. "1x", "1.3x", "10x". Shared by the portrait
+     /// zoom-label button and the sideways rotated chip widget.
+     fn zoom_label_text(&self) -> String {
++        if let Some(text) = self.lens_zoom_label() {
++            return text;
++        }
+         if self.zoom_level >= 10.0 {
+             "10x".to_string()
+         } else if (self.zoom_level - self.zoom_level.round()).abs() < 0.05 {
+@@ -1544,10 +1547,30 @@ impl AppModel {
+     /// Whether the preview is zoomed past 1x (drives the zoom chip's accent
+     /// fill).
+     fn is_zoomed(&self) -> bool {
++        if let Some(z) = self.lens_is_zoomed() {
++            return z;
++        }
+         (self.zoom_level - 1.0).abs() > 0.01
+     }
+ 
+     fn build_zoom_label(&self) -> Element<'_, Message> {
++        let inner = self.build_zoom_label_inner();
++        // Temporary diagnostics above the zoom chips.
++        widget::Column::new()
++            .push(self.frosted_panel(
++                widget::text::caption(self.lens_diag_text()).into(),
++                OVERLAY_CONTAINER,
++            ))
++            .push(widget::space::vertical().height(Length::Fixed(4.0)))
++            .push(inner)
++            .align_x(cosmic::iced::alignment::Horizontal::Center)
++            .into()
++    }
++
++    fn build_zoom_label_inner(&self) -> Element<'_, Message> {
++        if let Some(chips) = self.lens_chips() {
++            return self.build_lens_chips(chips);
++        }
+         let zoom_text = self.zoom_label_text();
+         let is_zoomed = self.is_zoomed();
+ 
+@@ -1567,6 +1590,36 @@ impl AppModel {
+         }
+     }
+ 
++    /// iPhone-style lens chips ("0,5", "1x", "2") plus the macro chip.
++    fn build_lens_chips(&self, chips: Vec<(f32, String, bool)>) -> Element<'_, Message> {
++        let mut row = widget::Row::new()
++            .spacing(4)
++            .align_y(Alignment::Center);
++        if let Some(active) = self.macro_chip() {
++            row = row.push(
++                widget::button::text("M")
++                    .on_press(Message::ToggleAutoMacro)
++                    .class(if active {
++                        cosmic::theme::Button::Suggested
++                    } else {
++                        overlay_chip_button_class()
++                    }),
++            );
++        }
++        for (zoom, label, active) in chips {
++            row = row.push(
++                widget::button::text(label)
++                    .on_press(Message::LensPreset(zoom))
++                    .class(if active {
++                        cosmic::theme::Button::Suggested
++                    } else {
++                        overlay_chip_button_class()
++                    }),
++            );
++        }
++        self.frosted_panel(row.into(), OVERLAY_CONTAINER)
++    }
++
+     /// Build the capture strip with progress above its portrait stack or side lanes.
+     fn build_capture_controls<'a>(
+         &self,
+diff --git a/src/backends/camera/libcamera/native/capture_thread.rs b/src/backends/camera/libcamera/native/capture_thread.rs
+index 16a55a5..5614484 100644
+--- a/src/backends/camera/libcamera/native/capture_thread.rs
++++ b/src/backends/camera/libcamera/native/capture_thread.rs
+@@ -1437,7 +1437,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
+             .get::<controls::SensorTimestamp>()
+             .ok()
+             .map(|v| v.0 as u64),
+-        af_state: None,
++        af_state: meta.get::<controls::AfState>().ok().map(|v| match v {
++            controls::AfState::Scanning => crate::backends::camera::types::AfState::Scanning,
++            controls::AfState::Focused => crate::backends::camera::types::AfState::Focused,
++            controls::AfState::Failed => crate::backends::camera::types::AfState::Failed,
++            _ => crate::backends::camera::types::AfState::Idle,
++        }),
+         ae_state: None,
+         awb_state: None,
+         colour_gains: meta.get::<controls::ColourGains>().ok().map(|v| v.0),

@@ -1,0 +1,124 @@
+From f16fa36af01be46ede56727e86194528c1059511 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 15:26:40 +0400
+Subject: [PATCH] power: supply: begonia: charge non-standard Type-C/PD sources
+ at the AC rate
+
+mt6360 BC1.2 reports a USB-PD wall charger as SDPNSTD (non-standard);
+the driver folded it into SDP, so it charged at 500 mA.  Report it as
+Unknown, and in the battery manager use the stock AC values when the
+Type-C source offers >= 1.5 A at 5 V (Rp or PD contract), with the
+input limit capped at the offered current.  Track charger plug in/out
+by 'online' instead of the USB type.
+---
+ drivers/power/supply/mt6360_charger.c      |  3 +-
+ drivers/power/supply/mtk_battery_manager.c | 48 +++++++++++++++++++---
+ 2 files changed, 45 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/power/supply/mt6360_charger.c b/drivers/power/supply/mt6360_charger.c
+index 4449f60a5..406f2ea57 100644
+--- a/drivers/power/supply/mt6360_charger.c
++++ b/drivers/power/supply/mt6360_charger.c
+@@ -668,7 +668,8 @@ static irqreturn_t mt6360_pmu_attach_i_handler(int irq, void *data)
+ 		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_SDP;
+ 		break;
+ 	case MT6360_CHG_TYPE_SDPNSTD:
+-		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_SDP;
++		/* non-standard charger, not a USB host */
++		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+ 		break;
+ 	case MT6360_CHG_TYPE_CDP:
+ 		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_CDP;
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index 21d5aff28..ffadcebb6 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -770,6 +770,10 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+  *  - SDP / unknown: 500 mA in, 500 mA charge
+  *  - CDP: charging_host_charger_current 1.5 A
+  *  - DCP: ac_charger_input_current 2.0 A, ac_charger_current 1.8 A
++ *  - non-standard (BC1.2 neither host nor DCP) with a Type-C source
++ *    that advertises >= 1.5 A at 5 V (Rp or the PD contract; our sink
++ *    PDO is 5 V/2 A): the same AC values, input capped at what the
++ *    source offers; otherwise non_std_ac_charger_current 500 mA
+  *  - sw JEITA: no charge below 0 C (resume at 2 C) or at/above 60 C
+  *    (resume below 58 C); 45..60 C: CV 4.09 V (back below 43 C) and the
+  *    lowest stock DCP thermal-mitigation step, 1.0 A.
+@@ -804,8 +808,26 @@ static enum bm_jeita_zone bm_jeita_next(enum bm_jeita_zone z, int t)
+ struct bm_chg_ctx {
+ 	struct mtk_battery_manager *bm;
+ 	struct power_supply *bat;
++	int typec_ma;	/* current offered by the Type-C source, uA */
+ };
+ 
++static int bm_typec_probe(struct power_supply *psy, void *data)
++{
++	struct bm_chg_ctx *ctx = data;
++	union power_supply_propval online = {0}, uv = {0}, ua = {0};
++
++	if (strncmp(psy->desc->name, "tcpm-source-psy-", 16))
++		return 0;
++	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online) ||
++	    !online.intval ||
++	    power_supply_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &uv) ||
++	    power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_MAX, &ua))
++		return 1;
++	if (uv.intval > 4500000 && uv.intval <= 5500000)
++		ctx->typec_ma = ua.intval;
++	return 1;
++}
++
+ static void bm_chg_set(struct power_supply *chg, enum power_supply_property psp,
+ 		       int want, const char *what)
+ {
+@@ -851,6 +873,13 @@ static int bm_chg_apply(struct power_supply *chg, void *data)
+ 		aicr = 1500000;
+ 		ichg = 1500000;
+ 		break;
++	case POWER_SUPPLY_USB_TYPE_UNKNOWN:
++		if (ctx->typec_ma >= 1500000) {
++			aicr = min(2000000, ctx->typec_ma);
++			ichg = 1800000;
++			break;
++		}
++		fallthrough;
+ 	default:
+ 		aicr = 500000;
+ 		ichg = 500000;
+@@ -887,6 +916,7 @@ static void bm_charger_policy(struct mtk_battery_manager *bm)
+ 
+ 	if (!ctx.bat || !bm->gm1 || !bm->gm1->is_probe_done)
+ 		return;
++	power_supply_for_each_psy(&ctx, bm_typec_probe);
+ 	power_supply_for_each_psy(&ctx, bm_chg_apply);
+ }
+ 
+@@ -1582,12 +1612,20 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
+ 	/* plug in out */
+ 	cur_chr_type = prop_type.intval;
+ 
+-	if (cur_chr_type == POWER_SUPPLY_TYPE_UNKNOWN) {
+-		if (bm->chr_type != POWER_SUPPLY_TYPE_UNKNOWN)
+-			pr_err("%s chr plug out\n", __func__);
+-	} else {
+-		if (bm->chr_type == POWER_SUPPLY_TYPE_UNKNOWN)
++	/*
++	 * Track plug in/out by "online": a non-standard charger reports
++	 * USB type Unknown while online.
++	 */
++	{
++		static bool was_online;
++
++		if (!online.intval) {
++			if (was_online)
++				pr_err("%s chr plug out\n", __func__);
++		} else if (!was_online) {
+ 			bm_send_cmd(bm, MANAGER_WAKE_UP_ALGO, FG_INTR_CHARGER_IN);
++		}
++		was_online = online.intval;
+ 	}
+ 
+ 	if (bm->gm1->vbat0_flag != vbat0.intval) {
+-- 
+2.53.0
+

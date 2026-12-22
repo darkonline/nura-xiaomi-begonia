@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+"""Print the next GNOME Clocks alarm of a user: "<epoch> <ringing>".
+
+epoch   - Unix time of the earliest alarm still to ring (0: none)
+ringing - 1 if an alarm is inside its ring window right now
+
+GNOME Clocks (50) keeps every active alarm's next ring time in the
+"ring_time" field of the org.gnome.clocks "alarms" setting; it rings only
+while the application runs. A repeating alarm whose ring_time went stale
+(Clocks was not running) falls back to hour/minute/days.
+Usage: begonia-next-alarm [user]   (run as root or as that user)
+"""
+import datetime
+import os
+import re
+import subprocess
+import sys
+
+user = sys.argv[1] if len(sys.argv) > 1 else "user"
+# dconf reads the user's database file directly: as root, point HOME at it
+# (runuser would log a PAM session every call)
+import pwd
+env = dict(os.environ, HOME=pwd.getpwnam(user).pw_dir)
+try:
+    text = subprocess.run(["dconf", "read", "/org/gnome/clocks/alarms"],
+                          capture_output=True, text=True, timeout=10,
+                          env=env).stdout
+except Exception:
+    print("0 0")
+    sys.exit(0)
+
+now = datetime.datetime.now().astimezone()
+nxt = None
+ringing = 0
+# one dict per alarm: {'name': <'x'>, 'hour': <7>, ...}
+for item in re.findall(r"\{[^{}]*\}", text):
+    def field(name, pat=r"<([^>]*)>"):
+        m = re.search(r"'%s': %s" % (name, pat), item)
+        return m.group(1) if m else None
+
+    ring_minutes = int(field("ring_minutes") or 5)
+    rt = field("ring_time", r"<'([^']*)'>")
+    t = None
+    if rt:
+        try:
+            t = datetime.datetime.fromisoformat(rt.replace("Z", "+00:00"))
+        except ValueError:
+            t = None
+    if t is not None and t <= now < t + datetime.timedelta(minutes=ring_minutes):
+        ringing = 1
+    if t is not None and t > now:
+        cand = t
+    elif t is not None:
+        # stale ring_time: next occurrence of a repeating alarm
+        days = [int(d) for d in re.findall(r"\d+", field("days", r"<\[([^\]]*)\]>") or "")]
+        hour, minute = int(field("hour") or -1), int(field("minute") or -1)
+        cand = None
+        if days and hour >= 0 and minute >= 0:
+            for add in range(0, 8):
+                d = (now + datetime.timedelta(days=add)).replace(
+                    hour=hour, minute=minute, second=0, microsecond=0)
+                if d > now and d.isoweekday() in days:
+                    cand = d
+                    break
+    else:
+        cand = None  # inactive alarm
+    if cand is not None and (nxt is None or cand < nxt):
+        nxt = cand
+
+print("%d %d" % (int(nxt.timestamp()) if nxt else 0, ringing))

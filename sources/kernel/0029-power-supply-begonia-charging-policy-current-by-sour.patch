@@ -1,0 +1,270 @@
+From dab2cca68db4dfc9d6895c5fda572745f8f9a32b Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 15:15:11 +0400
+Subject: [PATCH] power: supply: begonia charging policy (current by source
+ type, sw JEITA)
+
+mt6360_charger: expose CHG_EN (CHG_CTRL2 bit 0, as in the Xiaomi
+begonia mt6360_pmu_chg.h) as charge_behaviour auto/inhibit-charge.
+
+mtk_battery_manager: the MTK charger manager is not ported, so the
+mt6360 stayed at 500 mA for any source.  Every 10 s and on charger
+events set input/charge current by BC1.2 type and apply the stock
+begonia sw-JEITA limits (values from the stock device tree).
+---
+ drivers/power/supply/mt6360_charger.c      |  41 +++++++
+ drivers/power/supply/mtk_battery_manager.c | 130 +++++++++++++++++++++
+ 2 files changed, 171 insertions(+)
+
+diff --git a/drivers/power/supply/mt6360_charger.c b/drivers/power/supply/mt6360_charger.c
+index a5a086611..4449f60a5 100644
+--- a/drivers/power/supply/mt6360_charger.c
++++ b/drivers/power/supply/mt6360_charger.c
+@@ -38,6 +38,7 @@
+ #define MT6360_OPA_MODE_SHFT	(0)
+ #define MT6360_OPA_MODE_MASK	BIT(MT6360_OPA_MODE_SHFT)
+ /* MT6360_PMU_CHG_CTRL2 */
++#define MT6360_CHG_EN_MASK	BIT(0)
+ #define MT6360_IINLMTSEL_SHFT	(2)
+ #define MT6360_IINLMTSEL_MASK	GENMASK(3, 2)
+ /* MT6360_PMU_CHG_CTRL3 */
+@@ -443,6 +444,36 @@ static int mt6360_charger_set_ieoc(struct mt6360_chg_info *mci,
+ 				  sel << MT6360_IEOC_SHFT);
+ }
+ 
++static int mt6360_charger_get_charge_behaviour(struct mt6360_chg_info *mci,
++					      union power_supply_propval *val)
++{
++	unsigned int regval;
++	int ret;
++
++	ret = regmap_read(mci->regmap, MT6360_PMU_CHG_CTRL2, &regval);
++	if (ret)
++		return ret;
++	val->intval = (regval & MT6360_CHG_EN_MASK) ?
++		POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
++		POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++	return 0;
++}
++
++static int mt6360_charger_set_charge_behaviour(struct mt6360_chg_info *mci,
++				const union power_supply_propval *val)
++{
++	switch (val->intval) {
++	case POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO:
++		return regmap_update_bits(mci->regmap, MT6360_PMU_CHG_CTRL2,
++					  MT6360_CHG_EN_MASK, MT6360_CHG_EN_MASK);
++	case POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE:
++		return regmap_update_bits(mci->regmap, MT6360_PMU_CHG_CTRL2,
++					  MT6360_CHG_EN_MASK, 0);
++	default:
++		return -EINVAL;
++	}
++}
++
+ static int mt6360_charger_get_property(struct power_supply *psy,
+ 				       enum power_supply_property psp,
+ 				       union power_supply_propval *val)
+@@ -487,6 +518,9 @@ static int mt6360_charger_get_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_USB_TYPE:
+ 		val->intval = mci->psy_usb_type;
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		ret = mt6360_charger_get_charge_behaviour(mci, val);
++		break;
+ 	default:
+ 		ret = -ENODATA;
+ 	}
+@@ -522,6 +556,9 @@ static int mt6360_charger_set_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT:
+ 		ret = mt6360_charger_set_ieoc(mci, val);
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		ret = mt6360_charger_set_charge_behaviour(mci, val);
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 	}
+@@ -539,6 +576,7 @@ static int mt6360_charger_property_is_writeable(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT:
+ 	case POWER_SUPPLY_PROP_PRECHARGE_CURRENT:
+ 	case POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT:
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -558,6 +596,7 @@ static enum power_supply_property mt6360_charger_properties[] = {
+ 	POWER_SUPPLY_PROP_PRECHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ };
+ 
+ static const struct power_supply_desc mt6360_charger_desc = {
+@@ -571,6 +610,8 @@ static const struct power_supply_desc mt6360_charger_desc = {
+ 				  BIT(POWER_SUPPLY_USB_TYPE_CDP) |
+ 				  BIT(POWER_SUPPLY_USB_TYPE_DCP) |
+ 				  BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN),
++	.charge_behaviours	= BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++				  BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
+ };
+ 
+ static const struct regulator_ops mt6360_chg_otg_ops = {
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index 45c1d63db..21d5aff28 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -762,6 +762,134 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+ 	}
+ }
+ 
++/*
++ * Minimal charging policy (begonia): the MTK charger manager is not
++ * ported, so without this the mt6360 stays at its 500 mA power-on
++ * defaults whatever the source.  Values are from the stock device tree
++ * (mt6785.dtsi "charger" node + begonia overrides):
++ *  - SDP / unknown: 500 mA in, 500 mA charge
++ *  - CDP: charging_host_charger_current 1.5 A
++ *  - DCP: ac_charger_input_current 2.0 A, ac_charger_current 1.8 A
++ *  - sw JEITA: no charge below 0 C (resume at 2 C) or at/above 60 C
++ *    (resume below 58 C); 45..60 C: CV 4.09 V (back below 43 C) and the
++ *    lowest stock DCP thermal-mitigation step, 1.0 A.
++ * CV otherwise stays at 4.35 V (the mt6360 default; stock uses
++ * 4.39..4.33 V depending on cycle count, which we do not know).
++ * If this module is not loaded, the charger keeps its safe defaults.
++ */
++#define BM_CV_NORMAL		4350000
++#define BM_CV_WARM		4090000
++#define BM_ICHG_WARM		1000000
++
++enum bm_jeita_zone { BM_ZONE_COLD, BM_ZONE_NORMAL, BM_ZONE_WARM, BM_ZONE_HOT };
++
++static enum bm_jeita_zone bm_jeita_next(enum bm_jeita_zone z, int t)
++{
++	if (t >= 60)
++		return BM_ZONE_HOT;
++	if (t < 0)
++		return BM_ZONE_COLD;
++	switch (z) {
++	case BM_ZONE_HOT:
++		return t < 58 ? BM_ZONE_WARM : BM_ZONE_HOT;
++	case BM_ZONE_COLD:
++		return t >= 2 ? BM_ZONE_NORMAL : BM_ZONE_COLD;
++	case BM_ZONE_WARM:
++		return t < 43 ? BM_ZONE_NORMAL : BM_ZONE_WARM;
++	default:
++		return t >= 45 ? BM_ZONE_WARM : BM_ZONE_NORMAL;
++	}
++}
++
++struct bm_chg_ctx {
++	struct mtk_battery_manager *bm;
++	struct power_supply *bat;
++};
++
++static void bm_chg_set(struct power_supply *chg, enum power_supply_property psp,
++		       int want, const char *what)
++{
++	union power_supply_propval val = {0};
++
++	if (power_supply_get_property(chg, psp, &val) == 0 && val.intval == want)
++		return;
++	val.intval = want;
++	if (power_supply_set_property(chg, psp, &val))
++		pr_err("bm_chg: failed to set %s to %d\n", what, want);
++	else
++		pr_info("bm_chg: %s -> %d\n", what, want);
++}
++
++static int bm_chg_apply(struct power_supply *chg, void *data)
++{
++	struct bm_chg_ctx *ctx = data;
++	struct mtk_battery_manager *bm = ctx->bm;
++	static enum bm_jeita_zone zone = BM_ZONE_NORMAL;
++	enum bm_jeita_zone nz;
++	union power_supply_propval online = {0}, type = {0};
++	int aicr, ichg, cv, t, i, found = 0;
++
++	for (i = 0; i < chg->num_supplicants; i++)
++		if (!strcmp(chg->supplied_to[i], ctx->bat->desc->name))
++			found = 1;
++	if (!found || !chg->desc->property_is_writeable ||
++	    !chg->desc->property_is_writeable(chg,
++			POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT))
++		return 0;
++
++	if (power_supply_get_property(chg, POWER_SUPPLY_PROP_ONLINE, &online) ||
++	    !online.intval)
++		return 1;
++	power_supply_get_property(chg, POWER_SUPPLY_PROP_USB_TYPE, &type);
++
++	switch (type.intval) {
++	case POWER_SUPPLY_USB_TYPE_DCP:
++		aicr = 2000000;
++		ichg = 1800000;
++		break;
++	case POWER_SUPPLY_USB_TYPE_CDP:
++		aicr = 1500000;
++		ichg = 1500000;
++		break;
++	default:
++		aicr = 500000;
++		ichg = 500000;
++		break;
++	}
++
++	t = bm->gm1->battery_temp;
++	nz = bm_jeita_next(zone, t);
++	if (nz != zone)
++		pr_info("bm_chg: battery %d C, zone %d -> %d\n", t, zone, nz);
++	zone = nz;
++
++	cv = BM_CV_NORMAL;
++	if (zone == BM_ZONE_WARM) {
++		cv = BM_CV_WARM;
++		ichg = min(ichg, BM_ICHG_WARM);
++	}
++
++	bm_chg_set(chg, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, cv, "cv");
++	bm_chg_set(chg, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT, aicr, "aicr");
++	bm_chg_set(chg, POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT, ichg, "ichg");
++	if (chg->desc->property_is_writeable(chg,
++			POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR))
++		bm_chg_set(chg, POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++			   (zone == BM_ZONE_COLD || zone == BM_ZONE_HOT) ?
++			   POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE :
++			   POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO, "charge_behaviour");
++	return 1;
++}
++
++static void bm_charger_policy(struct mtk_battery_manager *bm)
++{
++	struct bm_chg_ctx ctx = { .bm = bm, .bat = bm->bs_data.psy };
++
++	if (!ctx.bat || !bm->gm1 || !bm->gm1->is_probe_done)
++		return;
++	power_supply_for_each_psy(&ctx, bm_chg_apply);
++}
++
+ static void bm_update_status(struct mtk_battery_manager *bm)
+ {
+ 
+@@ -829,6 +957,7 @@ static void bm_update_status(struct mtk_battery_manager *bm)
+ 	}
+ 
+ 	bm_check_eoc(bm);
++	bm_charger_policy(bm);
+ }
+ 
+ static int battery_manager_routine_thread(void *arg)
+@@ -1477,6 +1606,7 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
+ 		old_vbat0, vbat0.intval);
+ 
+ 	bm->chr_type = cur_chr_type;
++	bm_charger_policy(bm);
+ }
+ 
+ void bm_battery_service_init(struct mtk_battery_manager *bm)
+-- 
+2.53.0
+

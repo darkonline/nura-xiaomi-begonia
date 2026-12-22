@@ -1,0 +1,289 @@
+From 8b512e5ddf77d4b057aab3fcf311a98c9a5b1e23 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 01:48:40 +0400
+Subject: [PATCH 89/93] media: mediatek: camsv: CSI port 0 with C-PHY, two
+ pixels per clock
+
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 124 ++++++++++++++----
+ 1 file changed, 96 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 9189c6b52..642e05298 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -4,10 +4,12 @@
+  *
+  * CAMSV dumps the raw Bayer stream of a SENINF CSI-2 receiver to memory
+  * without any processing; debayering is left to user space (libcamera's
+- * software ISP). CAMSV0 is fed from CSI port 2 (CSI2A+B, SENINF5) or CSI
+- * port 1B (SENINF4). On the Xiaomi Redmi Note 8 Pro two sensors share port 2
+- * through an analog MIPI switch: the ultra-wide OV8856 (two lanes) and the
+- * front S5K3T1 (four lanes); the macro GC2375 (one lane) is on port 1B. Each
++ * software ISP). CAMSV0 is fed from CSI port 0 (CSI0A+B, SENINF1, D-PHY or
++ * C-PHY), CSI port 2 (CSI2A+B, SENINF5) or CSI port 1B (SENINF4). On the
++ * Xiaomi Redmi Note 8 Pro two sensors share port 2 through an analog MIPI
++ * switch: the ultra-wide OV8856 (two lanes) and the front S5K3T1 (four
++ * lanes); the macro GC2375 (one lane) is on port 1B and the main S5KGW1
++ * (three C-PHY trios) on port 0. Each
+  * sensor gets a link to the video node; one link may be enabled at a time,
+  * and it selects the port, the switch position and the lanes.
+  *
+@@ -38,7 +40,11 @@
+ 
+ #define CAMSV_DRV_NAME		"mtk-camsv"
+ 
+-/* MIPI RX analog: CSI2A, CSI2B, DPHY2, CPHY2 blocks */
++/* MIPI RX analog blocks */
++#define ANA_CSI0A		0x0000
++#define ANA_CSI0B		0x1000
++#define ANA_DPHY0		0x2000
++#define ANA_CPHY0		0x3000
+ #define ANA_CSI1B		0x5000
+ #define ANA_DPHY1		0x6000
+ #define ANA_CPHY1		0x7000
+@@ -99,9 +105,10 @@
+ #define CAMSV_MAX_W		4096
+ #define CAMSV_MAX_H		3072
+ #define CAMSV_DEF_SETTLE	30
+-#define CAMSV_MAX_SRC		3
++#define CAMSV_MAX_SRC		4
+ 
+ /* CSI ports of the vendor HAL (CUSTOM_CFG_CSI_PORT) that are handled */
++#define CAMSV_PORT_CSI0		0	/* CSI0A+B: 4D1C or C-PHY */
+ #define CAMSV_PORT_CSI2		2	/* CSI2A+B, 4D1C */
+ #define CAMSV_PORT_CSI1B	6
+ 
+@@ -112,11 +119,13 @@ struct camsv_port {
+ 	u32 ana[2];		/* analog blocks: A+B, or only one */
+ 	u32 dphy, cphy;
+ 	u32 max_lanes;
++	bool cphy_ok;		/* C-PHY capable */
+ };
+ 
+ static const struct camsv_port camsv_ports[] = {
+-	{ CAMSV_PORT_CSI2, 4, 0x68, { ANA_CSI2A, ANA_CSI2B }, ANA_DPHY2, ANA_CPHY2, 4 },
+-	{ CAMSV_PORT_CSI1B, 3, 0x64, { ANA_CSI1B, 0 }, ANA_DPHY1, ANA_CPHY1, 2 },
++	{ CAMSV_PORT_CSI0, 0, 0x60, { ANA_CSI0A, ANA_CSI0B }, ANA_DPHY0, ANA_CPHY0, 4, true },
++	{ CAMSV_PORT_CSI2, 4, 0x68, { ANA_CSI2A, ANA_CSI2B }, ANA_DPHY2, ANA_CPHY2, 4, false },
++	{ CAMSV_PORT_CSI1B, 3, 0x64, { ANA_CSI1B, 0 }, ANA_DPHY1, ANA_CPHY1, 2, false },
+ };
+ 
+ static unsigned int settle = CAMSV_DEF_SETTLE;
+@@ -161,7 +170,7 @@ struct mtk_camsv {
+ 	int nclks;
+ 	struct regulator *va09;
+ 	struct gpio_desc *mipi_sel;
+-	u32 efuse_a, efuse_b, efuse_c;	/* devinfo 116, 117, 105 */
++	u32 efuse_a, efuse_b, efuse_c, efuse_d;	/* devinfo 116, 117, 105, 104 */
+ 	int irq;
+ 
+ 	struct media_device mdev;
+@@ -173,6 +182,8 @@ struct mtk_camsv {
+ 		u32 lanes;
+ 		int mipi_sel;		/* MIPI switch position, or -1 */
+ 		const struct camsv_port *port;
++		bool cphy;		/* lanes are C-PHY trios */
++		u32 pixmode;		/* log2 of SENINF/CAMSV pixels per clock */
+ 	} src[CAMSV_MAX_SRC];
+ 	unsigned int nsrc;
+ 	struct camsv_src *active;	/* while streaming */
+@@ -315,7 +326,15 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 	u32 ctrl = SEN_CTRL(pt->seninf), csi2 = SEN_CSI2(pt->seninf);
+ 	u32 lanes = src->lanes, d = pt->dphy, r;
+ 
+-	if (pt->ana[1]) {
++	if (pt->id == CAMSV_PORT_CSI0) {
++		camsv_phya_init(c, pt->ana[0]);
++		camsv_phya_init(c, pt->ana[1]);
++		/* CSI0A/B trim: devinfo 104 (vendor Efuse(), mode 0) */
++		if (c->efuse_d) {
++			camsv_efuse_one(c, pt->ana[0], c->efuse_d, true);
++			camsv_efuse_one(c, pt->ana[1], c->efuse_d, false);
++		}
++	} else if (pt->ana[1]) {
+ 		camsv_phya_init(c, pt->ana[0]);
+ 		camsv_phya_init(c, pt->ana[1]);
+ 		if (c->efuse_a && c->efuse_b) {
+@@ -337,13 +356,19 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 	}
+ 	AM(c, pt->cphy + 0x18, 0, 0x10);
+ 
+-	/* SENINF CSI-2 receiver, D-PHY */
++	/* SENINF CSI-2 receiver (vendor csi2_setting) */
+ 	SM(c, csi2 + 0x10, 0, 0x100);
+-	SM(c, csi2 + 8, 0x7ff, 0);
+-	SM(c, csi2 + 4, 1, 0);
++	if (src->cphy) {
++		/* C-PHY: trio count field 1 << (trios - 1) */
++		SM(c, csi2 + 8, 0x7ff, 2 | ((1 << (lanes - 1)) & 7) << 8);
++		SM(c, csi2 + 4, 0, 1);
++	} else {
++		SM(c, csi2 + 8, 0x7ff, 0);
++		SM(c, csi2 + 4, 1, 0);
++	}
+ 	SM(c, csi2 + 0xc0, 0, 0x80000000);
+-	/* data lane enable: 1, 2 or 4 lanes (vendor csi2_setting) */
+-	SW(c, csi2, lanes == 4 ? 0xf : lanes == 2 ? 0x3 : 0x1);
++	/* data lane/trio enable */
++	SW(c, csi2, lanes == 4 ? 0xf : lanes == 3 ? 0x7 : lanes == 2 ? 0x3 : 0x1);
+ 	/* accept data type dt in DI slot 0, VC 0 */
+ 	SW(c, csi2 + 0x64, 0);
+ 	SW(c, csi2 + 0x68, 0);
+@@ -353,6 +378,24 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 		SM(c, csi2 + r, 0x31, 0);
+ 	SM(c, ctrl + 0x10, 0, 1);
+ 	SM(c, ctrl, 0, 1);
++	if (src->cphy) {
++		/* port in C-PHY mode (vendor seninf_top_setting) */
++		SM(c, pt->top_phy, 0x301, 2);
++		/* analog A+B in C-PHY mode (vendor phyA_setting) */
++		AM(c, pt->ana[0], 0, 1);
++		AM(c, pt->ana[1], 0, 1);
++		camsv_phya_power_on(c, pt->ana[0]);
++		camsv_phya_power_on(c, pt->ana[1]);
++		/* trio enable (vendor cphy_setting) */
++		if (lanes == 3)
++			AM(c, pt->cphy, 8, 7);
++		else if (lanes == 2)
++			AM(c, pt->cphy, 0, 0xc);
++		else
++			AM(c, pt->cphy, 0, 4);
++		goto mux;
++	}
++
+ 	/* port in D-PHY mode */
+ 	SM(c, pt->top_phy, 2, 0);
+ 	SM(c, pt->top_phy, 0, 1);
+@@ -390,10 +433,11 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 	}
+ 	AM(c, d + 4, 0, 0x80000000);
+ 
+-	/* seninf mux 1 <- this SENINF, MIPI source, 1 pixel/clock */
++mux:
++	/* seninf mux 1 <- this SENINF, MIPI source, pixels per clock */
+ 	SM(c, SEN_TOP_MUX, 0xf00, pt->seninf << 8);
+ 	SM(c, SEN_MUX1 + 4, 0xf, SEN_MUX_SRC_MIPI);
+-	SM(c, SEN_MUX1 + 4, 0x300, 0);
++	SM(c, SEN_MUX1 + 4, 0x300, src->pixmode << 8);
+ 	SM(c, SEN_MUX1 + 8, 0x30000, 0);
+ 	r = SR(c, SEN_MUX1);
+ 	SW(c, SEN_MUX1, r | 6);
+@@ -401,7 +445,7 @@ static void camsv_rx_start(struct mtk_camsv *c, u32 dt, const struct camsv_src *
+ 	SM(c, SEN_MUX1, 0, 1);
+ 	/* cam mux 2 (CAMSV0) <- seninf mux 1 */
+ 	SM(c, SEN_CAM_MUX_CTRL, 0xff0000, 1 << 16);
+-	SM(c, SEN_CAM_MUX2_CHK, 3, 0);
++	SM(c, SEN_CAM_MUX2_CHK, 3, src->pixmode);
+ }
+ 
+ static void camsv_rx_stop(struct mtk_camsv *c, const struct camsv_src *src)
+@@ -415,7 +459,10 @@ static void camsv_rx_stop(struct mtk_camsv *c, const struct camsv_src *src)
+ 	AM(c, pt->ana[0], 0xc, 0);
+ 	if (pt->ana[1])
+ 		AM(c, pt->ana[1], 0xc, 0);
+-	AM(c, pt->dphy, 0xf03, 0);
++	if (src->cphy)
++		AM(c, pt->cphy, 0xf, 0);
++	else
++		AM(c, pt->dphy, 0xf03, 0);
+ }
+ 
+ /* ------------------------------------------------------------------------- */
+@@ -466,7 +513,7 @@ static void camsv_dma_start(struct mtk_camsv *c)
+ 	if (c->cfmt->bpp == 2)
+ 		VM(c, SV_MODULE_EN, 0, 8);		/* unpacked, 16 bit/pixel */
+ 	VM(c, 0x54c, 7, 0);				/* PAK: 8 bit unless unpacked */
+-	VM(c, 0x54c, 0x30, 0);
++	VM(c, 0x54c, 0x30, c->active->pixmode << 4);	/* PAK pixel mode */
+ 	VW(c, 0x400, 0);
+ 	VM(c, 0x3b0, 0x80000000, 0);
+ 	VW(c, 0x3c4, 0xffffffff);
+@@ -476,12 +523,20 @@ static void camsv_dma_start(struct mtk_camsv *c)
+ 	VW(c, 0x2a4, 0);
+ 	VM(c, SV_TG_SEN_MODE, 0, 0x10000);
+ 	VM(c, SV_TG_VF_CON, 2, 0);
+-	VM(c, SV_TG_SEN_MODE, 0x2002, 0);
++	/* TG pixel mode (vendor _config): bit 1 two, bits 1 and 13 four per clock */
++	VM(c, SV_TG_SEN_MODE, 0x2002,
++	   c->active->pixmode == 1 ? 0x2 : c->active->pixmode == 2 ? 0x2002 : 0);
+ 	VW(c, SV_TG_SEN_GRAB_PXL, c->fmt.width << 16);
+ 	VW(c, SV_TG_SEN_GRAB_LIN, h << 16);
+ 	VW(c, SV_IMGO_XSIZE, bpl - 1);
+ 	VW(c, SV_IMGO_YSIZE, h - 1);
+-	VW(c, SV_IMGO_STRIDE, bpl | 0x1010000);
++	/*
++	 * DMA bus size by pixel mode (vendor DMAO_CAMSV_B::BusSizeCal): 1/3/7
++	 * for 8-bit Bayer, 1/1/3 for 16-bit; the stride must be aligned to it.
++	 */
++	VW(c, SV_IMGO_STRIDE, bpl | 0x1000000 |
++	   ((c->cfmt->bpp == 2 ? (c->active->pixmode == 2 ? 3 : 1)
++			       : (1 << (c->active->pixmode + 1)) - 1) << 16));
+ 	VW(c, 0x48, 0);
+ 	VW(c, 0x3c, 0x80000080);
+ 	VW(c, 0x40, 0x20002);
+@@ -959,10 +1014,11 @@ static int camsv_parse_endpoints(struct mtk_camsv *c)
+ 	int ret;
+ 
+ 	fwnode_graph_for_each_endpoint(dev_fwnode(c->dev), ep) {
+-		struct v4l2_fwnode_endpoint vep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++		struct v4l2_fwnode_endpoint vep = { .bus_type = V4L2_MBUS_UNKNOWN };
+ 		struct camsv_src *src;
+ 		struct camsv_asc *casc;
+-		u32 sel = 1, port = CAMSV_PORT_CSI2, lanes;
++		u32 sel = 1, port = CAMSV_PORT_CSI2, lanes, pixmode;
++		bool cphy;
+ 		const struct camsv_port *pt = NULL;
+ 
+ 		if (c->nsrc == CAMSV_MAX_SRC) {
+@@ -980,8 +1036,14 @@ static int camsv_parse_endpoints(struct mtk_camsv *c)
+ 			if (camsv_ports[i].id == port)
+ 				pt = &camsv_ports[i];
+ 		lanes = vep.bus.mipi_csi2.num_data_lanes;
+-		if (!pt || lanes > pt->max_lanes || lanes == 3 ||
+-		    (pt->ana[1] && lanes < 2)) {
++		cphy = vep.bus_type == V4L2_MBUS_CSI2_CPHY;
++		if (vep.bus_type != V4L2_MBUS_CSI2_DPHY && !cphy) {
++			fwnode_handle_put(ep);
++			return dev_err_probe(c->dev, -EINVAL, "CSI-2 D-PHY or C-PHY only\n");
++		}
++		if (!pt || (cphy && (!pt->cphy_ok || lanes > 3)) ||
++		    (!cphy && (lanes > pt->max_lanes || lanes == 3 ||
++			       (pt->ana[1] && lanes < 2)))) {
+ 			fwnode_handle_put(ep);
+ 			return dev_err_probe(c->dev, -EINVAL, "CSI port %u with %u lanes\n",
+ 					     port, lanes);
+@@ -989,6 +1051,11 @@ static int camsv_parse_endpoints(struct mtk_camsv *c)
+ 		src = &c->src[c->nsrc];
+ 		src->port = pt;
+ 		src->lanes = lanes;
++		src->cphy = cphy;
++		/* fast links need two pixels per SENINF clock (312 MHz) */
++		pixmode = cphy ? 2 : 1;
++		fwnode_property_read_u32(ep, "mediatek,pixel-mode", &pixmode);
++		src->pixmode = pixmode == 4 ? 2 : pixmode == 2 ? 1 : 0;
+ 		if (port == CAMSV_PORT_CSI2) {
+ 			fwnode_property_read_u32(ep, "mediatek,mipi-switch-sel", &sel);
+ 			src->mipi_sel = !!sel;
+@@ -1020,6 +1087,7 @@ static void camsv_read_efuse(struct mtk_camsv *c)
+ 		c->efuse_a = le32_to_cpu(p[116]);
+ 		c->efuse_b = le32_to_cpu(p[117]);
+ 		c->efuse_c = le32_to_cpu(p[105]);
++		c->efuse_d = le32_to_cpu(p[104]);
+ 	}
+ 	of_node_put(np);
+ }
+@@ -1150,8 +1218,8 @@ static int camsv_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_nf_unreg;
+ 
+-	dev_info(dev, "CAMSV0, %u sensor(s) (efuse %#x %#x %#x, %d clocks%s)\n",
+-		 c->nsrc, c->efuse_a, c->efuse_b, c->efuse_c, c->nclks,
++	dev_info(dev, "CAMSV0, %u sensor(s) (efuse %#x %#x %#x %#x, %d clocks%s)\n",
++		 c->nsrc, c->efuse_a, c->efuse_b, c->efuse_c, c->efuse_d, c->nclks,
+ 		 c->va09 ? ", va09" : "");
+ 	return 0;
+ 
+-- 
+2.53.0
+

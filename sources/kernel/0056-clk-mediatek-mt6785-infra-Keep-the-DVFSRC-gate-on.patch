@@ -1,0 +1,47 @@
+From 5d8231cb3a351960956530e1d576ce3227429672 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 10:00:02 +0400
+Subject: [PATCH] clk: mediatek: mt6785-infra: Keep the DVFSRC gate on
+
+Entering system suspend through the SPM with infra_dvfsrc gated resets
+the SoC (PMIC cold reboot). Nothing in Linux uses the DVFSRC, so
+clk_disable_unused() gated it unless the out-of-tree modem driver held
+it. The stock kernel never gates it. Mark it critical.
+
+---
+ drivers/clk/mediatek/clk-mt6785-infra.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/mediatek/clk-mt6785-infra.c b/drivers/clk/mediatek/clk-mt6785-infra.c
+index 3688b7af1..0908a1af7 100644
+--- a/drivers/clk/mediatek/clk-mt6785-infra.c
++++ b/drivers/clk/mediatek/clk-mt6785-infra.c
+@@ -42,6 +42,10 @@ static const struct mtk_gate_regs infra3_cg_regs = {
+ 	GATE_MTK(_id, _name, _parent, &infra1_cg_regs, _shift, \
+ 		 &mtk_clk_gate_ops_setclr)
+ 
++#define GATE_INFRA1_FLAGS(_id, _name, _parent, _shift, _flag)  \
++	GATE_MTK_FLAGS(_id, _name, _parent, &infra1_cg_regs, _shift, \
++		       &mtk_clk_gate_ops_setclr, _flag)
++
+ #define GATE_INFRA2(_id, _name, _parent, _shift)               \
+ 	GATE_MTK(_id, _name, _parent, &infra2_cg_regs, _shift, \
+ 		 &mtk_clk_gate_ops_setclr)
+@@ -91,7 +95,13 @@ static const struct mtk_gate infra_clks[] = {
+ 	GATE_INFRA1(CLK_INFRA_MSDC0, "infra_msdc0", "top_msdc50_0_hclk", 2),
+ 	GATE_INFRA1(CLK_INFRA_MSDC1, "infra_msdc1", "top_axi", 4),
+ 	GATE_INFRA1(CLK_INFRA_MSDC0_SRC, "infra_msdc0_src", "top_msdc50_0", 6),
+-	GATE_INFRA1(CLK_INFRA_DVFSRC, "infra_dvfsrc", "clk26m", 7),
++	/*
++	 * Not used by Linux, but the SPM suspend firmware talks to the DVFSRC:
++	 * entering system suspend with this gate off resets the SoC (PMIC cold
++	 * reboot).  The stock kernel never gates it.
++	 */
++	GATE_INFRA1_FLAGS(CLK_INFRA_DVFSRC, "infra_dvfsrc", "clk26m", 7,
++			  CLK_IS_CRITICAL),
+ 	GATE_INFRA1(CLK_INFRA_GCPU, "infra_gcpu", "top_axi", 8),
+ 	GATE_INFRA1(CLK_INFRA_TRNG, "infra_trng", "top_axi", 9),
+ 	GATE_INFRA1(CLK_INFRA_AUXADC, "infra_auxadc", "clk26m", 10),
+-- 
+2.53.0
+

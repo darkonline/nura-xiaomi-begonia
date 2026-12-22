@@ -1,0 +1,8 @@
+#!/bin/sh
+# begonia: gen4m comes up with power save off after every connect
+# (NetworkManager's wifi.powersave does not stick); ~25 mA idle saved.
+[ "$1" = wlan0 ] || exit 0
+case "$2" in
+up|dhcp4-change|connectivity-change) iw dev wlan0 set power_save on ;;
+esac
+exit 0

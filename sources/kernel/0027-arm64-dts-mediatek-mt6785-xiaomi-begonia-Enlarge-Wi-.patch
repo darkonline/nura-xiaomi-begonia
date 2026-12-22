@@ -1,0 +1,29 @@
+From 1feabf3403644ba4aa11816eda03466f86836ae0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 14:40:54 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Enlarge Wi-Fi
+ DMA pool to 6 MiB
+
+The gen4m driver preallocates RX rings plus 768 TX MSDU buffers from the
+wifi reserved memory; 3 MiB (stock Android 11 value) only fits 230 TX
+buffers with the newer driver.
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index b29de4eb9..a4def9fa4 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -91,7 +91,7 @@ consys_mem: consys-reserve-memory {
+ 		wifi_mem: wifi-reserve-memory {
+ 			compatible = "shared-dma-pool";
+ 			no-map;
+-			size = <0 0x300000>;
++			size = <0 0x600000>;
+ 			alignment = <0 0x1000000>;
+ 			alloc-ranges = <0 0x40000000 0 0x80000000>;
+ 		};
+-- 
+2.53.0
+

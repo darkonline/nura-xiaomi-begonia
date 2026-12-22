@@ -1,0 +1,116 @@
+From 2d403d49ee707274a9ece11521cd7cfc3b118cd4 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 05:16:06 +0400
+Subject: [PATCH] rtc: mt6397: Set MediaTek LK reboot-mode flags on MT6359
+
+Set the RTC_PDN1 flags the MediaTek bootloader reads on reboot, as the
+vendor kernel does (rtc_mark_fast/rtc_mark_recovery): bit 13 for
+'reboot bootloader' and bits 5:4 = 1 for 'reboot recovery'.
+---
+ drivers/rtc/rtc-mt6397.c       | 56 ++++++++++++++++++++++++++++++++++
+ include/linux/mfd/mt6397/rtc.h |  1 +
+ 2 files changed, 57 insertions(+)
+
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+index 865ba7bcf..6a26579c2 100644
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -15,6 +15,7 @@
+ #include <linux/regmap.h>
+ #include <linux/delay.h>
+ #include <linux/rtc.h>
++#include <linux/string.h>
+ #include <linux/mfd/mt6397/rtc.h>
+ #include <linux/mod_devicetable.h>
+ 
+@@ -117,6 +118,49 @@ static int rtc_nvram_write(void *priv, unsigned int offset, void *val,
+ 	return ret;
+ }
+ 
++/*
++ * Reboot-mode flags read by the MediaTek bootloader (LK), as set by the
++ * vendor kernel (mt6358-misc.c rtc_mark_fast()/rtc_mark_recovery()):
++ * RTC_PDN1 bit 13 = boot to fastboot, RTC_PDN1 bits 5:4 = 1 = boot to recovery.
++ */
++#define RTC_PDN1_FAST_BOOT	BIT(13)
++#define RTC_PDN1_RECOVERY_MASK	GENMASK(5, 4)
++#define RTC_PDN1_RECOVERY	(1 << 4)
++
++struct mtk_rtc_reboot {
++	struct notifier_block nb;
++	struct mt6397_rtc *rtc;
++};
++
++static int mtk_rtc_reboot_notify(struct notifier_block *nb,
++				 unsigned long mode, void *cmd)
++{
++	struct mtk_rtc_reboot *rb = container_of(nb, struct mtk_rtc_reboot, nb);
++	struct mt6397_rtc *rtc = rb->rtc;
++	u32 mask, val;
++
++	if (mode != SYS_RESTART || !cmd)
++		return NOTIFY_DONE;
++
++	if (!strcmp(cmd, "bootloader")) {
++		mask = RTC_PDN1_FAST_BOOT;
++		val = RTC_PDN1_FAST_BOOT;
++	} else if (!strcmp(cmd, "recovery")) {
++		mask = RTC_PDN1_RECOVERY_MASK;
++		val = RTC_PDN1_RECOVERY;
++	} else {
++		return NOTIFY_DONE;
++	}
++
++	mutex_lock(&rtc->lock);
++	if (!regmap_update_bits(rtc->regmap, rtc->addr_base + RTC_PDN1,
++				mask, val))
++		mtk_rtc_write_trigger(rtc);
++	mutex_unlock(&rtc->lock);
++
++	return NOTIFY_DONE;
++}
++
+ static irqreturn_t mtk_rtc_irq_handler_thread(int irq, void *data)
+ {
+ 	struct mt6397_rtc *rtc = data;
+@@ -365,6 +409,7 @@ static int mtk_rtc_probe(struct platform_device *pdev)
+ 	struct resource *res;
+ 	struct mt6397_chip *mt6397_chip = dev_get_drvdata(pdev->dev.parent);
+ 	struct mt6397_rtc *rtc;
++	struct mtk_rtc_reboot *rb;
+ 	int ret;
+ 
+ 	rtc = devm_kzalloc(&pdev->dev, sizeof(struct mt6397_rtc), GFP_KERNEL);
+@@ -425,6 +470,17 @@ static int mtk_rtc_probe(struct platform_device *pdev)
+ 				ret);
+ 		else
+ 			dev_info(&pdev->dev, "MT6359 power-off handler registered\n");
++
++		rb = devm_kzalloc(&pdev->dev, sizeof(*rb), GFP_KERNEL);
++		if (rb) {
++			rb->rtc = rtc;
++			rb->nb.notifier_call = mtk_rtc_reboot_notify;
++			ret = devm_register_reboot_notifier(&pdev->dev, &rb->nb);
++			if (ret)
++				dev_err(&pdev->dev,
++					"failed to register reboot notifier: %d\n",
++					ret);
++		}
+ 	}
+ 
+ 	return devm_rtc_register_device(rtc->rtc_dev);
+diff --git a/include/linux/mfd/mt6397/rtc.h b/include/linux/mfd/mt6397/rtc.h
+index b57c33900..bf1295e7b 100644
+--- a/include/linux/mfd/mt6397/rtc.h
++++ b/include/linux/mfd/mt6397/rtc.h
+@@ -59,6 +59,7 @@
+ #define RTC_AL_MTH_MASK        0x000f
+ #define RTC_AL_YEA_MASK        0x007f
+ 
++#define RTC_PDN1               0x002c
+ #define RTC_PDN2               0x002e
+ #define RTC_PDN2_PWRON_ALARM   BIT(4)
+ 
+-- 
+2.53.0
+

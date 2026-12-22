@@ -1,0 +1,9 @@
+#!/bin/sh
+# enable the services, mask plymouth-start (its crash kept tty1 busy)
+for u in $(cat /usr/share/begonia-support/units); do
+	systemctl enable "$u" >/dev/null 2>&1 || echo "begonia-support: could not enable $u"
+done
+systemctl mask plymouth-start.service >/dev/null 2>&1 || true
+glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+exit 0

@@ -1,0 +1,2 @@
+# FM receiver of the MT6631 (fmradio_drv): the audio group may use it
+KERNEL=="fm", SUBSYSTEM=="fm", GROUP="audio", MODE="0660"

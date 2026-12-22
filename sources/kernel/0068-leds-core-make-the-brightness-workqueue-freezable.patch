@@ -1,0 +1,39 @@
+From 849a7a1d0ae208eb001149c0d27fc400214e81ab Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 01:47:09 +0400
+Subject: [PATCH] leds: core: make the brightness workqueue freezable
+
+Brightness work queued by a trigger timer (pattern, timer, heartbeat)
+around system suspend ran while CPUs were being brought back up, before
+the device's bus resumed: the MT6360 indicator under ledtrig-pattern
+hit 'i2c i2c-3: Transfer while suspended' and a WARN in
+__i2c_smbus_xfer on every wakeup. A freezable workqueue holds that work
+until devices have resumed.
+
+---
+ drivers/leds/led-class.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/leds/led-class.c b/drivers/leds/led-class.c
+index c20ac8ccf..b50cd7c90 100644
+--- a/drivers/leds/led-class.c
++++ b/drivers/leds/led-class.c
+@@ -678,7 +678,14 @@ EXPORT_SYMBOL_GPL(devm_led_classdev_unregister);
+ 
+ static int __init leds_init(void)
+ {
+-	leds_wq = alloc_ordered_workqueue("leds", 0);
++	/*
++	 * Freezable: brightness work queued by a trigger timer (pattern,
++	 * timer, heartbeat) around system suspend must not reach the
++	 * hardware before its bus has resumed: on begonia the MT6360
++	 * indicator's I2C write came while CPUs were being re-enabled
++	 * ("i2c i2c-3: Transfer while suspended" + WARN).
++	 */
++	leds_wq = alloc_ordered_workqueue("leds", WQ_FREEZABLE);
+ 	if (!leds_wq) {
+ 		pr_err("Failed to create LEDs ordered workqueue\n");
+ 		return -ENOMEM;
+-- 
+2.53.0
+

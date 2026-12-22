@@ -1,0 +1,61 @@
+From b17f834353dcc74c2fc0185e8d974894277854e6 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 20:25:02 +0400
+Subject: [PATCH 33/35] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add IR
+ transmitter
+
+The IR LED is on GPIO26 driven by general PWM channel 0 (stock
+irtx_pwm, pwm_ch = 0).  Enable pwm0 with that pin and describe a
+pwm-ir-tx device on it.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 5b2a02a52..3d9d19d2c 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -19,6 +19,12 @@ / {
+ 	compatible = "xiaomi,begonia", "mediatek,mt6785";
+ 	chassis-type = "handset";
+ 
++	irda: ir-transmitter {
++		compatible = "pwm-ir-tx";
++		/* stock: irtx_pwm, pwm_ch = 0, LED on GPIO26 (PWM_0) */
++		pwms = <&pwm0 0 0>;
++	};
++
+ 	sound: sound {
+ 		compatible = "mediatek,mt6785-mt6359-sound";
+ 		model = "mt6785-mt6359";
+@@ -1142,6 +1148,13 @@ &mt6359_vsram_others_ldo_reg {
+ };
+ 
+ &pio {
++	irtx_pins: irtx-pins {
++		pins-irtx {
++			pinmux = <PINMUX_GPIO26__FUNC_PWM_0>;
++			bias-disable;
++		};
++	};
++
+ 	aud_clk_mosi_off: aud-clk-mosi-off-pins {
+ 		pins-mosi {
+ 			pinmux = <PINMUX_GPIO189__FUNC_GPIO189>,
+@@ -1361,6 +1374,12 @@ pins-reset {
+ 	};
+ };
+ 
++&pwm0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&irtx_pins>;
++	status = "okay";
++};
++
+ &afe {
+ 	status = "okay";
+ };
+-- 
+2.53.0
+

@@ -1,0 +1,171 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0
+"""NFC for the Xiaomi Redmi Note 8 Pro (begonia) on postmarketOS.
+
+"Сканировать" polls the NXP controller (nfc0) for 15 s through
+`nfc-poll --uid` (generic netlink, root: sudoers entry for netdev) and
+shows the type of the tag or card, ATQA/SAK and the UID. The controller
+is powered down after each scan (while up it keeps the phone out of deep
+sleep). Reading NDEF data is not done yet.
+"""
+import os
+import re
+import subprocess
+import sys
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+APP_ID = "org.begonia.Nfc"
+POLL = ["sudo", "-n", "/usr/bin/nfc-poll", "--uid", "--ndef", "15"]
+
+# ISO 14443-A SAK -> what kind of card it usually is
+SAK = {
+    0x00: "MIFARE Ultralight / NTAG (метка NFC)",
+    0x08: "MIFARE Classic 1K (проездной, пропуск)",
+    0x09: "MIFARE Mini",
+    0x18: "MIFARE Classic 4K",
+    0x10: "MIFARE Plus 2K",
+    0x11: "MIFARE Plus 4K",
+    0x20: "ISO 14443-4: банковская карта, DESFire, паспорт",
+    0x28: "ISO 14443-4 + MIFARE Classic 1K",
+    0x38: "ISO 14443-4 + MIFARE Classic 4K",
+}
+
+
+def describe(line):
+    """'target: MIFARE, ISO14443-A, ATQA 0004, SAK 08, UID aa:bb' -> rows"""
+    rows = []
+    m = re.match(r"target: ([^,]*(?:, (?!ATQA|SAK|UID)[^,]*)*)", line)
+    if m:
+        rows.append(("Протоколы", m.group(1)))
+    sak = re.search(r"SAK ([0-9a-f]{2})", line)
+    if sak:
+        rows.insert(0, ("Тип", SAK.get(int(sak.group(1), 16), "неизвестный")))
+    for key, title in (("ATQA", "ATQA"), ("SAK", "SAK"), ("UID", "UID")):
+        v = re.search(key + r" ([0-9a-f:]+)", line)
+        if v:
+            rows.append((title, v.group(1).upper()))
+    return rows or [("Метка", line)]
+
+
+NDEF_TITLE = {"uri": "Ссылка", "text": "Текст", "mime": "Данные",
+              "external": "Данные приложения", "record": "Запись", "empty": "Пустая запись"}
+NDEF_MSG = {
+    "empty": "метка размечена, записей нет",
+    "no NDEF capability container (not NDEF-formatted)": "метка не размечена под NDEF",
+    "no NDEF application (e.g. a bank or transport card)": "нет (банковская или транспортная карта)",
+    "unsupported tag type": "этот тип метки не читается",
+    "MIFARE Classic, not readable": "не читается: MIFARE Classic (проездной, пропуск) — данные под ключами",
+}
+
+
+def describe_ndef(line):
+    """'ndef uri: https://…' / 'ndef: empty' -> row"""
+    m = re.match(r"ndef (\w+): (.*)", line)
+    if m:
+        return (NDEF_TITLE.get(m.group(1), m.group(1)), m.group(2))
+    msg = line.split(": ", 1)[1] if ": " in line else line
+    return ("NDEF", NDEF_MSG.get(msg, msg))
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="NFC", default_width=360, default_height=640)
+        self.proc = None
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(Adw.HeaderBar())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                      margin_top=24, margin_bottom=24, margin_start=18, margin_end=18)
+        self.status = Adw.StatusPage(icon_name="org.begonia.Nfc", title="NFC",
+                                     description="Нажмите «Сканировать» и поднесите метку или карту к задней крышке")
+        self.status.set_vexpand(True)
+        self.spinner = Gtk.Spinner(visible=False)
+        self.list = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE,
+                                visible=False)
+        self.button = Gtk.Button(label="Сканировать", css_classes=["suggested-action", "pill"],
+                                 halign=Gtk.Align.CENTER)
+        self.button.connect("clicked", self.on_scan)
+        for w in (self.status, self.spinner, self.list, self.button):
+            box.append(w)
+        tv.set_content(box)
+        self.set_content(tv)
+        self.connect("close-request", self.on_close)
+
+    def show_rows(self, rows):
+        while (child := self.list.get_first_child()):
+            self.list.remove(child)
+        for title, value in rows:
+            r = Adw.ActionRow(title=title, subtitle=value, subtitle_selectable=True,
+                              use_markup=False)
+            r.add_css_class("property")
+            self.list.append(r)
+        self.list.set_visible(bool(rows))
+
+    def on_scan(self, _b):
+        if self.proc:
+            self.proc.terminate()
+            return
+        self.show_rows([])
+        self.status.set_title("Ищу метку…")
+        self.status.set_description("Поднесите метку или карту к задней крышке (15 с)")
+        self.spinner.set_visible(True)
+        self.spinner.start()
+        self.button.set_label("Отмена")
+        try:
+            self.proc = subprocess.Popen(POLL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        except OSError as e:
+            self.done([f"error: {e}"], 1)
+            return
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, self.proc.pid, self.on_exit)
+
+    def on_exit(self, _pid, status):
+        out = self.proc.stdout.read().splitlines() if self.proc else []
+        self.proc = None
+        self.done(out, status)
+
+    def done(self, out, status):
+        try:                    # last scan, for troubleshooting
+            log = os.path.join(GLib.get_user_cache_dir(), "begonia-nfc.log")
+            with open(log, "w") as f:
+                f.write(f"status {status}\n" + "\n".join(out) + "\n")
+        except OSError:
+            pass
+        self.spinner.stop()
+        self.spinner.set_visible(False)
+        self.button.set_label("Сканировать")
+        targets = [l for l in out if l.startswith("target:")]
+        if targets:
+            self.status.set_title("Метка найдена")
+            self.status.set_description("")
+            rows = []
+            # one card can answer as several targets (a bank card: ISO-DEP
+            # first, then its MIFARE emulation): describe the first one
+            rows += describe(targets[0])
+            rows += [describe_ndef(l) for l in out if l.startswith("ndef")]
+            self.show_rows(rows)
+        elif any("no tag found" in l for l in out):
+            self.status.set_title("Метка не найдена")
+            self.status.set_description("Поднесите её ближе к середине задней крышки и попробуйте ещё раз")
+        else:
+            self.status.set_title("Ошибка")
+            self.status.set_description("\n".join(l for l in out if not l.startswith("polling")) or "сканирование прервано")
+
+    def on_close(self, _w):
+        if self.proc:
+            self.proc.terminate()
+        return False
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_activate(self):
+        (self.props.active_window or Window(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

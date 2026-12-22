@@ -1,0 +1,2 @@
+obj-m := wwan.o
+wwan-y := wwan_core.o

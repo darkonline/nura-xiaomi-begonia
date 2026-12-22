@@ -1,0 +1,6 @@
+tfa98xx/
+# vendor blobs and stock copies: not ours to publish
+tfa-fw/
+tfa98xx-stock/
+stock-*
+stock-cfg/

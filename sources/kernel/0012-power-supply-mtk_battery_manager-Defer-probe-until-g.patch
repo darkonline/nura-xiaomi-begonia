@@ -1,0 +1,27 @@
+From 1accfd368b0e6bb22ca6803c6134ff29908f7c11 Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 23:11:07 +0200
+Subject: [PATCH 12/20] power: supply: mtk_battery_manager: Defer probe until
+ gauge is up
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ drivers/power/supply/mtk_battery_manager.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index b1f0d9377..9806e4cf9 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -1867,7 +1867,7 @@ static int mtk_bm_probe(struct platform_device *pdev)
+ 
+ 	if (bm->gm1 == NULL && bm->gm2 == NULL) {
+ 		pr_err("[%s]disable gauge because can not find gm!\n", __func__);
+-		return 0;
++		return -EPROBE_DEFER;
+ 	}
+ 
+ 
+-- 
+2.53.0
+

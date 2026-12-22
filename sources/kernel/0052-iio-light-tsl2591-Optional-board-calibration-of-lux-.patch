@@ -1,0 +1,112 @@
+From c7b1a076b265e4a34cfe78d98667d81f1d38ca11 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Mon, 14 Dec 2026 01:13:18 +0400
+Subject: [PATCH 52/53] iio: light: tsl2591: Optional board calibration of lux
+ and gain
+
+Behind dark display glass the TSL2591 sees a small fraction of the
+light (on the Xiaomi begonia about 1/2000), so the lux value is far too
+low and the medium default gain leaves only a few counts indoors.
+
+Read two optional properties: "ams,lux-multiplier" scales the computed
+lux value, "ams,als-gain" (1, 25, 428 or 9876) sets the initial gain.
+Do the lux arithmetic in 64 bits so the multiplier cannot overflow, and
+return 0 instead of dividing by a zero channel 0 count.
+
+---
+ drivers/iio/light/tsl2591.c | 42 ++++++++++++++++++++++++++++++-------
+ 1 file changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/iio/light/tsl2591.c b/drivers/iio/light/tsl2591.c
+index 08476f193..ec270c943 100644
+--- a/drivers/iio/light/tsl2591.c
++++ b/drivers/iio/light/tsl2591.c
+@@ -19,6 +19,7 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/pm_runtime.h>
++#include <linux/property.h>
+ #include <linux/sysfs.h>
+ 
+ #include <linux/unaligned.h>
+@@ -168,6 +169,8 @@ struct tsl2591_chip {
+ 	 */
+ 	struct mutex als_mutex;
+ 	bool events_enabled;
++	/* Compensates for the cover glass, see "ams,lux-multiplier" */
++	u32 lux_multiplier;
+ };
+ 
+ /*
+@@ -436,7 +439,8 @@ static int tsl2591_read_channel_data(struct iio_dev *indio_dev,
+ 	struct tsl2591_als_settings *settings = &chip->als_settings;
+ 	struct i2c_client *client = chip->client;
+ 	u8 als_data[TSL2591_NUM_DATA_REGISTERS];
+-	int counts_per_lux, int_time_fval, gain_multi, lux;
++	int counts_per_lux, int_time_fval, gain_multi;
++	s64 lux;
+ 	u16 als_ch0, als_ch1;
+ 	int ret;
+ 
+@@ -479,17 +483,23 @@ static int tsl2591_read_channel_data(struct iio_dev *indio_dev,
+ 
+ 		dev_dbg(&client->dev, "Counts Per Lux: %d\n", counts_per_lux);
+ 
+-		/* Calculate lux value */
+-		lux = ((als_ch0 - als_ch1) *
+-		       (1000 - ((als_ch1 * 1000) / als_ch0))) / counts_per_lux;
++		/* Calculate lux value (in millilux) */
++		if (!als_ch0 || als_ch1 >= als_ch0 || counts_per_lux <= 0) {
++			lux = 0;
++		} else {
++			lux = (s64)(als_ch0 - als_ch1) *
++			      (1000 - ((als_ch1 * 1000) / als_ch0)) *
++			      chip->lux_multiplier;
++			lux = div_s64(lux, counts_per_lux);
++		}
+ 
+-		dev_dbg(&client->dev, "Raw lux calculation: %d\n", lux);
++		dev_dbg(&client->dev, "Raw lux calculation: %lld\n", lux);
+ 
+ 		/* Divide by 1000 to get real lux value before scaling */
+-		*val = lux / 1000;
++		*val = div_s64(lux, 1000);
+ 
+ 		/* Get the decimal part of lux reading */
+-		*val2 = (lux - (*val * 1000)) * 1000;
++		*val2 = (lux - (s64)*val * 1000) * 1000;
+ 
+ 		break;
+ 	default:
+@@ -1075,10 +1085,28 @@ static irqreturn_t tsl2591_event_handler(int irq, void *private)
+ 
+ static int tsl2591_load_defaults(struct tsl2591_chip *chip)
+ {
++	struct device *dev = &chip->client->dev;
++	u32 prop;
+ 	int ret;
+ 
+ 	chip->als_settings.als_int_time = TSL2591_DEFAULT_ALS_INT_TIME;
+ 	chip->als_settings.als_gain = TSL2591_DEFAULT_ALS_GAIN;
++
++	/*
++	 * Behind dark cover glass the sensor sees a small fraction of the
++	 * light: optional board calibration of the lux value and of the
++	 * initial gain (as a multiplier: 1, 25, 428 or 9876).
++	 */
++	chip->lux_multiplier = 1;
++	if (!device_property_read_u32(dev, "ams,lux-multiplier", &prop) && prop)
++		chip->lux_multiplier = prop;
++	if (!device_property_read_u32(dev, "ams,als-gain", &prop)) {
++		ret = tsl2591_multiplier_to_gain(prop);
++		if (ret < 0)
++			dev_warn(dev, "invalid ams,als-gain %u\n", prop);
++		else
++			chip->als_settings.als_gain = ret;
++	}
+ 	chip->als_settings.als_lower_thresh = TSL2591_DEFAULT_ALS_LOWER_THRESH;
+ 	chip->als_settings.als_upper_thresh = TSL2591_DEFAULT_ALS_UPPER_THRESH;
+ 
+-- 
+2.53.0
+

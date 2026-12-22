@@ -1,0 +1,41 @@
+From 94285510553633f769a62edd5ff2deef15334ead Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sun, 13 Dec 2026 01:32:06 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Use DC-coupled
+ microphones
+
+With the microphones described as AC-coupled the main microphone preamp
+saturates from 18 dB gain on (the uplink delivers zeros after its DC
+filter).  The stock headset detection is configured for DCC (mic-mode 2),
+so describe all three microphone inputs as DCC.
+
+---
+ .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts      | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 78509b6db..90d016f65 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1449,10 +1449,14 @@ &afe {
+ };
+ 
+ &mt6359codec {
+-	/* analog AC-coupled microphones (MIC_TYPE_MUX_ACC) */
+-	mediatek,mic-type-0 = <1>;
+-	mediatek,mic-type-1 = <1>;
+-	mediatek,mic-type-2 = <1>;
++	/*
++	 * DC-coupled analog microphones (MIC_TYPE_MUX_DCC): the stock accdet
++	 * uses DCC (mic-mode 2) for the headset, and in ACC mode the main mic
++	 * preamp saturates from 18 dB gain on.
++	 */
++	mediatek,mic-type-0 = <3>;
++	mediatek,mic-type-1 = <3>;
++	mediatek,mic-type-2 = <3>;
+ };
+ 
+ &pmic {
+-- 
+2.53.0
+

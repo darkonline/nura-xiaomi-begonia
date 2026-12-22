@@ -1,0 +1,12 @@
+#!/usr/sbin/nft -f
+# Waydroid: DHCP/DNS от контейнера и NAT-форвардинг (добавлено 11.12.2026)
+table inet filter {
+	chain input {
+		iifname "waydroid0" udp dport { 53, 67 } accept comment "Waydroid DHCP/DNS"
+		iifname "waydroid0" tcp dport 53 accept comment "Waydroid DNS over TCP"
+	}
+	chain forward {
+		iifname "waydroid0" accept comment "Waydroid outgoing"
+		oifname "waydroid0" ct state { established, related } accept comment "Waydroid replies"
+	}
+}

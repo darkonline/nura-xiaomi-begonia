@@ -1,0 +1,11 @@
+[Unit]
+Description=MPRIS bridge for Waydroid media sessions (begonia)
+ConditionPathExists=/usr/bin/waydroid
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/begonia-waydroid/waydroid-mpris.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

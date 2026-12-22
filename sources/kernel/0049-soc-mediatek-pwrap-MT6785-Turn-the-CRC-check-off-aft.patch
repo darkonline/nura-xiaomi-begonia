@@ -1,0 +1,100 @@
+From 72a6f0d8da6e7062be33a25f2cad11938372b1a3 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sun, 13 Dec 2026 02:23:34 +0400
+Subject: [PATCH] soc: mediatek: pwrap: MT6785: Turn the CRC check off after a
+ CRC error
+
+On MT6785 a CRC error on the PMIC interface shows up once the modem is
+powered.  Acknowledging it does not clear the condition and the wrapper
+interrupt fires about 10000 times per second.  The vendor driver handles
+this by turning the CRC check off: it masks the CRC interrupts, clears
+the wrapper CRC enable and its status update group and disables the CRC
+on the PMIC.  Do the same.
+
+---
+ drivers/soc/mediatek/mtk-pmic-wrap.c | 44 ++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/drivers/soc/mediatek/mtk-pmic-wrap.c b/drivers/soc/mediatek/mtk-pmic-wrap.c
+index f3138dfd2..cb5c3c88e 100644
+--- a/drivers/soc/mediatek/mtk-pmic-wrap.c
++++ b/drivers/soc/mediatek/mtk-pmic-wrap.c
+@@ -1371,8 +1371,15 @@ struct pmic_wrapper {
+ 
+ 	struct reset_control *rstc_bridge;
+ 	void __iomem *bridge_base;
++	struct work_struct crc_off_work;
+ };
+ 
++/* MT6785 wrapper registers without an entry in mt6779_regs */
++#define PWRAP_MT6785_CRC_EN		0xec
++#define PWRAP_MT6785_INT_CRC_ERR	BIT(1)
++#define PWRAP_MT6785_INT_CRC_MASK	(BIT(1) | BIT(2))
++#define PWRAP_MT6785_STAUPD_NO_CRC	0xf4
++
+ struct pmic_wrapper_type {
+ 	const int *regs;
+ 	enum pwrap_type type;
+@@ -2145,15 +2152,51 @@ static int pwrap_init(struct pmic_wrapper *wrp)
+ 	return 0;
+ }
+ 
++static void pwrap_mt6785_crc_off_work(struct work_struct *work)
++{
++	struct pmic_wrapper *wrp = container_of(work, struct pmic_wrapper,
++						crc_off_work);
++
++	/* clear and disable the CRC on the PMIC side, as the stock driver */
++	pwrap_write(wrp, wrp->slave->dew_regs[PWRAP_DEW_CRC_SWRST], 0x1);
++	pwrap_write(wrp, wrp->slave->dew_regs[PWRAP_DEW_CRC_SWRST], 0x0);
++	pwrap_write(wrp, wrp->slave->dew_regs[PWRAP_DEW_CRC_EN], 0x0);
++}
++
+ static irqreturn_t pwrap_interrupt(int irqno, void *dev_id)
+ {
+ 	u32 rdata;
+ 	struct pmic_wrapper *wrp = dev_id;
+ 
+ 	rdata = pwrap_readl(wrp, PWRAP_INT_FLG);
++
++	/*
++	 * MT6785: a CRC error on the PMIC interface (seen once the modem is
++	 * powered) is not cleared by acknowledging it and the interrupt fires
++	 * continuously.  The stock driver then turns the CRC check off: mask
++	 * the CRC interrupts, stop the CRC and its status update group, and
++	 * disable the CRC on the PMIC.
++	 */
++	if (wrp->master->type == PWRAP_MT6785 &&
++	    (rdata & PWRAP_MT6785_INT_CRC_ERR)) {
++		dev_warn(wrp->dev, "PMIC interface CRC error (int=0x%x), disabling CRC check\n",
++			 rdata);
++		pwrap_writel(wrp, pwrap_readl(wrp, PWRAP_INT_EN) &
++			     ~PWRAP_MT6785_INT_CRC_MASK, PWRAP_INT_EN);
++		writel(0, wrp->base + PWRAP_MT6785_CRC_EN);
++		pwrap_writel(wrp, PWRAP_MT6785_STAUPD_NO_CRC, PWRAP_STAUPD_GRPEN);
++		pwrap_writel(wrp, 0xffffffff, PWRAP_INT_CLR);
++		schedule_work(&wrp->crc_off_work);
++		rdata &= ~PWRAP_MT6785_INT_CRC_MASK;
++		if (!rdata)
++			goto int1;
++	}
++
+ 	dev_err(wrp->dev, "unexpected interrupt int=0x%x\n", rdata);
+ 	pwrap_writel(wrp, 0xffffffff, PWRAP_INT_CLR);
+ 
++int1:
++
+ 	if (HAS_CAP(wrp->master->caps, PWRAP_CAP_INT1_EN)) {
+ 		rdata = pwrap_readl(wrp, PWRAP_INT1_FLG);
+ 		dev_err(wrp->dev, "unexpected interrupt int1=0x%x\n", rdata);
+@@ -2603,6 +2646,7 @@ static int pwrap_probe(struct platform_device *pdev)
+ 	if (irq < 0)
+ 		return irq;
+ 
++	INIT_WORK(&wrp->crc_off_work, pwrap_mt6785_crc_off_work);
+ 	ret = devm_request_irq(wrp->dev, irq, pwrap_interrupt,
+ 			       IRQF_TRIGGER_HIGH,
+ 			       "mt-pmic-pwrap", wrp);
+-- 
+2.53.0
+

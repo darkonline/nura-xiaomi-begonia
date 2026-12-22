@@ -1,0 +1,47 @@
+From: build <build@localhost>
+Subject: [PATCH] libcamera: Add Samsung S5K3T1 sensor helper and properties
+
+---
+diff -ruN b0/src/ipa/libipa/camera_sensor_helper.cpp libcamera-v0.7.1/src/ipa/libipa/camera_sensor_helper.cpp
+--- b0/src/ipa/libipa/camera_sensor_helper.cpp	2026-12-18 00:30:57.049767223 +0400
++++ libcamera-v0.7.1/src/ipa/libipa/camera_sensor_helper.cpp	2026-12-18 00:30:57.067370021 +0400
+@@ -765,6 +765,18 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov8856", CameraSensorHelperOv8856)
+ 
++class CameraSensorHelperS5k3t1 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperS5k3t1()
++	{
++		/* Black level 64 at 10 bits; analogue gain register 32 = 1x */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 32 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("s5k3t1", CameraSensorHelperS5k3t1)
++
+ class CameraSensorHelperOv8858 : public CameraSensorHelper
+ {
+ public:
+diff -ruN b0/src/libcamera/sensor/camera_sensor_properties.cpp libcamera-v0.7.1/src/libcamera/sensor/camera_sensor_properties.cpp
+--- b0/src/libcamera/sensor/camera_sensor_properties.cpp	2026-12-18 00:30:57.056520028 +0400
++++ libcamera-v0.7.1/src/libcamera/sensor/camera_sensor_properties.cpp	2026-12-18 00:30:57.067415867 +0400
+@@ -446,6 +446,17 @@
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "s5k3t1", {
++			.unitCellSize = { 800, 800 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			.sensorDelays = { },
++		} },
+ 		{ "ov8856", {
+ 			.unitCellSize = { 1120, 1120 },
+ 			.testPatternModes = {

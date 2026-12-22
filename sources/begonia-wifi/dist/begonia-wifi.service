@@ -1,0 +1,15 @@
+[Unit]
+Description=Wi-Fi (MediaTek gen4m) for begonia
+Requires=begonia-wmt.service
+After=begonia-wmt.service
+ConditionPathExists=/proc/device-tree/wifi@18000000
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/begonia-wifi/begonia-wifi.sh wifi-on
+ExecStop=/usr/lib/begonia-wifi/begonia-wifi.sh wifi-off
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,190 @@
+From cef884157aece629f69435bfe92067cb228505e4 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 21:54:50 +0400
+Subject: [PATCH 40/40] ASoC: mediatek: mt6785-mt6359: Add headset jack
+ detection
+
+Hook the MT6359 ACCDET up to a "Headset Jack" with Headphone and
+Headset Mic pins (state only, not routed), and describe ACCDET in the
+begonia DT with the values of the stock accdet overlay.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 22 ++++++
+ sound/soc/mediatek/Kconfig                    |  1 +
+ sound/soc/mediatek/mt6785/mt6785-mt6359.c     | 71 ++++++++++++++++++-
+ 3 files changed, 92 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 81f9adf2e..58e385378 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -45,6 +45,7 @@ sound: sound {
+ 		pinctrl-7 = <&aud_dat_mosi_ch34_on>;
+ 		pinctrl-8 = <&aud_dat_miso_ch34_off>;
+ 		pinctrl-9 = <&aud_dat_miso_ch34_on>;
++		mediatek,accdet = <&accdet>;
+ 	};
+ 
+ 	battery_manager: battery-manager {
+@@ -1414,6 +1415,27 @@ power {
+ 			wakeup-source;
+ 		};
+ 	};
++
++	/*
++	 * 3.5 mm headset jack detection.  Values from the stock DT accdet
++	 * overlay (accdet-mic-vol, accdet-plugout-debounce, accdet-mic-mode,
++	 * headset-mode-setting, headset-three-key-threshold,
++	 * eint_use_ext_res); the stock kernel uses PMIC EINT0
++	 * (CONFIG_ACCDET_EINT_IRQ, CONFIG_ACCDET_SUPPORT_EINT0), which is the
++	 * driver default.
++	 */
++	accdet: accdet {
++		compatible = "mediatek,mt6359-accdet";
++		mediatek,mic-vol = <8>;
++		mediatek,plugout-debounce = <1>;
++		mediatek,mic-mode = <2>;
++		mediatek,pwm-deb-setting = <0x500 0x500 0x1 0x1f0 0x800 0x1000
++					    0x20 0x44 0x4 0x1 0x5 0x3 0x3 0x7
++					    0xe>;
++		mediatek,eint-use-ext-res = <4>;
++		mediatek,key-mode = <0>;
++		mediatek,three-key-thr = <0 80 220 400>;
++	};
+ };
+ 
+ &spi2 {
+diff --git a/sound/soc/mediatek/Kconfig b/sound/soc/mediatek/Kconfig
+index fda7e6932..c23d7707a 100644
+--- a/sound/soc/mediatek/Kconfig
++++ b/sound/soc/mediatek/Kconfig
+@@ -49,6 +49,7 @@ config SND_SOC_MT6785_MT6359
+ 	tristate "ASoC Audio driver for MT6785 with MT6359 codec"
+ 	depends on SND_SOC_MT6785 && MTK_PMIC_WRAP
+ 	select SND_SOC_MT6359
++	select SND_SOC_MT6359_ACCDET
+ 	help
+ 	  This adds the ASoC machine driver for MT6785 phones using the
+ 	  MT6359 PMIC codec (e.g. Xiaomi Redmi Note 8 Pro).
+diff --git a/sound/soc/mediatek/mt6785/mt6785-mt6359.c b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+index 8b1e34c15..acaeed767 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-mt6359.c
++++ b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+@@ -14,9 +14,11 @@
+ #include <linux/of.h>
+ #include <linux/pm_runtime.h>
+ #include <sound/pcm_params.h>
++#include <sound/jack.h>
+ #include <sound/soc.h>
+ 
+ #include "../../codecs/mt6359.h"
++#include "../../codecs/mt6359-accdet.h"
+ #include "../common/mtk-afe-platform-driver.h"
+ #include "../common/mtk-soc-card.h"
+ #include "../common/mtk-soundcard-driver.h"
+@@ -179,6 +181,61 @@ static int mt6785_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
+ 	return 0;
+ }
+ 
++enum {
++	MT6785_JACK_HEADSET,
++	MT6785_JACK_MAX,
++};
++
++/*
++ * The pins are not routed to codec widgets: the jack only reports state
++ * (Headphone Jack / Headset Mic Jack controls for UCM), routing stays with
++ * the HP/RCV muxes.
++ */
++static const struct snd_soc_dapm_widget mt6785_mt6359_widgets[] = {
++	SND_SOC_DAPM_HP("Headphone", NULL),
++	SND_SOC_DAPM_MIC("Headset Mic", NULL),
++};
++
++static struct snd_soc_jack_pin mt6785_mt6359_jack_pins[] = {
++	{
++		.pin	= "Headphone",
++		.mask	= SND_JACK_HEADPHONE,
++	},
++	{
++		.pin	= "Headset Mic",
++		.mask	= SND_JACK_MICROPHONE,
++	},
++};
++
++static int mt6785_mt6359_accdet_init(struct snd_soc_pcm_runtime *rtd)
++{
++	struct mtk_soc_card_data *soc_card_data =
++		snd_soc_card_get_drvdata(rtd->card);
++	struct snd_soc_jack *jack =
++		&soc_card_data->card_data->jacks[MT6785_JACK_HEADSET];
++	int ret;
++
++	if (!soc_card_data->accdet)
++		return 0;
++
++	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset Jack",
++					 SND_JACK_HEADSET | SND_JACK_BTN_0 |
++					 SND_JACK_BTN_1 | SND_JACK_BTN_2 |
++					 SND_JACK_BTN_3,
++					 jack, mt6785_mt6359_jack_pins,
++					 ARRAY_SIZE(mt6785_mt6359_jack_pins));
++	if (ret) {
++		dev_err(rtd->dev, "Headset Jack create failed: %d\n", ret);
++		return ret;
++	}
++
++	ret = mt6359_accdet_enable_jack_detect(soc_card_data->accdet, jack);
++	if (ret)
++		dev_err(rtd->dev, "Headset Jack enable failed: %d\n", ret);
++
++	return ret;
++}
++
+ static int mt6785_mt6359_init(struct snd_soc_pcm_runtime *rtd)
+ {
+ 	struct snd_soc_component *cmpnt_afe =
+@@ -187,13 +244,21 @@ static int mt6785_mt6359_init(struct snd_soc_pcm_runtime *rtd)
+ 		snd_soc_rtd_to_codec(rtd, 0)->component;
+ 	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(cmpnt_afe);
+ 	struct mt6785_afe_private *afe_priv = afe->platform_priv;
++	int ret;
+ 
+ 	/* set mtkaif protocol (stock mt6785-mt6359.c: PROTOCOL_2_CLK_P2) */
+ 	mt6359_set_mtkaif_protocol(cmpnt_codec,
+ 				   MT6359_MTKAIF_PROTOCOL_2_CLK_P2);
+ 	afe_priv->mtkaif_protocol = MTKAIF_PROTOCOL_2_CLK_P2;
+ 
+-	return mt6785_mt6359_mtkaif_calibration(rtd);
++	ret = mt6785_mt6359_mtkaif_calibration(rtd);
++	if (ret)
++		return ret;
++
++	/* a missing jack must not cost the whole card */
++	mt6785_mt6359_accdet_init(rtd);
++
++	return 0;
+ }
+ 
+ /* FE */
+@@ -302,6 +367,8 @@ static struct snd_soc_card mt6785_mt6359_card = {
+ 	.owner = THIS_MODULE,
+ 	.dai_link = mt6785_mt6359_dai_links,
+ 	.num_links = ARRAY_SIZE(mt6785_mt6359_dai_links),
++	.dapm_widgets = mt6785_mt6359_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(mt6785_mt6359_widgets),
+ };
+ 
+ static int mt6785_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
+@@ -322,7 +389,7 @@ static const struct mtk_soundcard_pdata mt6785_mt6359_pdata = {
+ 	.card_name = CARD_NAME,
+ 	.card_data = &(struct mtk_platform_card_data) {
+ 		.card = &mt6785_mt6359_card,
+-		.num_jacks = 0,
++		.num_jacks = MT6785_JACK_MAX,
+ 	},
+ 	.soc_probe = mt6785_mt6359_soc_card_probe,
+ };
+-- 
+2.53.0
+

@@ -1,0 +1,52 @@
+From 868774aca3838465f6f8418e466f0a7fe5925a83 Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 23:47:53 +0200
+Subject: [PATCH 17/20] arm64: dts: mt6359: Add fuel gauge
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ arch/arm64/boot/dts/mediatek/mt6359.dtsi | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+ mode change 100644 => 100755 arch/arm64/boot/dts/mediatek/mt6359.dtsi
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6359.dtsi b/arch/arm64/boot/dts/mediatek/mt6359.dtsi
+old mode 100644
+new mode 100755
+index 467d8a4c2..94e345dac
+--- a/arch/arm64/boot/dts/mediatek/mt6359.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6359.dtsi
+@@ -19,6 +19,13 @@ mt6359codec: audio-codec {
+ 			compatible = "mediatek,mt6359-codec";
+ 		};
+ 
++		mt6359_gauge: fuel-gauge {
++			compatible = "mediatek,mt6359-gauge";
++			nvmem-cells = <&fg_init>, <&fg_soc>;
++			nvmem-cell-names = "initialization", "state-of-charge";
++			status = "disabled";
++		};
++
+ 		regulators {
+ 			compatible = "mediatek,mt6359-regulator";
+ 
+@@ -302,6 +309,17 @@ mt6359_vsram_others_sshub_ldo: ldo_vsram_others_sshub {
+ 
+ 		mt6359rtc: rtc {
+ 			compatible = "mediatek,mt6358-rtc";
++
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			fg_init: fg-init {
++				reg = <0 0x1>;
++			};
++
++			fg_soc: fg-soc {
++				reg = <1 0x1>;
++			};
+ 		};
+ 	};
+ };
+-- 
+2.53.0
+

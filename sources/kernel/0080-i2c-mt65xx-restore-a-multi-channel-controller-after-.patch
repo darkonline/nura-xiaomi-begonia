@@ -1,0 +1,179 @@
+From 1b7bd9569ce88b2ec194c7fb5a9eaf987b39b417 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 23:55:23 +0400
+Subject: [PATCH] i2c: mt65xx: restore a multi-channel controller after system
+ suspend
+
+I2C7 on MT6785 is a two-channel controller shared with the camera CCU;
+the AP channel is at +0x100. After the first SPM system suspend every
+transfer to the camera sensor timed out (INTR_STAT 0, ov8856: failed to
+write reg 0x0103) until reboot: the arbiter hands the bus to a channel
+only in shadow register mode, set in a secure register (0xf8c) by the
+boot loader and lost when the controller is reset in suspend.
+
+As the vendor driver (i2c-mtk.c, mt_i2c_resume_noirq): ask the ATF
+(MTK_SIP_KERNEL_I2C_SEC_WRITE) to set the mode again on resume and at
+probe ('mediatek,secure-id'), and program the common (channel 0)
+registers along with the channel ones. Map the whole controller: the
+register dump on timeout reads offset 0xf88, past the old 0xf00 window
+(an oops with dynamic debug on).
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    |  7 +-
+ drivers/i2c/busses/i2c-mt65xx.c               | 64 ++++++++++++++++++-
+ 2 files changed, 68 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 94611a977..f06ed815b 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -905,10 +905,13 @@ &mt6359_vcamio_ldo_reg {
+ &i2c7 {
+ 	/*
+ 	 * I2C7 is a two-channel controller shared with the camera CCU; the AP
+-	 * channel registers start at +0x100 (stock ch_offset_default).
++	 * channel registers start at +0x100 (stock ch_offset_default), the
++	 * common set-up registers are those of channel 0.
+ 	 */
+-	reg = <0 0x1101a100 0 0xf00>, <0 0x11000680 0 0x100>;
++	reg = <0 0x1101a000 0 0x1000>, <0 0x11000680 0 0x100>;
+ 	mediatek,multi-channel;
++	/* ATF id of the controller (stock i2c7) to restore shadow register mode */
++	mediatek,secure-id = <7>;
+ 	clock-frequency = <400000>;
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c7_pins>;
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index 2a4a2181d..0bc93d458 100644
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -4,6 +4,7 @@
+  * Author: Xudong Chen <xudong.chen@mediatek.com>
+  */
+ 
++#include <linux/arm-smccc.h>
+ #include <linux/clk.h>
+ #include <linux/completion.h>
+ #include <linux/delay.h>
+@@ -295,6 +296,8 @@ struct mtk_i2c {
+ 
+ 	/* set in i2c probe */
+ 	void __iomem *base;		/* i2c base addr */
++	void __iomem *shadow;		/* multi-channel: common (channel 0) registers */
++	int sec_id;			/* multi-channel: controller id for the ATF */
+ 	void __iomem *pdmabase;		/* dma base address*/
+ 	struct clk_bulk_data clocks[I2C_MT65XX_CLK_MAX]; /* clocks for i2c */
+ 	bool have_pmic;			/* can use i2c pins from PMIC */
+@@ -554,7 +557,7 @@ static void mtk_i2c_writew(struct mtk_i2c *i2c, u16 val,
+ 	writew(val, i2c->base + i2c->dev_comp->regs[reg]);
+ }
+ 
+-static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
++static void mtk_i2c_init_hw_regs(struct mtk_i2c *i2c)
+ {
+ 	u16 control_reg;
+ 	u16 intr_stat_reg;
+@@ -643,6 +646,53 @@ static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
+ 	mtk_i2c_writew(i2c, I2C_DELAY_LEN, OFFSET_DELAY_LEN);
+ }
+ 
++/* MediaTek ATF: MTK_SIP_KERNEL_I2C_SEC_WRITE(id, offset, value) */
++#define MTK_SIP_I2C_SEC_WRITE		0xc20002a0
++#define I2C_SEC_OFFSET_MULTI_DMA	0xf8c
++#define I2C_SHADOW_REG_MODE		0x2
++
++/*
++ * The arbiter of a multi-channel controller passes the bus to the AP channel
++ * only in "shadow register" mode, set in a secure register. The boot loader
++ * sets it; the SPM system suspend resets the controller and every transfer
++ * then timed out until the next boot. The vendor driver asks the ATF to set
++ * it again on resume.
++ */
++static void mtk_i2c_set_shadow_mode(struct mtk_i2c *i2c)
++{
++	struct arm_smccc_res res;
++
++	if (!i2c->multi_channel || i2c->sec_id < 0)
++		return;
++	arm_smccc_smc(MTK_SIP_I2C_SEC_WRITE, i2c->sec_id,
++		      I2C_SEC_OFFSET_MULTI_DMA, I2C_SHADOW_REG_MODE,
++		      0, 0, 0, 0, &res);
++	if (res.a0)
++		dev_warn(i2c->dev, "shadow register mode: ATF error %ld\n",
++			 (long)res.a0);
++}
++
++/*
++ * A multi-channel controller (I2C7 on MT6785, shared with the camera CCU)
++ * takes its timing, I/O and reset set-up from the common registers of
++ * channel 0; the AP channel at +0x100 only runs transfers. The boot
++ * loader sets the common registers, but the SPM system suspend powers the
++ * controller down and they come back at reset values: every transfer then
++ * timed out after the first suspend. Program both, as the vendor driver
++ * does (its mt_i2c_init_hw writes the "shadow" registers).
++ */
++static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
++{
++	if (i2c->multi_channel) {
++		void __iomem *ch = i2c->base;
++
++		i2c->base = i2c->shadow;
++		mtk_i2c_init_hw_regs(i2c);
++		i2c->base = ch;
++	}
++	mtk_i2c_init_hw_regs(i2c);
++}
++
+ static const struct i2c_spec_values *mtk_i2c_get_spec(unsigned int speed)
+ {
+ 	if (speed <= I2C_MAX_STANDARD_MODE_FREQ)
+@@ -1364,6 +1414,7 @@ static const struct i2c_algorithm mtk_i2c_algorithm = {
+ 
+ static int mtk_i2c_parse_dt(struct device_node *np, struct mtk_i2c *i2c)
+ {
++	u32 val;
+ 	int ret;
+ 
+ 	ret = of_property_read_u32(np, "clock-frequency", &i2c->speed_hz);
+@@ -1379,6 +1430,9 @@ static int mtk_i2c_parse_dt(struct device_node *np, struct mtk_i2c *i2c)
+ 
+ 	i2c->have_pmic = of_property_read_bool(np, "mediatek,have-pmic");
+ 	i2c->multi_channel = of_property_read_bool(np, "mediatek,multi-channel");
++	i2c->sec_id = -1;
++	if (!of_property_read_u32(np, "mediatek,secure-id", &val))
++		i2c->sec_id = val;
+ 	i2c->use_push_pull =
+ 		of_property_read_bool(np, "mediatek,use-push-pull");
+ 
+@@ -1432,6 +1486,12 @@ static int mtk_i2c_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return -EINVAL;
+ 
++	if (i2c->multi_channel) {
++		/* reg maps the whole controller; the AP channel is at +0x100 */
++		i2c->shadow = i2c->base;
++		i2c->base = i2c->shadow + 0x100;
++	}
++
+ 	if (i2c->have_pmic && !i2c->dev_comp->pmic_i2c)
+ 		return -EINVAL;
+ 
+@@ -1494,6 +1554,7 @@ static int mtk_i2c_probe(struct platform_device *pdev)
+ 		dev_err(&pdev->dev, "clock enable failed!\n");
+ 		return ret;
+ 	}
++	mtk_i2c_set_shadow_mode(i2c);
+ 	mtk_i2c_init_hw(i2c);
+ 	clk_bulk_disable(I2C_MT65XX_CLK_MAX, i2c->clocks);
+ 
+@@ -1551,6 +1612,7 @@ static int mtk_i2c_resume_noirq(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	mtk_i2c_set_shadow_mode(i2c);
+ 	mtk_i2c_init_hw(i2c);
+ 
+ 	clk_bulk_disable(I2C_MT65XX_CLK_MAX, i2c->clocks);
+-- 
+2.53.0
+

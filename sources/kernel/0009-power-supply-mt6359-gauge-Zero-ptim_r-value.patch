@@ -1,0 +1,69 @@
+From 16c7ebbdd7a50cbebd4c661d70fb99a9ce2553f7 Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 20:43:41 +0200
+Subject: [PATCH 09/20] power: supply: mt6359-gauge: Zero ptim_r value
+
+Stock kernel disables DLPT feature.
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ drivers/power/supply/mt6359-gauge.c | 23 ++---------------------
+ drivers/power/supply/mtk_gauge.h    |  1 -
+ 2 files changed, 2 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/power/supply/mt6359-gauge.c b/drivers/power/supply/mt6359-gauge.c
+index 4f7128edc..fc597f49c 100755
+--- a/drivers/power/supply/mt6359-gauge.c
++++ b/drivers/power/supply/mt6359-gauge.c
+@@ -2795,19 +2795,8 @@ static int ptim_battery_voltage_get(struct mtk_gauge *gauge,
+ static int ptim_resist_get(struct mtk_gauge *gauge,
+ 	struct mtk_gauge_sysfs_field_info *attr, int *val)
+ {
+-	int ret;
+-
+-	if (!IS_ERR(gauge->chan_ptim_r)) {
+-		ret = iio_read_channel_processed(
+-			gauge->chan_ptim_r, val);
+-		if (ret < 0)
+-			bm_err(gauge->gm, "[%s]read fail,ret=%d\n", __func__, ret);
+-	} else {
+-		bm_err(gauge->gm, "[%s]chan error\n", __func__);
+-		ret = -ENOTSUPP;
+-	}
+-
+-	return ret;
++	*val = 0;
++	return 0;
+ }
+ 
+ static int bat_temp_froze_en_set(struct mtk_gauge *gauge,
+@@ -3840,14 +3829,6 @@ static int mt6359_gauge_probe(struct platform_device *pdev)
+ 			ret);
+ 	}
+ 
+-	gauge->chan_ptim_r = devm_iio_channel_get(
+-		&pdev->dev, "pmic_ptim_r");
+-	if (IS_ERR(gauge->chan_ptim_r)) {
+-		ret = PTR_ERR(gauge->chan_ptim_r);
+-		dev_err(&pdev->dev, "chan_ptim_r auxadc get fail, ret=%d\n",
+-			ret);
+-	}
+-
+ 	gauge->hw_status.car_tune_value = 1000;
+ 	gauge->hw_status.r_fg_value = 50;
+ 	gauge->attr = mt6359_sysfs_field_tbl;
+diff --git a/drivers/power/supply/mtk_gauge.h b/drivers/power/supply/mtk_gauge.h
+index ec7d90b11..853887f25 100755
+--- a/drivers/power/supply/mtk_gauge.h
++++ b/drivers/power/supply/mtk_gauge.h
+@@ -263,7 +263,6 @@ struct mtk_gauge {
+ 	struct iio_channel *chan_bat_voltage;
+ 	struct iio_channel *chan_bif;
+ 	struct iio_channel *chan_ptim_bat_voltage;
+-	struct iio_channel *chan_ptim_r;
+ 
+ 	struct mtk_gauge_sysfs_field_info *attr;
+ 	struct zcv_data zcv_info;
+-- 
+2.53.0
+

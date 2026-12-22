@@ -1,0 +1,12 @@
+[Unit]
+Description=MediaTek CONNSYS (WMT) launcher for begonia
+ConditionPathExists=/proc/device-tree/consys@18002000
+
+[Service]
+Type=notify
+ExecStartPre=/usr/lib/begonia-wifi/begonia-wifi.sh prepare
+ExecStart=/usr/lib/begonia-wifi/wmt_tool launcher /lib/firmware
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

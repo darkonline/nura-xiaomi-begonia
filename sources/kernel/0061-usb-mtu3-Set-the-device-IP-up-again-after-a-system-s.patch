@@ -1,0 +1,53 @@
+From 71ad949e20faccf2418a2fc217b7b576d1d10e0a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 17:40:06 +0400
+Subject: [PATCH] usb: mtu3: Set the device IP up again after a system suspend
+
+The SPM system suspend of MT6785 powers the SSUSB block down: the IPPC
+and MAC registers come back with their reset values, the whole IP held
+in software reset, port0 in host mode and disabled. A device controller
+stopped without a cable was later started in that state on cable
+attach, and the host never saw the phone.
+On system resume of a stopped device controller whose IP is found in
+software reset, release the reset, enable the device port and set the
+MAC up as probe does, then power the IP down again.
+
+---
+ drivers/usb/mtu3/mtu3_core.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/drivers/usb/mtu3/mtu3_core.c b/drivers/usb/mtu3/mtu3_core.c
+index a3a628289..6fa60a43d 100644
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -1053,6 +1053,27 @@ int ssusb_gadget_resume(struct ssusb_mtk *ssusb, pm_message_t msg)
+ 	if (!mtu->gadget_driver)
+ 		return 0;
+ 
++	/*
++	 * The SPM system suspend of MT6785 powers the SSUSB block down: the
++	 * IPPC and MAC registers come back with their reset values: the whole
++	 * IP held in software reset, port0 in host mode and disabled.  A
++	 * device controller stopped for want of a cable would later be started
++	 * in that state and the host would never see the phone.  Release the
++	 * reset and program the port and MAC again as probe does, then leave
++	 * the IP powered down, as mtu3_stop() did.
++	 */
++	if (!mtu->is_active && !PMSG_IS_AUTO(msg) &&
++	    ssusb->dr_mode == USB_DR_MODE_OTG && !ssusb->is_host &&
++	    (mtu3_readl(mtu->ippc_base, U3D_SSUSB_IP_PW_CTRL0) &
++	     SSUSB_IP_SW_RST)) {
++		mtu3_clrbits(mtu->ippc_base, U3D_SSUSB_IP_PW_CTRL0,
++			     SSUSB_IP_SW_RST);
++		if (mtu3_device_enable(mtu))
++			dev_warn(mtu->dev, "device enable failed on resume\n");
++		mtu3_regs_init(mtu);
++		mtu3_dev_power_down(mtu);
++	}
++
+ 	mtu3_dev_resume(mtu);
+ 
+ 	return 0;
+-- 
+2.53.0
+

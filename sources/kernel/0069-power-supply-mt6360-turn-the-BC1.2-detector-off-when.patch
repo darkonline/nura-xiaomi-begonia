@@ -1,0 +1,41 @@
+From 576d5ae49366e37a54c4bc6d86f9758d74a49af6 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 04:24:58 +0400
+Subject: [PATCH] power: supply: mt6360: turn the BC1.2 detector off when
+ detection is done
+
+With USBCHGEN left on after the charger type is known, the detector keeps
+a hold on D+/D-: once the device controller drops and raises its pull-up
+(a gadget rebind, as pmOS 50-tethering.sh does on every usb0 up) the host
+never sees the device again until the next power-on.  Clearing USBCHGEN
+by hand brought the device back at once.  Turn it off in the attach
+handler once the type is final; the next VBUS rise turns it on again.
+
+---
+ drivers/power/supply/mt6360_charger.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/power/supply/mt6360_charger.c b/drivers/power/supply/mt6360_charger.c
+index 406f2ea57..b854271e9 100644
+--- a/drivers/power/supply/mt6360_charger.c
++++ b/drivers/power/supply/mt6360_charger.c
+@@ -687,6 +687,16 @@ static irqreturn_t mt6360_pmu_attach_i_handler(int irq, void *data)
+ 	}
+ 
+ 	dev_dbg(mci->dev, "Received attach interrupt, chg_type = %d\n", mci->psy_usb_type);
++	/*
++	 * Detection is done: turn the BC1.2 detector off.  Left on, it
++	 * keeps a hold on D+/D-, and once the device controller drops and
++	 * raises its pull-up (gadget rebind) the host never sees the
++	 * device again until the next power-on.  It is turned on again by
++	 * the next VBUS rise (mt6360_handle_chrdet_ext_evt()).
++	 */
++	if (!regmap_update_bits(mci->regmap, MT6360_PMU_DEVICE_TYPE,
++				MT6360_USBCHGEN_MASK, 0))
++		mci->bc12_en = false;
+ 	if (last_usb_type != mci->psy_usb_type)
+ 		power_supply_changed(mci->psy);
+ out:
+-- 
+2.53.0
+

@@ -1,0 +1,44 @@
+From d1a98c3de8b14385c0071ab43c4bf8558eb25f4a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 05:42:16 +0400
+Subject: [PATCH 72/72] arm64: dts: mediatek: begonia: drop slew-rate from the
+ GPS LNA pin states
+
+MT6785 pinctrl has no slew-rate register: every state switch logged
+"pin_config_group_set op failed for group 74".
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 3 ---
+ 1 file changed, 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 681866a2c..a4e3f988b 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1293,7 +1293,6 @@ &pio {
+ 	gps_lna_init_pins: gps-lna-init-pins {
+ 		pins_cmd_dat {
+ 			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
+-			slew-rate = <0>;
+ 			bias-disable;
+ 			output-low;
+ 		};
+@@ -1302,7 +1301,6 @@ pins_cmd_dat {
+ 	gps_lna_oh_pins: gps-lna-oh-pins {
+ 		pins_cmd_dat {
+ 			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
+-			slew-rate = <1>;
+ 			output-high;
+ 		};
+ 	};
+@@ -1310,7 +1308,6 @@ pins_cmd_dat {
+ 	gps_lna_ol_pins: gps-lna-ol-pins {
+ 		pins_cmd_dat {
+ 			pinmux = <PINMUX_GPIO74__FUNC_GPIO74>;
+-			slew-rate = <1>;
+ 			output-low;
+ 		};
+ 	};
+-- 
+2.53.0
+

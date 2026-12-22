@@ -1,0 +1,30 @@
+From 0f7d4543bb2c5b8400078cbf92b84f00a5fdaf04 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 10:49:33 +0400
+Subject: [PATCH 59/59] arm64: dts: mediatek: mt6785-xiaomi-begonia: USB device
+ role without a cable
+
+The controller came up as host with nothing attached, as no
+role-switch-default-mode was given. Default to peripheral, as the vendor
+kernel does, so that it suspends.
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index a7e02f474..2a970a927 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1635,6 +1635,8 @@ touchscreen@0 {
+ &ssusb {
+ 	maximum-speed = "high-speed";
+ 	usb-role-switch;
++	/* without a cable: device, as stock; host keeps the controller from suspending */
++	role-switch-default-mode = "peripheral";
+ 	vbus-supply = <&otg_vbus_regulator>;
+ 	vusb33-supply = <&mt6359_vusb_ldo_reg>;
+ 	status = "okay";
+-- 
+2.53.0
+

@@ -1,0 +1,16 @@
+[Unit]
+Description=MediaTek CONNSYS Bluetooth bridge (stpbt -> vhci) for begonia
+Requires=begonia-wmt.service
+After=begonia-wmt.service
+Before=bluetooth.service
+ConditionPathExists=/proc/device-tree/btif@1100c000
+
+[Service]
+Type=notify
+ExecStartPre=/usr/lib/begonia-wifi/begonia-wifi.sh bt-prepare
+ExecStart=/usr/lib/begonia-wifi/bt_bridge /var/lib/begonia-wifi/nvram-BT_Addr
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

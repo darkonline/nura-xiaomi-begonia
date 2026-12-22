@@ -1,0 +1,89 @@
+From 39b0da8dffcc1a7d5f4fa4a67c04dcc807a9a753 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 21:14:03 +0400
+Subject: [PATCH] ASoC: mt6359: Fix inverted DL PGA volume controls
+
+The headset, lineout and handset gain fields count down (0 = +8 dB,
+0x12 = -10 dB) but the controls are not inverted, so their TLV
+(-10 dB .. +8 dB) is backwards and turning a volume up made it quieter
+(measured on Xiaomi Redmi Note 8 Pro through an earpiece-to-microphone
+loopback: 1 dB per step, in the wrong direction).  MT6358 has the same
+fields and inverts these controls.
+
+Invert them; the custom get() returns the cached register value, so
+convert it back to a control index there.
+
+---
+ sound/soc/codecs/mt6359.c | 28 ++++++++++++++++++++--------
+ 1 file changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/sound/soc/codecs/mt6359.c b/sound/soc/codecs/mt6359.c
+index f73120c6a..c7cc2c568 100644
+--- a/sound/soc/codecs/mt6359.c
++++ b/sound/soc/codecs/mt6359.c
+@@ -465,6 +465,18 @@ static int mt6359_put_volsw(struct snd_kcontrol *kcontrol,
+ 	return ret;
+ }
+ 
++/*
++ * The DL PGA registers count down: 0 is +8 dB, 0x12 is -10 dB (and 0x1f,
++ * used while the path is off, -40 dB).  The controls are inverted so the
++ * TLV (-10 dB .. +8 dB) matches; the cached gains hold register values.
++ */
++static int mt6359_gain_to_index(struct soc_mixer_control *mc, int gain)
++{
++	if (!mc->invert)
++		return gain;
++	return gain >= mc->max ? 0 : mc->max - gain;
++}
++
+ static int mt6359_get_playback_volsw(struct snd_kcontrol *kcontrol,
+ 				     struct snd_ctl_elem_value *ucontrol)
+ {
+@@ -477,19 +489,19 @@ static int mt6359_get_playback_volsw(struct snd_kcontrol *kcontrol,
+ 	switch (mc->reg) {
+ 	case MT6359_ZCD_CON2:
+ 		ucontrol->value.integer.value[0] =
+-			priv->ana_gain[AUDIO_ANALOG_VOLUME_HPOUTL];
++			mt6359_gain_to_index(mc, priv->ana_gain[AUDIO_ANALOG_VOLUME_HPOUTL]);
+ 		ucontrol->value.integer.value[1] =
+-			priv->ana_gain[AUDIO_ANALOG_VOLUME_HPOUTR];
++			mt6359_gain_to_index(mc, priv->ana_gain[AUDIO_ANALOG_VOLUME_HPOUTR]);
+ 		break;
+ 	case MT6359_ZCD_CON1:
+ 		ucontrol->value.integer.value[0] =
+-			priv->ana_gain[AUDIO_ANALOG_VOLUME_LINEOUTL];
++			mt6359_gain_to_index(mc, priv->ana_gain[AUDIO_ANALOG_VOLUME_LINEOUTL]);
+ 		ucontrol->value.integer.value[1] =
+-			priv->ana_gain[AUDIO_ANALOG_VOLUME_LINEOUTR];
++			mt6359_gain_to_index(mc, priv->ana_gain[AUDIO_ANALOG_VOLUME_LINEOUTR]);
+ 		break;
+ 	case MT6359_ZCD_CON3:
+ 		ucontrol->value.integer.value[0] =
+-			priv->ana_gain[AUDIO_ANALOG_VOLUME_HSOUTL];
++			mt6359_gain_to_index(mc, priv->ana_gain[AUDIO_ANALOG_VOLUME_HSOUTL]);
+ 		break;
+ 	default:
+ 		return -EINVAL;
+@@ -2824,15 +2836,15 @@ static const DECLARE_TLV_DB_SCALE(capture_tlv, 0, 600, 0);
+ static const struct snd_kcontrol_new mt6359_snd_controls[] = {
+ 	/* dl pga gain */
+ 	SOC_DOUBLE_EXT_TLV("Headset Volume",
+-			   MT6359_ZCD_CON2, 0, 7, 0x12, 0,
++			   MT6359_ZCD_CON2, 0, 7, 0x12,1,
+ 			   mt6359_get_playback_volsw, mt6359_put_volsw,
+ 			   playback_tlv),
+ 	SOC_DOUBLE_EXT_TLV("Lineout Volume",
+-			   MT6359_ZCD_CON1, 0, 7, 0x12, 0,
++			   MT6359_ZCD_CON1, 0, 7, 0x12,1,
+ 			   mt6359_get_playback_volsw, mt6359_put_volsw,
+ 			   playback_tlv),
+ 	SOC_SINGLE_EXT_TLV("Handset Volume",
+-			   MT6359_ZCD_CON3, 0, 0x12, 0,
++			   MT6359_ZCD_CON3, 0, 0x12,1,
+ 			   mt6359_get_playback_volsw, mt6359_put_volsw,
+ 			   playback_tlv),
+ 
+-- 
+2.53.0
+

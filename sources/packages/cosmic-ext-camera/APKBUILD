@@ -1,0 +1,94 @@
+# Based on upstream .github/APKBUILD.template; built against the private
+# libcamera 0.8 (libcamera08) with the begonia patches.
+pkgname=cosmic-ext-camera
+pkgver=1.12.0
+pkgrel=4
+pkgdesc="Modern camera app for Linux desktops and phones"
+url="https://github.com/cosmic-utils/cosmic-ext-camera"
+arch="aarch64"
+license="GPL-3.0-only"
+depends="
+	cosmic-icons
+	gst-libav
+	gst-plugin-pipewire
+	gst-plugins-bad
+	gst-plugins-base
+	gst-plugins-good
+	libcamera08
+	libdav1d
+	pipewire-tools
+"
+makedepends="
+	cargo
+	clang-libclang
+	cmake
+	dav1d-dev
+	eudev-dev
+	glib-dev
+	gst-plugins-base-dev
+	gstreamer-dev
+	just
+	libcamera08-dev
+	libjpeg-turbo-dev
+	libxkbcommon-dev
+	nasm
+	patchelf
+	pkgconf
+	samurai
+	wayland-dev
+"
+options="net !check"
+source="$pkgname-$pkgver.tar.gz::https://github.com/cosmic-utils/cosmic-ext-camera/archive/refs/tags/v$pkgver.tar.gz
+	0001-lens-group.patch
+	"
+
+# Persistent cargo registry and build tree (pmbootstrap cache_rust, kept
+# between builds): a change to the app patch rebuilds only the app crate.
+export CARGO_HOME=/home/pmos/.cargo
+export CARGO_TARGET_DIR=/mnt/pmbootstrap/rust/target-cosmic-ext-camera
+# No whole-program LTO for the package build: the fat LTO link redid the
+# entire optimisation on every build (~25 min per change).
+export CARGO_PROFILE_RELEASE_LTO=false
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export CARGO_PROFILE_RELEASE_DEBUG=0
+export TURBOJPEG_SOURCE=explicit
+export TURBOJPEG_DYNAMIC=1
+export TURBOJPEG_LIB_DIR=/usr/lib
+export PKG_CONFIG_PATH=/usr/lib/libcamera08/lib/pkgconfig
+export RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,-rpath,/usr/lib/libcamera08/lib"
+
+prepare() {
+	default_prepare
+	mkdir -p "$CARGO_TARGET_DIR"
+	rm -f rust-toolchain.toml
+	cargo fetch --locked
+}
+
+build() {
+	export CAMERA_VERSION=$pkgver
+	# pmbootstrap crossdirect: build scripts (bindgen) run natively (x86_64)
+	# and need the native libclang; its RUNPATH points at the target's llvm
+	# dir, so use copies with RUNPATH into /native.
+	if [ -d /native/usr/lib ]; then
+		local llvm="$(dirname /native/usr/lib/llvm*/lib/libclang.so | head -n1)"
+		local hc="$srcdir"/hostclang
+		mkdir -p "$hc"
+		cp -L "$llvm"/libclang.so "$hc"/libclang.so
+		cp -L "$llvm"/libLLVM.so.* "$hc"/
+		for f in "$hc"/*; do
+			patchelf --set-rpath "$hc:/native/usr/lib:/native/lib" "$f"
+		done
+		export LIBCLANG_PATH="$hc"
+		local cxx="$(echo /usr/include/c++/* | cut -d" " -f1)"
+		export BINDGEN_EXTRA_CLANG_ARGS="--target=$CHOST -resource-dir $(echo "$llvm"/clang/* | cut -d" " -f1) -isystem $cxx -isystem $cxx/$CHOST"
+	fi
+	cargo build --release --frozen
+}
+
+package() {
+	just rootdir="$pkgdir" install
+}
+sha512sums="
+683eb23188a54b7e4eecdc7e27fb76e5445421d2590ec4989628783182eb3a85bb4520bd917ef7781d691270971164461ea778af9b67576c650afe2569b266fd  cosmic-ext-camera-1.12.0.tar.gz
+02488fc7fbb61f62fd11cf378b5255089b341078b60e8e8b8ee256d84f09ab8de2c295a2002c309a1ced15d07d6093f9a24abf1a30aa4b6c6990b13ed020f69b  0001-lens-group.patch
+"

@@ -1,0 +1,11 @@
+# Усыпляет только begonia-autosleep (через 20 с после гашения экрана, с проверками).
+# Сон от gsd-power (через logind) совпадал с гашением экрана: заморозка phoc
+# посреди выключения CRTC ломала дисплей до перезагрузки (16.12.2026).
+[org.gnome.settings-daemon.plugins.power]
+sleep-inactive-battery-type='nothing'
+sleep-inactive-ac-type='nothing'
+
+# Экран включается при новом сообщении (SMS/чат) и пропущенном звонке, как на iPhone
+[sm.puri.phosh.notifications]
+wakeup-screen-triggers=['urgency','category']
+wakeup-screen-categories=['im.received','call.unanswered']

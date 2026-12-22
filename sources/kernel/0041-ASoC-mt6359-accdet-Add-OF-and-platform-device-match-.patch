@@ -1,0 +1,51 @@
+From 1349f6fe2478a13fcf1b3464d1be5d60aeb80980 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 21:59:21 +0400
+Subject: [PATCH] ASoC: mt6359-accdet: Add OF and platform device match tables
+
+The MT6397 MFD core registers the ACCDET cell as "mt6359-accdet" with
+of_compatible "mediatek,mt6359-accdet", but the driver is called
+"pmic-codec-accdet" and has no match table, so it never bound and the
+module was never loaded automatically.
+
+---
+ sound/soc/codecs/mt6359-accdet.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/sound/soc/codecs/mt6359-accdet.c b/sound/soc/codecs/mt6359-accdet.c
+index ed34cc15b..df704a1d5 100644
+--- a/sound/soc/codecs/mt6359-accdet.c
++++ b/sound/soc/codecs/mt6359-accdet.c
+@@ -1047,11 +1047,29 @@ static int mt6359_accdet_probe(struct platform_device *pdev)
+ 	return ret;
+ }
+ 
++/*
++ * The MT6397 MFD core creates this device as "mt6359-accdet" with the
++ * "mediatek,mt6359-accdet" child node; the driver name alone never matched.
++ */
++static const struct of_device_id mt6359_accdet_of_match[] = {
++	{ .compatible = "mediatek,mt6359-accdet" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, mt6359_accdet_of_match);
++
++static const struct platform_device_id mt6359_accdet_ids[] = {
++	{ .name = "mt6359-accdet" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(platform, mt6359_accdet_ids);
++
+ static struct platform_driver mt6359_accdet_driver = {
+ 	.driver = {
+ 		.name = "pmic-codec-accdet",
++		.of_match_table = mt6359_accdet_of_match,
+ 	},
+ 	.probe = mt6359_accdet_probe,
++	.id_table = mt6359_accdet_ids,
+ };
+ 
+ module_platform_driver(mt6359_accdet_driver)
+-- 
+2.53.0
+

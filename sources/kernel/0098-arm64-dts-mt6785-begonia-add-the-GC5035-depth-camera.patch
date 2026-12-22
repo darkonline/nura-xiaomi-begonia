@@ -1,0 +1,99 @@
+From 4967a09a7d2f9695c614829c646b05f6ab1ceabc Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 22 Dec 2026 19:03:40 +0400
+Subject: [PATCH 98/98] arm64: dts: mt6785-begonia: add the GC5035 depth camera
+
+Stock main2 on I2C7 at 0x37: RESETB GPIO125, AVDD from the GPIO123 LDO,
+MCLK3 (CAMTG4) on GPIO121 at 26 MHz, CSI port 1A to CAMSV.
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 52 ++++++++++++++++++-
+ 1 file changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index e6ae7a914..dfddf5564 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1003,6 +1003,37 @@ ov8856_ep: endpoint {
+ 			};
+ 		};
+ 	};
++
++	/*
++	 * Depth camera GC5035 (stock "main2", gc5035_mipi_raw, write id 0x6e):
++	 * RESETB on GPIO125, AVDD from the LDO that GPIO123 enables (shared
++	 * with the front camera), DOVDD from VCAMIO, MCLK3 (CAMTG4) on GPIO121.
++	 * Its register interface runs from MCLK and reads back garbage with
++	 * 24 MHz here, but not with 26 MHz (checked 22.12.2026).
++	 */
++	gc5035: camera@37 {
++		compatible = "galaxycore,gc5035";
++		reg = <0x37>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam2_pins>;
++		clocks = <&topckgen CLK_TOP_CAMTG4>;
++		clock-names = "xvclk";
++		clock-frequency = <26000000>;
++		reset-gpios = <&pio 125 GPIO_ACTIVE_LOW>;
++		/* rear-facing, like the other rear modules */
++		orientation = <1>;
++		rotation = <270>;
++		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
++		avdd-supply = <&cam1_avdd>;
++
++		port {
++			gc5035_ep: endpoint {
++				data-lanes = <1>;
++				link-frequencies = /bits/ 64 <468000000>;
++				remote-endpoint = <&camsv_depth_ep>;
++			};
++		};
++	};
+ };
+ 
+ /*
+@@ -1128,7 +1159,10 @@ s5kgw1_ep: endpoint {
+ 	};
+ };
+ 
+-/* OV8856 and the front S5K3T1 on CSI port 2 (MIPI switch), GC2375 on CSI port 1B */
++/*
++ * OV8856 and the front S5K3T1 on CSI port 2 (MIPI switch), GC2375 on CSI port 1B,
++ * GC5035 on CSI port 1A
++ */
+ &camsv {
+ 	va09-supply = <&mt6359_va09_ldo_reg>;
+ 	mipi-switch-gpios = <&pio 94 GPIO_ACTIVE_HIGH>;
+@@ -1170,6 +1204,14 @@ camsv_macro_ep: endpoint@2 {
+ 			mediatek,csi-port = <6>;
+ 			remote-endpoint = <&gc2375_ep>;
+ 		};
++
++		/* depth GC5035: CSI port 1A (stock main2, SENINF3), one lane */
++		camsv_depth_ep: endpoint@4 {
++			reg = <4>;
++			data-lanes = <1>;
++			mediatek,csi-port = <5>;
++			remote-endpoint = <&gc5035_ep>;
++		};
+ 	};
+ };
+ 
+@@ -1714,6 +1756,14 @@ pins-mclk {
+ 		};
+ 	};
+ 
++	/* depth GC5035: MCLK3 on GPIO121 (stock cam2_mclk) */
++	cam2_pins: cam2-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO121__FUNC_CMMCLK3>;
++			drive-strength = <4>;
++		};
++	};
++
+ 	/* OV8856: MCLK4 (stock cam4_mclk_4mA), PDN GPIO115 held high */
+ 	cam4_pins: cam4-pins {
+ 		pins-mclk {
+-- 
+2.53.0
+

@@ -1,0 +1,47 @@
+#!/bin/sh
+# FM radio on the Xiaomi Redmi Note 8 Pro (begonia): MT6631 tuner (/dev/fm,
+# fm_tool) and its I2S audio, captured by the sound card (CONNSYS_I2S -> UL2,
+# PCM "Capture_2") and played through PulseAudio (volume and output as for
+# any program). Plug in wired headphones: their cable is the antenna.
+#
+#   fm-radio <MHz>    listen (87.5-108.0), Ctrl-C to stop
+#   fm-radio scan     list the stations that can be received
+set -u
+T=/usr/lib/begonia-wifi/fm_tool
+CARD=mt6785mt6359
+PCM=hw:$CARD,3
+
+mix() {	# connect (on) or disconnect (off) the FM input of UL2
+	amixer -q -c "$CARD" cset name='UL2_CH1 CONNSYS_I2S_CH1' "$1"
+	amixer -q -c "$CARD" cset name='UL2_CH2 CONNSYS_I2S_CH2' "$1"
+}
+
+case "${1:-}" in
+scan)
+	exec "$T" scan
+	;;
+[0-9]*)
+	tuner=""; audio=""
+	stop() {
+		trap - INT TERM EXIT
+		[ -n "$audio" ] && kill "$audio" 2>/dev/null
+		[ -n "$tuner" ] && kill "$tuner" 2>/dev/null
+		wait 2>/dev/null
+		mix off
+	}
+	trap stop INT TERM EXIT
+	"$T" play "$1" & tuner=$!
+	sleep 1
+	kill -0 "$tuner" 2>/dev/null || exit 1
+	mix on
+	arecord -q -D "$PCM" -f S16_LE -r 48000 -c 2 -t raw |
+		pacat --playback --format=s16le --rate=48000 --channels=2 \
+			--latency-msec=100 --client-name="FM-радио" --stream-name="FM $1 МГц" &
+	audio=$!
+	wait "$tuner"
+	;;
+*)
+	echo "usage: fm-radio <MHz> | scan" >&2
+	exit 2
+	;;
+esac

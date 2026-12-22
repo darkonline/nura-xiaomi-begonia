@@ -1,0 +1,36 @@
+From df253881125add1db2b7882c4305a12a1743ff74 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Mon, 14 Dec 2026 01:13:19 +0400
+Subject: [PATCH 53/53] arm64: dts: mediatek: mt6785-xiaomi-begonia: Calibrate
+ the light sensor
+
+Measured against a lux meter at 77, 292 and 3588 lx the driver read
+about 2000 times too low (ratios 1660-2620) through the display glass.
+Use gain 428, which keeps indoor light at 20-600 counts and saturates
+only far above daylight, and a lux multiplier of 2000.
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 610afd145..a7e02f474 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -98,6 +98,13 @@ magnetometer@c {
+ 		light-sensor@39 {
+ 			compatible = "amstaos,tsl2591";
+ 			reg = <0x39>;
++			/*
++			 * Behind the dark display glass: measured against a lux
++			 * meter at 77, 292 and 3588 lx (ratios 1660-2620), gain
++			 * 428 keeps typical indoor light at 20-600 counts.
++			 */
++			ams,als-gain = <428>;
++			ams,lux-multiplier = <2000>;
+ 		};
+ 
+ 		/*
+-- 
+2.53.0
+

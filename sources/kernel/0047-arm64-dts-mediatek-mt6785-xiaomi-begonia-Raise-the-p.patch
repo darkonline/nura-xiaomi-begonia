@@ -1,0 +1,31 @@
+From 568053716cc7d14ea4be8a72b1c23d1b8b31d323 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sun, 13 Dec 2026 01:56:55 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Raise the
+ proximity near level
+
+The proximity channel reads 78-80 uncovered and 193-199 covered by a
+palm; a near level of 100 leaves little margin for a screen protector or
+dirt.  Use the midpoint, 140.
+
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 90d016f65..535e201b5 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -111,7 +111,8 @@ proximity@47 {
+ 			reg = <0x47>;
+ 
+ 			interrupts-extended = <&pio 6 IRQ_TYPE_EDGE_FALLING>;
+-			proximity-near-level = <100>;
++			/* measured: 78-80 uncovered, 193-199 with a palm on top */
++			proximity-near-level = <140>;
+ 
+ 			pinctrl-names = "default";
+ 			pinctrl-0 = <&proximity_pins>;
+-- 
+2.53.0
+

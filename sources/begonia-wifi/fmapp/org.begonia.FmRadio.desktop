@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=FM Radio
+Name[ru]=FM-радио
+Comment=Listen to FM radio (wired headphones are the antenna)
+Comment[ru]=Слушать FM-радио (антенна — проводные наушники)
+Exec=begonia-fm-radio
+Icon=org.begonia.FmRadio
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=radio;fm;tuner;радио;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

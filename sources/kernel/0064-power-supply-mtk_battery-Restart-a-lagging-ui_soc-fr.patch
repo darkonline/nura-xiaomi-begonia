@@ -1,0 +1,56 @@
+From d586db50f5053614b4e5250526ac0f4898f0e804 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 20:35:31 +0400
+Subject: [PATCH 64/64] power: supply: mtk_battery: Restart a lagging ui_soc
+ from soc at boot
+
+While discharging, ui_soc only follows soc in proportion, so a UI that
+fell behind never catches up before the next full charge (ui 53 % at
+soc 72 %, the OCV agreeing with soc). When the UI restored from the RTC
+is more than 5 % below the gauge, start it from the gauge.
+
+---
+ drivers/power/supply/mtk_battery_algo.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index b1a311108..56f46f3f2 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -1187,6 +1187,9 @@ void fgr_update_c_dod(struct mtk_battery *gm)
+ 		algo->fg_c_soc);
+ }
+ 
++/* 0.01 % units: restart ui_soc from soc when it is this far below */
++#define UI_BEHIND_MAX	500
++
+ void fgr_dod_init(struct mtk_battery *gm)
+ {
+ 	int init_swocv = get_ptim_vbat(gm);
+@@ -1236,6 +1239,23 @@ void fgr_dod_init(struct mtk_battery *gm)
+ 	} else {
+ 		algo->ui_d0_soc = algo->rtc_ui_soc;
+ 		algo->fg_c_d0_soc = UNIT_TRANS_100 * con0_soc;
++
++		/*
++		 * While discharging, ui_soc only moves in proportion to soc
++		 * (fgr_update_uisoc_threshold), so a UI that fell behind the
++		 * gauge never catches up before the next full charge: the
++		 * shown level stays too low (seen: ui 53 % at soc 72 %, the
++		 * OCV agreeing with soc). Both values come back from the RTC
++		 * on every boot; when the UI is more than UI_BEHIND_MAX below
++		 * the gauge, restart it from the gauge. A UI above the gauge
++		 * (100 % after a full charge) is left alone: it converges.
++		 */
++		if (algo->fg_c_d0_soc - algo->ui_d0_soc > UI_BEHIND_MAX) {
++			bm_err(gm, "[%s] ui %d far below soc %d: ui = soc\n",
++			       __func__, algo->ui_d0_soc, algo->fg_c_d0_soc);
++			algo->ui_d0_soc = algo->fg_c_d0_soc;
++			algo->rtc_ui_soc = algo->fg_c_d0_soc;
++		}
+ 	}
+ 
+ 	algo->fg_c_d0_ocv = SOC_to_OCV_c(gm, algo->fg_c_d0_soc);
+-- 
+2.53.0
+

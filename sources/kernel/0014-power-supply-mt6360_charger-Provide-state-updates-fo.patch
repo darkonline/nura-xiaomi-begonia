@@ -1,0 +1,38 @@
+From daf1ede6e0041cc9a3b638378425c5000484f43d Mon Sep 17 00:00:00 2001
+From: Dinolek <git@dinolek.me>
+Date: Tue, 26 Aug 2025 23:32:13 +0200
+Subject: [PATCH 14/20] power: supply: mt6360_charger: Provide state updates
+ for battery from charger
+
+Signed-off-by: Dinolek <git@dinolek.me>
+---
+ drivers/power/supply/mt6360_charger.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/power/supply/mt6360_charger.c b/drivers/power/supply/mt6360_charger.c
+index 77747eb51..a5a086611 100644
+--- a/drivers/power/supply/mt6360_charger.c
++++ b/drivers/power/supply/mt6360_charger.c
+@@ -776,6 +776,10 @@ static int mt6360_chg_init_setting(struct mt6360_chg_info *mci)
+ 	return 0;
+ }
+ 
++static char *mt6360_charger_supplied_to[] = {
++	"battery",
++};
++
+ static int mt6360_charger_probe(struct platform_device *pdev)
+ {
+ 	struct mt6360_chg_info *mci;
+@@ -811,6 +815,8 @@ static int mt6360_charger_probe(struct platform_device *pdev)
+ 	mci->psy_desc.name = dev_name(&pdev->dev);
+ 	charger_cfg.drv_data = mci;
+ 	charger_cfg.fwnode = dev_fwnode(&pdev->dev);
++	charger_cfg.supplied_to = mt6360_charger_supplied_to;
++	charger_cfg.num_supplicants = ARRAY_SIZE(mt6360_charger_supplied_to);
+ 	mci->psy = devm_power_supply_register(&pdev->dev,
+ 					      &mci->psy_desc, &charger_cfg);
+ 	if (IS_ERR(mci->psy))
+-- 
+2.53.0
+

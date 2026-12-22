@@ -1,0 +1,55 @@
+From 34408cb3ce46d94f6030a69746108e00f14a7ceb Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 20:31:34 +0400
+Subject: [PATCH 35/35] power: supply: mtk_battery_manager: Reconcile battery
+ status in the poll
+
+On plug-in the only external_power_changed() call may arrive while the
+charger still reports offline (Type-C attach precedes BC1.2), and the
+mt6360 charger sends no event when it comes online, so the battery kept
+reporting "Discharging" while charging at ~1 A and no charging icon was
+shown.  Derive the status from the charger in the 10 s poll as well.
+
+---
+ drivers/power/supply/mtk_battery_manager.c | 25 ++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index ffadcebb6..114062cd3 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -760,6 +760,31 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+ 			bm->bs_data.bat_status = POWER_SUPPLY_STATUS_CHARGING;
+ 		battery_update(bm);
+ 	}
++
++	/*
++	 * On plug-in the only external_power_changed() call can come while
++	 * the charger still reports offline (Type-C attach before BC1.2),
++	 * and mt6360 raises no event when it comes online, so the battery
++	 * stayed "Discharging" while charging.  Reconcile here as well.
++	 */
++	if (!(online.intval && status.intval == POWER_SUPPLY_STATUS_FULL)) {
++		int want;
++
++		if (!online.intval)
++			want = POWER_SUPPLY_STATUS_DISCHARGING;
++		else if (status.intval == POWER_SUPPLY_STATUS_NOT_CHARGING)
++			want = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		else
++			want = POWER_SUPPLY_STATUS_CHARGING;
++
++		if (bm->bs_data.bat_status != want) {
++			pr_info("%s: battery status %d -> %d (charger online %d)\n",
++				__func__, bm->bs_data.bat_status, want,
++				online.intval);
++			bm->bs_data.bat_status = want;
++			battery_update(bm);
++		}
++	}
+ }
+ 
+ /*
+-- 
+2.53.0
+

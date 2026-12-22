@@ -1,0 +1,112 @@
+From eb233446f152c028fcd389750c7f574297cd74bd Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 01:48:40 +0400
+Subject: [PATCH 90/93] arm64: dts: mt6785-begonia: add S5KGW1 main camera
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 68 +++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index a7bb0be38..a34748861 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -896,6 +896,25 @@ cam4_dvdd: regulator-cam4-dvdd {
+ 		enable-active-high;
+ 	};
+ 
++	/* main camera (stock "main", cam0): AVDD/DVDD LDOs share GPIO114 */
++	cam0_avdd: regulator-cam0-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam0_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		gpio = <&pio 114 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	cam0_dvdd: regulator-cam0-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam0_dvdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		gpio = <&pio 114 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
+ 	/* front camera (stock "sub", cam1): LDOs enabled by GPIO123 / GPIO122 */
+ 	cam1_avdd: regulator-cam1-avdd {
+ 		compatible = "regulator-fixed";
+@@ -1044,6 +1063,38 @@ &i2c2 {
+ 	mediatek,secure-id = <2>;
+ 	clock-frequency = <400000>;
+ 	status = "okay";
++
++	/*
++	 * Main camera S5KGW1 (OFilm module, EEPROM at 0x51, AF driver at 0x0c):
++	 * stock RST GPIO118 and PDN GPIO93 are both high while running.
++	 */
++	s5kgw1: camera@2d {
++		compatible = "samsung,s5kgw1";
++		reg = <0x2d>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam0_pins>;
++		clocks = <&topckgen CLK_TOP_CAMTG1>;
++		clock-names = "xvclk";
++		assigned-clocks = <&topckgen CLK_TOP_CAMTG1>;
++		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
++		reset-gpios = <&pio 118 GPIO_ACTIVE_LOW>;
++		powerdown-gpios = <&pio 93 GPIO_ACTIVE_LOW>;
++		/* rear-facing; stock orientation 90 like the OV8856 */
++		orientation = <1>;
++		rotation = <270>;
++		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
++		avdd-supply = <&cam0_avdd>;
++		dvdd-supply = <&cam0_dvdd>;
++
++		port {
++			s5kgw1_ep: endpoint {
++				bus-type = <1>;		/* MEDIA_BUS_TYPE_CSI2_CPHY */
++				data-lanes = <1 2 3>;
++				link-frequencies = /bits/ 64 <1057000000>;
++				remote-endpoint = <&camsv_main_ep>;
++			};
++		};
++	};
+ };
+ 
+ /* OV8856 and the front S5K3T1 on CSI port 2 (MIPI switch), GC2375 on CSI port 1B */
+@@ -1072,6 +1123,15 @@ camsv_front_ep: endpoint@1 {
+ 			remote-endpoint = <&s5k3t1_ep>;
+ 		};
+ 
++		/* main S5KGW1: CSI port 0 (stock main), three C-PHY trios */
++		camsv_main_ep: endpoint@3 {
++			reg = <3>;
++			bus-type = <1>;			/* MEDIA_BUS_TYPE_CSI2_CPHY */
++			data-lanes = <1 2 3>;
++			mediatek,csi-port = <0>;
++			remote-endpoint = <&s5kgw1_ep>;
++		};
++
+ 		/* macro GC2375: CSI port 1B (stock sub2), one lane */
+ 		camsv_macro_ep: endpoint@2 {
+ 			reg = <2>;
+@@ -1607,6 +1667,14 @@ pins-mclk {
+ 		};
+ 	};
+ 
++	/* main S5KGW1: MCLK0 on GPIO116 (stock cam0_mclk_4mA) */
++	cam0_pins: cam0-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO116__FUNC_CMMCLK0>;
++			drive-strength = <4>;
++		};
++	};
++
+ 	/* macro GC2375: MCLK1 on GPIO117 (stock cam3_mclk) */
+ 	cam3_pins: cam3-pins {
+ 		pins-mclk {
+-- 
+2.53.0
+

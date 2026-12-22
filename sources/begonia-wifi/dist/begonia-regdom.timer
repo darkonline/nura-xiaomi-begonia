@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the Wi-Fi region every 10 minutes (begonia)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

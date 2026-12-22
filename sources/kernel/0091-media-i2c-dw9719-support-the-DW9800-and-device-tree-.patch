@@ -1,0 +1,123 @@
+From 7ac56f9ab113f00bd1201e5519934eb21e02ff09 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 18 Dec 2026 03:30:47 +0400
+Subject: [PATCH 91/93] media: i2c: dw9719: support the DW9800 and device tree
+ matching
+
+---
+ drivers/media/i2c/dw9719.c | 32 ++++++++++++++++++++++++++++++--
+ 1 file changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index 032fbcb98..e028e7d1e 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -26,6 +26,7 @@
+ #define DW9719_INFO			CCI_REG8(0)
+ #define DW9719_ID			0xF1
+ #define DW9761_ID			0xF4
++#define DW9800_ID			0xF2
+ 
+ #define DW9719_CONTROL			CCI_REG8(2)
+ #define DW9719_STANDBY			0x00
+@@ -66,6 +67,8 @@ struct dw9719_device {
+ 	u32 mode_low_bits;
+ 	u32 sac_mode;
+ 	u32 vcm_freq;
++	/* powered together with its sensor (device link), not by open() */
++	bool power_with_sensor;
+ 
+ 	struct dw9719_v4l2_ctrls {
+ 		struct v4l2_ctrl_handler handler;
+@@ -97,10 +100,12 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 	if (detect) {
+ 		ret = cci_read(dw9719->regmap, DW9719_INFO, &val, NULL);
+ 		if (ret < 0)
+-			return ret;
++			goto err_power_down;
+ 
+ 		switch (val) {
+ 		case DW9719_ID:
++		case DW9800_ID:
++			/* DW9800 (V): same settings as the DW9719 (vendor DW9800VAF) */
+ 			dw9719->model = DW9719;
+ 			dw9719->mode_low_bits = 0x00;
+ 			dw9719->sac_mode = DW9719_DEFAULT_SAC;
+@@ -115,7 +120,8 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 		default:
+ 			dev_err(dw9719->dev,
+ 				"Error unknown device id 0x%02llx\n", val);
+-			return -ENXIO;
++			ret = -ENXIO;
++			goto err_power_down;
+ 		}
+ 
+ 		/* Optional indication of SAC mode select */
+@@ -140,6 +146,10 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
+ 		dw9719_power_down(dw9719);
+ 
+ 	return ret;
++
++err_power_down:
++	dw9719_power_down(dw9719);
++	return ret;
+ }
+ 
+ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
+@@ -224,11 +234,17 @@ static int dw9719_resume(struct device *dev)
+ 
+ static int dw9719_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
+ {
++	if (to_dw9719_device(sd)->power_with_sensor)
++		return 0;
++
+ 	return pm_runtime_resume_and_get(sd->dev);
+ }
+ 
+ static int dw9719_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
+ {
++	if (to_dw9719_device(sd)->power_with_sensor)
++		return 0;
++
+ 	pm_runtime_put(sd->dev);
+ 
+ 	return 0;
+@@ -280,6 +296,8 @@ static int dw9719_probe(struct i2c_client *client)
+ 		return PTR_ERR(dw9719->regmap);
+ 
+ 	dw9719->dev = &client->dev;
++	dw9719->power_with_sensor =
++		device_property_read_bool(&client->dev, "power-with-sensor");
+ 
+ 	dw9719->regulator = devm_regulator_get(&client->dev, "vdd");
+ 	if (IS_ERR(dw9719->regulator))
+@@ -356,16 +374,26 @@ static void dw9719_remove(struct i2c_client *client)
+ static const struct i2c_device_id dw9719_id_table[] = {
+ 	{ "dw9719" },
+ 	{ "dw9761" },
++	{ "dw9800" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(i2c, dw9719_id_table);
+ 
++static const struct of_device_id dw9719_of_match[] = {
++	{ .compatible = "dongwoon,dw9719" },
++	{ .compatible = "dongwoon,dw9761" },
++	{ .compatible = "dongwoon,dw9800" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, dw9719_of_match);
++
+ static DEFINE_RUNTIME_DEV_PM_OPS(dw9719_pm_ops, dw9719_suspend, dw9719_resume,
+ 				 NULL);
+ 
+ static struct i2c_driver dw9719_i2c_driver = {
+ 	.driver = {
+ 		.name = "dw9719",
++		.of_match_table = dw9719_of_match,
+ 		.pm = pm_sleep_ptr(&dw9719_pm_ops),
+ 	},
+ 	.probe = dw9719_probe,
+-- 
+2.53.0
+

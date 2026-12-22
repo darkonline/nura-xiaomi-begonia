@@ -1,0 +1,9 @@
+[Unit]
+Description=Load MediaTek CCCI modem driver (begonia)
+ConditionPathExists=/proc/device-tree/soc/modem@10209000
+ConditionPathExists=!/etc/begonia-modem/disable
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/begonia-modem/begonia-modem.sh load

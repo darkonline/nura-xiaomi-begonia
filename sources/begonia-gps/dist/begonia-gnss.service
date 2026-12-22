@@ -1,0 +1,13 @@
+[Unit]
+Description=GNSS NMEA socket for GeoClue (begonia)
+After=begonia-mnld.service
+BindsTo=begonia-mnld.service
+Before=geoclue.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/begonia-gps/begonia-gnssd.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

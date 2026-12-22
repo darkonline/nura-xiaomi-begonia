@@ -1,0 +1,9 @@
+[Unit]
+Description=Modem RPC server (begonia, md_rpcd)
+Requires=begonia-modem-load.service
+After=begonia-modem-load.service
+PartOf=begonia-modem.service
+
+[Service]
+ExecStart=/usr/lib/begonia-modem/md_rpcd -p /var/lib/begonia-modem/props/vendor.prop -p /var/lib/begonia-modem/props/odm.prop -p /var/lib/begonia-modem/props/system.prop -p /var/lib/begonia-modem/props/default.prop
+Restart=on-failure

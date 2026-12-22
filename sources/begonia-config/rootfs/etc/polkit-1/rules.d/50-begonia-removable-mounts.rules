@@ -1,0 +1,12 @@
+// begonia: removable media belong to the phone user, not to the login screen.
+// The greeter session (greetd) ran udiskie and mounted the SD card as uid 113,
+// which left it read-only for "user".
+polkit.addRule(function(action, subject) {
+	if (action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 ||
+	    action.id.indexOf("org.freedesktop.udisks2.encrypted-unlock") == 0) {
+		if (subject.user == "greetd")
+			return polkit.Result.NO;
+		if (subject.user == "user")
+			return polkit.Result.YES;
+	}
+});

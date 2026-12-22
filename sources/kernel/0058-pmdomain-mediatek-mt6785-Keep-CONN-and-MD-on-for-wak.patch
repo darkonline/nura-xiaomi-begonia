@@ -1,0 +1,39 @@
+From 897105878f281e8cdf91927b0ac6aab1c61a7790 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 15 Dec 2026 10:17:26 +0400
+Subject: [PATCH 58/59] pmdomain: mediatek: mt6785: Keep CONN and MD on for
+ wakeup devices in suspend
+
+Wi-Fi/BT and the modem keep running while the AP sleeps and wake it.
+genpd powered their domains off in suspend_noirq, which broke Wi-Fi
+after resume.
+
+---
+ drivers/pmdomain/mediatek/mt6785-pm-domains.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pmdomain/mediatek/mt6785-pm-domains.h b/drivers/pmdomain/mediatek/mt6785-pm-domains.h
+index 2fafdd4d8..59ed7fcc1 100644
+--- a/drivers/pmdomain/mediatek/mt6785-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6785-pm-domains.h
+@@ -99,6 +99,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6785[] = {
+ 			MT6785_BUS_PROT_INFRA_WR_TOPAXI_1(BIT(10)),
+ 			MT6785_BUS_PROT_INFRA_WR_TOPAXI(BIT(14)),
+ 		},
++		.caps = MTK_SCPD_ACTIVE_WAKEUP,
+ 	},
+ 	[MT6785_POWER_DOMAIN_ISP] = {
+ 		.name = "isp",
+@@ -127,7 +128,8 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6785[] = {
+ 			MT6785_BUS_PROT_INFRA_WR_TOPAXI_1(BIT(6)),
+ 			MT6785_BUS_PROT_INFRA_WR_TOPAXI(BIT(3) | BIT(4)),
+ 		},
+-		.caps = MTK_SCPD_EXT_BUCK_ISO | MTK_SCPD_MODEM_PWRSEQ,
++		.caps = MTK_SCPD_EXT_BUCK_ISO | MTK_SCPD_MODEM_PWRSEQ |
++			MTK_SCPD_ACTIVE_WAKEUP,
+ 	},
+ 	[MT6785_POWER_DOMAIN_MFG] = {
+ 		.name = "mfg",
+-- 
+2.53.0
+

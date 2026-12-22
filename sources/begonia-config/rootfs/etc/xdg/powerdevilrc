@@ -1,0 +1,12 @@
+# begonia: suspend is done by begonia-autosleep (writes /sys/power/state:
+# logind suspend makes NetworkManager drop Wi-Fi, so WoW cannot wake the
+# phone, and powerdevil does not suspend again after a wakeup). Screen
+# dimming and turning off stay with powerdevil.
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[LowBattery][SuspendAndShutdown]
+AutoSuspendAction=0

@@ -1,0 +1,11 @@
+[Unit]
+Description=Archive pstore records per boot (begonia)
+After=systemd-pstore.service
+Wants=systemd-pstore.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pstore-keep.sh
+
+[Install]
+WantedBy=multi-user.target

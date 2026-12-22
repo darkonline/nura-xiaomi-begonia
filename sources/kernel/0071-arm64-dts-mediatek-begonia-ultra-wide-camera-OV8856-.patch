@@ -1,0 +1,118 @@
+From 0a083226775f5c424112faa0fb4a496a132a9275 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 17 Dec 2026 05:42:16 +0400
+Subject: [PATCH 71/72] arm64: dts: mediatek: begonia: ultra-wide camera OV8856
+ on I2C7
+
+Stock "main3" sensor: I2C7 address 0x10 (write id 0x20), MCLK4 24 MHz
+from CAMTG5 (univpll_192m_d8), reset GPIO197, PDN GPIO115 held high,
+AVDD 2.8 V / DVDD 1.2 V from discrete LDOs enabled by GPIO195, DOVDD
+VCAMIO 1.8 V; 2 CSI-2 lanes. Values from the stock DT and imgsensor
+power sequence. No CSI receiver yet: only the sensor probe (chip id).
+
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 81 +++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 185720b6d..681866a2c 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -872,6 +872,67 @@ &gpu {
+ 	status = "okay";
+ };
+ 
++/*
++ * Ultra-wide camera OV8856 (stock "main3"): AVDD 2.8 V and DVDD 1.2 V come
++ * from discrete LDOs that share one enable, GPIO195 (stock cam4_ldo_vcama /
++ * cam4_ldo_vcamd states); DOVDD is the PMIC VCAMIO (1.8 V, stock Vol_1800).
++ */
++/ {
++	cam4_avdd: regulator-cam4-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam4_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		gpio = <&pio 195 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	cam4_dvdd: regulator-cam4-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam4_dvdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		gpio = <&pio 195 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++};
++
++&mt6359_vcamio_ldo_reg {
++	regulator-min-microvolt = <1800000>;
++	regulator-max-microvolt = <1800000>;
++};
++
++&i2c7 {
++	clock-frequency = <400000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c7_pins>;
++	status = "okay";
++
++	/* stock camera_main_two bus: OV8856 is "main3", write id 0x20 */
++	ov8856: camera@10 {
++		compatible = "ovti,ov8856";
++		reg = <0x10>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam4_pins>;
++		clocks = <&topckgen CLK_TOP_CAMTG5>;
++		clock-names = "xvclk";
++		assigned-clocks = <&topckgen CLK_TOP_CAMTG5>;
++		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
++		clock-frequency = <24000000>;
++		reset-gpios = <&pio 197 GPIO_ACTIVE_LOW>;
++		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
++		avdd-supply = <&cam4_avdd>;
++		dvdd-supply = <&cam4_dvdd>;
++
++		port {
++			ov8856_ep: endpoint {
++				data-lanes = <1 2>;
++				link-frequencies = /bits/ 64 <720000000 360000000>;
++			};
++		};
++	};
++};
++
+ &i2c0 {
+ 	clock-frequency = <400000>;
+ 
+@@ -1381,6 +1442,26 @@ pins-bus {
+ 		};
+ 	};
+ 
++	i2c7_pins: i2c7-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO198__FUNC_SCL7>,
++				 <PINMUX_GPIO199__FUNC_SDA7>;
++			bias-pull-up;
++		};
++	};
++
++	/* OV8856: MCLK4 (stock cam4_mclk_4mA), PDN GPIO115 held high */
++	cam4_pins: cam4-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO196__FUNC_CMMCLK4>;
++			drive-strength = <4>;
++		};
++		pins-pdn {
++			pinmux = <PINMUX_GPIO115__FUNC_GPIO115>;
++			output-high;
++		};
++	};
++
+ 	i2c6_pins: i2c6-pins {
+ 		pins-bus {
+ 			pinmux = <PINMUX_GPIO45__FUNC_SCL6>,
+-- 
+2.53.0
+

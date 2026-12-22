@@ -1,0 +1,124 @@
+From 3cf7ae905cef944e401823b0e151e537fc4f817c Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 12 Dec 2026 14:57:58 +0400
+Subject: [PATCH] power: supply: mtk_battery: show 100% at end of charge
+
+The mt6360 charger does not emit a power_supply event when it
+terminates charging, and the kernel-mode GM3.0 algorithm ignored
+FG_INTR_CHR_FULL (the stock closed daemon handled it).  Poll the
+charger status every update, notify the gauge on end of charge, set
+ui_soc to 100% and report POWER_SUPPLY_STATUS_FULL.  The real SOC is
+untouched; on discharge ui_soc converges to it.
+---
+ drivers/power/supply/mtk_battery_algo.c    | 22 +++++++++++
+ drivers/power/supply/mtk_battery_manager.c | 44 ++++++++++++++++++++++
+ 2 files changed, 66 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index 1d9c77865..b1a311108 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -1688,9 +1688,31 @@ void fgr_vbat2_l_int_handler(struct mtk_battery *gm)
+ 		pdata->vbat2_det_voltage3);
+ }
+ 
++/*
++ * End of charge: show 100%, as the stock (closed) GM3.0 daemon does.
++ * The coulomb/OCV SOC is left alone; on discharge
++ * fgr_bat_int2_l_handler() lowers ui_soc faster by ui_soc/soc, so the
++ * shown value converges to the real one before the battery is empty.
++ */
++static void fgr_chr_full_handler(struct mtk_battery *gm)
++{
++	struct mtk_battery_algo *algo = &gm->algo;
++
++	bm_err(gm, "[%s] ui_soc %d -> 10000, soc %d\n",
++		__func__, algo->ui_soc, algo->soc);
++	algo->ui_soc = 10000;
++	algo->prev_car_bat0 = gauge_get_int_property(gm, GAUGE_PROP_COULOMB);
++	fgr_update_uisoc_ht(gm);
++	fgr_update_uisoc_lt(gm);
++}
++
+ void do_fg_algo(struct mtk_battery *gm, unsigned int intr_num)
+ {
+ 	switch (intr_num) {
++	case FG_INTR_CHR_FULL:
++		fgr_chr_full_handler(gm);
++		fgr_int_end_flow(gm, FG_INTR_CHR_FULL);
++		break;
+ 	case FG_INTR_BAT_TMP_C_HT:
+ 		fgr_temp_c_int_handler(gm);
+ 		fgr_int_end_flow(gm, FG_INTR_BAT_TMP_HT);
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index 5e9c08a5f..45c1d63db 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -722,6 +722,46 @@ void bm_check_bootmode(struct device *dev,
+ 	}
+ }
+ 
++static void bm_send_cmd(struct mtk_battery_manager *bm, enum manager_cmd cmd, int val);
++
++/*
++ * The charger (mt6360) does not raise a power_supply event when it
++ * terminates charging, so poll for end of charge here and pass it on
++ * to the fuel gauge like mtk_battery_external_power_changed() does.
++ */
++static void bm_check_eoc(struct mtk_battery_manager *bm)
++{
++	union power_supply_propval online = {0}, status = {0};
++	struct power_supply *psy = bm->bs_data.psy;
++
++	if (!psy || !bm->gm1->is_probe_done)
++		return;
++	if (power_supply_get_property_from_supplier(psy,
++			POWER_SUPPLY_PROP_ONLINE, &online) ||
++	    power_supply_get_property_from_supplier(psy,
++			POWER_SUPPLY_PROP_STATUS, &status))
++		return;
++
++	if (online.intval && status.intval == POWER_SUPPLY_STATUS_FULL) {
++		if (!bm->b_EOC) {
++			pr_info("%s: charger reports end of charge\n", __func__);
++			gauge_get_int_property(bm->gm1, GAUGE_PROP_BAT_EOC);
++			bm_send_cmd(bm, MANAGER_NOTIFY_CHR_FULL, 0);
++			bm->b_EOC = true;
++		}
++		if (bm->bs_data.bat_status != POWER_SUPPLY_STATUS_FULL) {
++			bm->bs_data.bat_status = POWER_SUPPLY_STATUS_FULL;
++			battery_update(bm);
++		}
++	} else if (bm->b_EOC) {
++		bm->b_EOC = false;
++		if (online.intval &&
++		    bm->bs_data.bat_status == POWER_SUPPLY_STATUS_FULL)
++			bm->bs_data.bat_status = POWER_SUPPLY_STATUS_CHARGING;
++		battery_update(bm);
++	}
++}
++
+ static void bm_update_status(struct mtk_battery_manager *bm)
+ {
+ 
+@@ -787,6 +827,8 @@ static void bm_update_status(struct mtk_battery_manager *bm)
+ 			bm->gm1->soc,
+ 			vbat1, ibat1, car1);
+ 	}
++
++	bm_check_eoc(bm);
+ }
+ 
+ static int battery_manager_routine_thread(void *arg)
+@@ -1383,6 +1425,8 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
+ 		if (status.intval == POWER_SUPPLY_STATUS_NOT_CHARGING) {
+ 			bs_data->bat_status =
+ 				POWER_SUPPLY_STATUS_NOT_CHARGING;
++		} else if (status.intval == POWER_SUPPLY_STATUS_FULL) {
++			bs_data->bat_status = POWER_SUPPLY_STATUS_FULL;
+ 		} else {
+ 			bs_data->bat_status =
+ 				POWER_SUPPLY_STATUS_CHARGING;
+-- 
+2.53.0
+

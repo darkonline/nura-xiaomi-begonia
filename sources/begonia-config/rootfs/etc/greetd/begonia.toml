@@ -1,0 +1,21 @@
+# greetd for begonia: phrog's config (/etc/phrog/greetd-config.toml) plus
+# autologin of "user" into the session below once at boot (decision of the user
+# 16.12.2026: GNOME Clocks alarms ring only inside the session). After a
+# logout greetd shows the phrog greeter as before. To turn autologin off,
+# remove the [initial_session] section (or this file and the drop-in
+# /etc/systemd/system/greetd.service.d/override.conf, which replaces the package one).
+
+[terminal]
+vt = 7
+
+[default_session]
+command = "/usr/libexec/phrog-greetd-session"
+user = "greetd"
+
+# 17.12.2026: Plasma Mobile (decision of the user). Phosh stays installed and
+# can be picked in the phrog greeter after a logout; to go back to Phosh at
+# boot, use the commented line.
+[initial_session]
+command = "env XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE /usr/lib/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasmamobile"
+#command = "env XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=phosh XDG_CURRENT_DESKTOP=Phosh:GNOME phosh-session"
+user = "user"
