@@ -4,8 +4,6 @@
 
 An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Redmi Note 8 Pro (begonia, MediaTek Helio G90T / MT6785)**: a mainline 6.16.4 kernel with about a hundred patches, and the Plasma Mobile shell.
 
-**Version 0.78** — beta. The version number is the kernel build (`6.16.4-r78` → 0.78). Releases without a new kernel are numbered 0.78.1, 0.78.2, …
-
 ## What works
 
 Wi-Fi, Bluetooth, audio (speakers, headphones, microphones), deep sleep and autosleep (≈ 15 mA), battery and charging, modem (SIM, 2G/3G/4G, SMS), GPS, FM radio, NFC, IR, all five cameras, sensors, and the power-off charging screen.
