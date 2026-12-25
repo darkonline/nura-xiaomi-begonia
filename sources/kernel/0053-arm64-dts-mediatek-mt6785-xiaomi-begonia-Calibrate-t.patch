@@ -8,7 +8,6 @@ Measured against a lux meter at 77, 292 and 3588 lx the driver read
 about 2000 times too low (ratios 1660-2620) through the display glass.
 Use gain 428, which keeps indoor light at 20-600 counts and saturates
 only far above daylight, and a lux multiplier of 2000.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 7 +++++++
  1 file changed, 7 insertions(+)

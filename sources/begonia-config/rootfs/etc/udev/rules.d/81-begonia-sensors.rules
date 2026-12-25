@@ -1,2 +1,13 @@
 # begonia: STK3332 ALS channel is dead (reads 0); light comes from the TSL2591.
 SUBSYSTEM=="iio", ATTR{name}=="stk3310", ENV{IIO_SENSOR_PROXY_TYPE}="iio-poll-proximity"
+# begonia: compass (iio-sensor-proxy 3.9-r50, drv-iio-poll-magn). AK09918 axes =
+# BMI120 axes (measured 23.12.2026: constant dip -61 deg in all poses).
+# Device frame x right, y top, z out of the screen: top = +x_raw, right = -y_raw.
+# Accelerometer: pull of gravity in all three axes (z was +g face up before).
+# Since kernel r93 the DT gives both matrices (in_mount_matrix); the overrides
+# below apply only to older kernels (old DT values), for rollbacks.
+SUBSYSTEM=="iio", TEST=="in_accel_x_raw", ATTR{in_mount_matrix}=="0, 1, 0; -1, 0, 0; 0, 0, 1", ENV{ACCEL_MOUNT_MATRIX}="0,1,0;-1,0,0;0,0,-1"
+# Start values from a 2-minute calibration of the developer's phone; the driver
+# recalibrates the hard iron on the fly and keeps it in /var/lib/iio-sensor-proxy.
+SUBSYSTEM=="iio", TEST=="in_magn_x_raw", ATTR{in_mount_matrix}=="1, 0, 0; 0, 1, 0; 0, 0, 1", ENV{MAGN_MOUNT_MATRIX}="0,-1,0;1,0,0;0,0,1"
+SUBSYSTEM=="iio", TEST=="in_magn_x_raw", ENV{MAGN_HARD_IRON}="-568,323,-1711,316", ENV{MAGN_SOFT_IRON}="1.015,-0.071,-0.003;-0.071,0.985,-0.033;-0.003,-0.033,1.007"

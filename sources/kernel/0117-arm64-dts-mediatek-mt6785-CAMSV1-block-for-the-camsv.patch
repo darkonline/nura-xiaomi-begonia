@@ -1,0 +1,55 @@
+From 7b1dd2c851ee76bf3ec8d41ba54734ddc9a72384 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 15:54:59 +0400
+Subject: [PATCH 117/117] arm64: dts: mediatek: mt6785: CAMSV1 block for the
+ camsv node, depth sensor may use it
+---
+ .../arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts |  2 ++
+ arch/arm64/boot/dts/mediatek/mt6785.dtsi              | 11 +++++++----
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index f28d78d9d..6b1aea929 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1215,6 +1215,8 @@ camsv_depth_ep: endpoint@4 {
+ 			reg = <4>;
+ 			data-lanes = <1>;
+ 			mediatek,csi-port = <5>;
++			/* CAMSV0, or CAMSV1 next to the main camera (camsv1=1) */
++			mediatek,camsv-mask = <3>;
+ 			remote-endpoint = <&gc5035_ep>;
+ 		};
+ 	};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785.dtsi b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+index 6f902419d..24d02b017 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+@@ -2391,9 +2391,11 @@ camsv: camsv@1a050000 {
+ 			compatible = "mediatek,mt6785-camsv";
+ 			reg = <0 0x1a040000 0 0xa000>,
+ 			      <0 0x11c80000 0 0xc000>,
+-			      <0 0x1a050000 0 0x1000>;
+-			reg-names = "seninf", "mipi-rx", "camsv";
+-			interrupts = <GIC_SPI 279 IRQ_TYPE_LEVEL_LOW>;
++			      <0 0x1a050000 0 0x1000>,
++			      <0 0x1a051000 0 0x1000>;
++			reg-names = "seninf", "mipi-rx", "camsv", "camsv1";
++			interrupts = <GIC_SPI 279 IRQ_TYPE_LEVEL_LOW>,
++				     <GIC_SPI 280 IRQ_TYPE_LEVEL_LOW>;
+ 			clocks = <&camsys CLK_CAM_LARB7>, <&camsys CLK_CAM_GALS>,
+ 				 <&camsys CLK_CAM_MAIN>, <&camsys CLK_CAM_TG>,
+ 				 <&camsys CLK_CAM_SENINF>, <&camsys CLK_CAM_SV0>,
+@@ -2401,7 +2403,8 @@ camsv: camsv@1a050000 {
+ 				 <&topckgen CLK_TOP_SENINF1>, <&topckgen CLK_TOP_SENINF2>,
+ 				 <&apmixedsys CLK_APMIXED_MIPIC0>,
+ 				 <&apmixedsys CLK_APMIXED_MIPIC1>;
+-			iommus = <&iommu M4U_PORT_CAM_SOCO>;
++			iommus = <&iommu M4U_PORT_CAM_SOCO>, <&iommu M4U_PORT_CAM_SOC1>,
++				 <&iommu M4U_PORT_CAM_SOC2>;
+ 			power-domains = <&spm MT6785_POWER_DOMAIN_CAM>;
+ 			status = "disabled";
+ 		};
+-- 
+2.53.0
+

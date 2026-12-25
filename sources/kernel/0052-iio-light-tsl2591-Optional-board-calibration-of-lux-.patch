@@ -12,7 +12,6 @@ Read two optional properties: "ams,lux-multiplier" scales the computed
 lux value, "ams,als-gain" (1, 25, 428 or 9876) sets the initial gain.
 Do the lux arithmetic in 64 bits so the multiplier cannot overflow, and
 return 0 instead of dividing by a zero channel 0 count.
-
 ---
  drivers/iio/light/tsl2591.c | 42 ++++++++++++++++++++++++++++++-------
  1 file changed, 35 insertions(+), 7 deletions(-)

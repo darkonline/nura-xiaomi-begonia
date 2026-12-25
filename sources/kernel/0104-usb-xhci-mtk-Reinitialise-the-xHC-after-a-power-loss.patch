@@ -1,0 +1,70 @@
+From f9f79f6c7b802b132cd9297e07323de46d7fb623 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 13:39:48 +0400
+Subject: [PATCH] usb: xhci-mtk: Reinitialise the xHC after a power loss in
+ suspend on MT6785
+
+The SPM system suspend of MT6785 powers the SSUSB block down: the xHC
+comes back reset (USBCMD, DCBAAP and the port registers cleared) while
+xhci-mtk keeps no state and assumes the controller kept power, so after
+any suspend the root hub never saw a device (a USB stick plugged in
+after a suspend was not enumerated). For mediatek,mt6785-xhci, when the
+context base address reads back zero on resume, set the controller up
+again with xhci_resume(power_lost). xhci_suspend() is not used: after a
+suspend aborted with a device attached, the MTK xHC did not survive the
+state restore ("HC died").
+---
+ drivers/usb/host/xhci-mtk.c | 16 ++++++++++++++++
+ drivers/usb/host/xhci-mtk.h |  2 ++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/drivers/usb/host/xhci-mtk.c b/drivers/usb/host/xhci-mtk.c
+index 208558cf8..6b33e2239 100644
+--- a/drivers/usb/host/xhci-mtk.c
++++ b/drivers/usb/host/xhci-mtk.c
+@@ -555,6 +555,7 @@ static int xhci_mtk_probe(struct platform_device *pdev)
+ 
+ 	mtk->lpm_support = of_property_read_bool(node, "usb3-lpm-capable");
+ 	mtk->u2_lpm_disable = of_property_read_bool(node, "usb2-lpm-disable");
++	mtk->save_state = of_device_is_compatible(node, "mediatek,mt6785-xhci");
+ 	/* optional property, ignore the error if it does not exist */
+ 	of_property_read_u32(node, "mediatek,u3p-dis-msk",
+ 			     &mtk->u3p_dis_msk);
+@@ -788,6 +789,21 @@ static int __maybe_unused xhci_mtk_resume(struct device *dev)
+ 	if (ret)
+ 		goto disable_clks;
+ 
++	/*
++	 * The SPM system suspend of MT6785 powers the SSUSB block down and the
++	 * xHC comes back reset (the context base address cleared), while this
++	 * driver keeps no state over suspend.  Set the controller up again
++	 * then (xhci_resume() with power_lost does a full reinit, without the
++	 * state restore the MTK xHC does not survive); otherwise leave it.
++	 */
++	if (mtk->save_state &&
++	    !xhci_read_64(xhci, &xhci->op_regs->dcbaa_ptr)) {
++		dev_info(dev, "xHC lost power in suspend, setting it up again\n");
++		ret = xhci_resume(xhci, true, false);
++		if (ret)
++			dev_warn(dev, "xhci reinit failed: %d\n", ret);
++	}
++
+ 	xhci_dbg(xhci, "%s: restart port polling\n", __func__);
+ 	if (shared_hcd) {
+ 		set_bit(HCD_FLAG_POLL_RH, &shared_hcd->flags);
+diff --git a/drivers/usb/host/xhci-mtk.h b/drivers/usb/host/xhci-mtk.h
+index f5e2bd66b..b4bf98e1d 100644
+--- a/drivers/usb/host/xhci-mtk.h
++++ b/drivers/usb/host/xhci-mtk.h
+@@ -161,6 +161,8 @@ struct xhci_hcd_mtk {
+ 	int num_u3_ports;
+ 	int u2p_dis_msk;
+ 	int u3p_dis_msk;
++	/* the xHC may lose power in system suspend (MT6785 SPM): reinit it */
++	bool save_state;
+ 	struct clk_bulk_data clks[BULK_CLKS_NUM];
+ 	struct regulator_bulk_data supplies[BULK_VREGS_NUM];
+ 	unsigned int has_ippc:1;
+-- 
+2.53.0
+

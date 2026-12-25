@@ -1,0 +1,26 @@
+From: build <build@localhost>
+Subject: [PATCH] word suggestions outside password and Latin-only fields
+
+---
+--- a/src/inputlisteneritem.cpp	2026-12-01 11:45:02.000000000 +0400
++++ b/src/inputlisteneritem.cpp	2026-12-25 11:41:57.260857600 +0400
+@@ -210,10 +210,15 @@
+         const auto imHints = m_input.contentHint();
+         Qt::InputMethodHints qtHints;
+ 
+-        // Disable Qt VirtualKeyboard's hunspell plugin
+-        // It deals poorly with current external cursor position change
+-        // logic, and causes problems when selecting text with a mouse.
+-        qtHints |= Qt::ImhNoPredictiveText;
++        // Upstream disables Qt VirtualKeyboard's hunspell plugin everywhere:
++        // it deals poorly with external cursor position changes and with
++        // selecting text with a mouse. On a phone word suggestions matter
++        // more: keep them, except in password, hidden and sensitive fields
++        // and in Latin-only fields (URLs, e-mail).
++        if (imHints & (InputPlugin::content_hint_password | InputPlugin::content_hint_hidden_text
++                       | InputPlugin::content_hint_sensitive_data | InputPlugin::content_hint_latin)) {
++            qtHints |= Qt::ImhNoPredictiveText;
++        }
+ 
+         // if (imHints & InputPlugin::content_hint_default) { }
+         if (imHints & InputPlugin::content_hint_password) {

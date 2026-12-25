@@ -7,7 +7,6 @@ Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add DPMAIF and
 The MTK CCCI driver needs the DPMAIF (modem data path) node and the
 mddriver properties of the stock device tree: CCIF + DPMAIF interfaces,
 modem 1.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts     | 18 ++++++++++++++++++
  1 file changed, 18 insertions(+)

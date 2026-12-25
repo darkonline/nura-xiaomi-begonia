@@ -7,7 +7,6 @@ Subject: [PATCH 58/59] pmdomain: mediatek: mt6785: Keep CONN and MD on for
 Wi-Fi/BT and the modem keep running while the AP sleeps and wake it.
 genpd powered their domains off in suspend_noirq, which broke Wi-Fi
 after resume.
-
 ---
  drivers/pmdomain/mediatek/mt6785-pm-domains.h | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)

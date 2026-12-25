@@ -1,0 +1,14 @@
+# begonia (MT6785) modem: with the ccci 27.010 multiplexer (mux=1) the AT
+# channel comes as three WWAN AT ports. Calls work only there (25.12.2026).
+#   wwan0at0 = DLC 5 (stock pttycmd2): commands and calls
+#   wwan0at1 = DLC 2 (stock pttycmd4): the modem sends its URCs here
+#   wwan0at2 = DLC 4 (stock pttycmd1): for our scripts, not for ModemManager
+# With mux=0 there is only wwan0at0 (the plain channel); the rule is harmless.
+ACTION!="add|change|move|bind", GOTO="begonia_mm_end"
+SUBSYSTEM=="wwan", KERNELS=="10209000.modem", GOTO="begonia_mm_ports"
+GOTO="begonia_mm_end"
+LABEL="begonia_mm_ports"
+KERNEL=="wwan0at0", ENV{ID_MM_PORT_TYPE_AT_PRIMARY}="1"
+KERNEL=="wwan0at1", ENV{ID_MM_PORT_TYPE_AT_SECONDARY}="1"
+KERNEL=="wwan0at2", ENV{ID_MM_PORT_IGNORE}="1"
+LABEL="begonia_mm_end"

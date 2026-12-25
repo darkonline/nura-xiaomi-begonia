@@ -1,0 +1,178 @@
+From 4322e02afc800763bca2370540374c594e906ee1 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:54:03 +0400
+Subject: [PATCH 123/123] power: supply: begonia: CV 4.33 V, stock end of
+ parallel charging
+
+CV 4.33 V (stock mi,cycle-count-cv lowest step, cycle count unknown).
+SMB1351 float CV + 200 mV (max 4.5 V), MT6360 termination off while
+both charge, SMB1351 off when the MT6360 current stays <= 750 mA for
+3 polls (stock dual_polling_ieoc) or the battery is 50 mV above CV.
+---
+ drivers/power/supply/mtk_battery.h         |  2 +
+ drivers/power/supply/mtk_battery_manager.c | 75 ++++++++++++++++++++--
+ 2 files changed, 70 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/power/supply/mtk_battery.h b/drivers/power/supply/mtk_battery.h
+index 486667cdc..2ee082267 100755
+--- a/drivers/power/supply/mtk_battery.h
++++ b/drivers/power/supply/mtk_battery.h
+@@ -1327,6 +1327,8 @@ struct mtk_battery_manager {
+ 	bool pd9_done;	/* begonia: parallel charging finished for this 9 V contract */
+ 	bool pd9_dual_on;
+ 	int pd9_low_ibat;
++	int pd9_low_ichg1;
++	int ieoc_saved;		/* MT6360 termination current before dual */
+ 	struct device *dev;
+ 	wait_queue_head_t  wait_que;
+ 	unsigned int bm_update_flag;
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index 6cf996e09..8ac6af75e 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -802,8 +802,10 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+  *  - sw JEITA: no charge below 0 C (resume at 2 C) or at/above 60 C
+  *    (resume below 58 C); 45..60 C: CV 4.09 V (back below 43 C) and the
+  *    lowest stock DCP thermal-mitigation step, 1.0 A.
+- * CV otherwise stays at 4.35 V (the mt6360 default; stock uses
+- * 4.39..4.33 V depending on cycle count, which we do not know).
++ * CV otherwise is 4.33 V: stock "mi,cycle-count-cv" gives 4.39 V below
++ * 100 cycles down to 4.33 V from 300 cycles; the real cycle count is not
++ * known (it lived in the wiped Android data), the battery is from 2019,
++ * so the lowest step is used (decision of the owner, 25.12.2026).
+  *
+  * PD 9 V (stock DualSwitchCharging with parallel_vbus, pd_vbus_upper_bound
+  * 9 V): the input is shared, each charger gets half the PD current
+@@ -811,13 +813,19 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+  * 1.7 A and the SMB1351 adds chg2_ta_ac_charger_current 1.8 A while the
+  * stock conditions hold: source >= 10 W, normal temperature zone, SOC
+  * below pd_stop_battery_soc 80 %, and until the battery current falls
+- * under pd_ichg_level_threshold 1 A (the CV phase, done by the MT6360
+- * alone: the SMB1351 float is capped at the same 4.35 V).  Otherwise the
++ * under pd_ichg_level_threshold 1 A.  As stock (swchg_select_cv(),
++ * dual_swchg_turn_on_charging(), mt6360 safety_check), the SMB1351 float
++ * is CV + 200 mV (at most 4.5 V), the MT6360 termination is off while
++ * both charge, and the SMB1351 is switched off once the MT6360's own
++ * current stays at or below dual_polling_ieoc 750 mA for 3 polls (the
++ * MT6360 then does the CV phase alone).  Beyond stock: off at once if
++ * the battery goes 50 mV above CV, and without the MT6360 current
++ * reading the SMB1351 float stays at CV.  Otherwise the
+  * MT6360 charges alone at 1.7 A (stock returns the source to 5 V there;
+  * we stay at 9 V, within the same MT6360 settings).
+  * If this module is not loaded, the charger keeps its safe defaults.
+  */
+-#define BM_CV_NORMAL		4350000
++#define BM_CV_NORMAL		4330000
+ #define BM_CV_WARM		4090000
+ #define BM_ICHG_WARM		1000000
+ #define BM_PD9_ICHG1		1700000
+@@ -825,6 +833,11 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+ #define BM_PD9_AICR_MAX		1500000
+ #define BM_PD9_STOP_SOC		80
+ #define BM_PD9_STOP_IBAT	1000	/* mA, stock pd_ichg_level_threshold */
++#define BM_PD9_CV2_DIFF		200000	/* stock swchg_select_cv() */
++#define BM_PD9_CV2_MAX		4500000	/* stock Xiaomi SMB1351 float */
++#define BM_PD9_STOP_ICHG1	750000	/* stock dual_polling_ieoc */
++#define BM_PD9_VBAT_MARGIN	50	/* mV above CV: SMB1351 off at once */
++#define BM_IEOC_DEFAULT		200000	/* stock DT mt6360 ieoc */
+ 
+ enum bm_jeita_zone { BM_ZONE_COLD, BM_ZONE_NORMAL, BM_ZONE_WARM, BM_ZONE_HOT };
+ 
+@@ -853,6 +866,7 @@ struct bm_chg_ctx {
+ 	int pd9_ma;	/* current of a 9 V PD contract, uA */
+ 	bool dual;	/* the SMB1351 should charge */
+ 	int smb_aicr;
++	int smb_cv;
+ };
+ 
+ static int bm_typec_probe(struct power_supply *psy, void *data)
+@@ -894,8 +908,10 @@ static int bm_chg_apply(struct power_supply *chg, void *data)
+ 	struct mtk_battery_manager *bm = ctx->bm;
+ 	static enum bm_jeita_zone zone = BM_ZONE_NORMAL;
+ 	enum bm_jeita_zone nz;
+-	union power_supply_propval online = {0}, type = {0};
++	union power_supply_propval online = {0}, type = {0}, ichg1 = {0};
++	union power_supply_propval ieoc = {0};
+ 	int aicr, ichg, cv, t, i, found = 0;
++	bool ichg1_ok;
+ 
+ 	for (i = 0; i < chg->num_supplicants; i++)
+ 		if (!strcmp(chg->supplied_to[i], ctx->bat->desc->name))
+@@ -957,6 +973,33 @@ static int bm_chg_apply(struct power_supply *chg, void *data)
+ 	 */
+ 	if (ctx->pd9_ma && bm->gm1->soc >= BM_PD9_STOP_SOC)
+ 		bm->pd9_done = true;
++	/* the MT6360's own share of the charge current */
++	ichg1_ok = !power_supply_get_property(chg,
++				POWER_SUPPLY_PROP_CURRENT_NOW, &ichg1);
++	if (bm->pd9_dual_on && ichg1_ok) {
++		/* stock mt6360_safety_check(): 3 polls at or below 750 mA */
++		if (ichg1.intval <= BM_PD9_STOP_ICHG1) {
++			if (++bm->pd9_low_ichg1 >= 3) {
++				pr_info("bm_chg: main charger at %d uA, parallel charging done\n",
++					ichg1.intval);
++				bm->pd9_done = true;
++			}
++		} else {
++			bm->pd9_low_ichg1 = 0;
++		}
++	} else {
++		bm->pd9_low_ichg1 = 0;
++	}
++	if (bm->pd9_dual_on) {
++		int vbat = gauge_get_int_property(bm->gm1,
++						  GAUGE_PROP_BATTERY_VOLTAGE);
++
++		if (vbat > cv / 1000 + BM_PD9_VBAT_MARGIN) {
++			pr_warn("bm_chg: battery %d mV above CV %d uV, parallel charging off\n",
++				vbat, cv);
++			bm->pd9_done = true;
++		}
++	}
+ 	/* checked while the SMB1351 runs: two low readings in a row (20 s) */
+ 	if (bm->pd9_dual_on &&
+ 	    gauge_get_int_property(bm->gm1, GAUGE_PROP_BATTERY_CURRENT) / 10 <
+@@ -971,6 +1014,23 @@ static int bm_chg_apply(struct power_supply *chg, void *data)
+ 	    ctx->pd9_ma / 1000 * 9 >= 10000 && !bm->pd9_done) {
+ 		ctx->dual = true;
+ 		ctx->smb_aicr = ctx->pd9_ma / 2;
++		ctx->smb_cv = ichg1_ok ?
++			min(cv + BM_PD9_CV2_DIFF, BM_PD9_CV2_MAX) : cv;
++	}
++
++	/* stock: no MT6360 termination while the SMB1351 charges */
++	if (power_supply_get_property(chg, POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
++				      &ieoc) == 0) {
++		if (ctx->dual && ichg1_ok) {
++			if (ieoc.intval)
++				bm->ieoc_saved = ieoc.intval;
++			bm_chg_set(chg, POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, 0,
++				   "termination");
++		} else if (!ieoc.intval) {
++			bm_chg_set(chg, POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
++				   bm->ieoc_saved ?: BM_IEOC_DEFAULT,
++				   "termination");
++		}
+ 	}
+ 
+ 	bm_chg_set(chg, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, cv, "cv");
+@@ -997,7 +1057,7 @@ static void bm_parallel_apply(struct bm_chg_ctx *ctx)
+ 	}
+ 	if (ctx->dual) {
+ 		bm_chg_set(smb, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+-			   BM_CV_NORMAL, "smb cv");
++			   ctx->smb_cv, "smb cv");
+ 		bm_chg_set(smb, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 			   min(ctx->smb_aicr, BM_PD9_AICR_MAX), "smb aicr");
+ 		bm_chg_set(smb, POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+@@ -1024,6 +1084,7 @@ static void bm_charger_policy(struct mtk_battery_manager *bm)
+ 	if (!ctx.pd9_ma) {
+ 		bm->pd9_done = false;
+ 		bm->pd9_low_ibat = 0;
++		bm->pd9_low_ichg1 = 0;
+ 	}
+ 	power_supply_for_each_psy(&ctx, bm_chg_apply);
+ 	bm_parallel_apply(&ctx);
+-- 
+2.53.0
+

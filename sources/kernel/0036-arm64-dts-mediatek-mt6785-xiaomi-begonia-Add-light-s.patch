@@ -8,7 +8,6 @@ The ambient light sensor is an AMS TSL2591 at 0x39 on the sensor bus;
 the STK3332 at 0x47 is only used for proximity (its ALS reads 0).
 Its PS reads ~79 with nothing in front of it, so the near level of 70
 reported "near" all the time; raise it to 100 from measurements.
-
 ---
  .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts    | 14 +++++++++++++-
  1 file changed, 13 insertions(+), 1 deletion(-)

@@ -8,7 +8,6 @@ The AFE interconnect can feed DL1_CH2 into output O_00 as well, and
 AFE_CONN_RS bit 0 shifts that output right by one bit, giving (L+R)/2 in
 hardware. Expose the DL1_CH2 input and an "I2S3_CH1 Shift" switch so that
 UCM can keep the speaker a stereo device like the earpiece and headphones.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-dai-i2s.c | 5 +++++
  1 file changed, 5 insertions(+)

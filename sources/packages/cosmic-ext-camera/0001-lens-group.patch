@@ -78,7 +78,7 @@ index 4a68f6b..7337249 100644
              self.zoom_level = new_zoom;
 diff --git a/src/app/lens_group.rs b/src/app/lens_group.rs
 new file mode 100644
-index 0000000..7b4643a
+index 0000000..0b54acd
 --- /dev/null
 +++ b/src/app/lens_group.rs
 @@ -0,0 +1,602 @@
@@ -338,7 +338,7 @@ index 0000000..7b4643a
 +    /// Lowest logical zoom: the ultra-wide factor when it can be reached.
 +    pub(crate) fn lens_min_zoom(&self) -> f32 {
 +        match self.current_lens_role() {
-+            Some(LensRole::Main | LensRole::Wide) if self.lens_index(LensRole::Wide).is_some() => {
++            Some(LensRole::Main | LensRole::Wide | LensRole::Macro) if self.lens_index(LensRole::Wide).is_some() => {
 +                wide_factor()
 +            }
 +            _ => 1.0,

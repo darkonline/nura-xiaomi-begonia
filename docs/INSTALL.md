@@ -1,4 +1,4 @@
-# Installing beta 0.102.118
+# Installing beta 0.105.124
 
 [Русский](INSTALL.ru.md)
 
@@ -10,7 +10,7 @@
 - **MIUI 12.5 (Android 11) on the phone before you install.** The system relies on what MIUI leaves behind: the bootloader, the modem firmware and the calibration partitions. Tested with V12.5.3.0.RGGRUXM.
 - A PC with Linux, macOS or Windows, and `fastboot` (Android platform-tools).
 - `vbmeta.img` from the **official MIUI fastboot ROM** for your region. It is in the `images` folder of the archive.
-- From the release: `boot.img`, `begonia-0.102.118-rootfs.img.zst` and `SHA256SUMS`.
+- From the release: `boot.img`, `begonia-0.105.124-rootfs.img.zst` and `SHA256SUMS`.
 - `zstd` to unpack (Linux: the `zstd` package; Windows: [zstd](https://github.com/facebook/zstd/releases) or 7-Zip-zstd).
 
 ## Before you start: back up (strongly recommended)
@@ -36,7 +36,7 @@ Keep the backup in two places.
    ```
 2. Unpack the system image:
    ```bash
-   zstd -d begonia-0.102.118-rootfs.img.zst
+   zstd -d begonia-0.105.124-rootfs.img.zst
    ```
 3. Put the phone into fastboot: power it off, then hold **Volume down + Power** until the FASTBOOT bunny appears. Connect the cable and check:
    ```bash
@@ -45,7 +45,7 @@ Keep the backup in two places.
    It must say `product: begonia`.
 4. Flash the system to `userdata`. This erases all Android data:
    ```bash
-   fastboot flash userdata begonia-0.102.118-rootfs.img
+   fastboot flash userdata begonia-0.105.124-rootfs.img
    ```
 5. Flash the kernel:
    ```bash

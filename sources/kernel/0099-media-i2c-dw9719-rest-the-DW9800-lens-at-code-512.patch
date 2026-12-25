@@ -15,7 +15,6 @@ times the background).
 Start every power-up with the resting code, return to it before power
 down, slow down near it, and use it as the default focus. Other models
 keep 0; "dongwoon,rest-position" overrides.
-
 ---
  drivers/media/i2c/dw9719.c | 62 ++++++++++++++++++++++++--------------
  1 file changed, 40 insertions(+), 22 deletions(-)

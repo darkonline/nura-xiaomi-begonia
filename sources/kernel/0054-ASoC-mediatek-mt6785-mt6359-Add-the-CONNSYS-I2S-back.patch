@@ -7,7 +7,6 @@ Subject: [PATCH] ASoC: mediatek: mt6785-mt6359: Add the CONNSYS I2S back end
 The MT6631 FM receiver sends its audio over I2S from CONNSYS. The AFE
 already has the CONNSYS_I2S DAI and its routes to UL2/UL3; add the
 capture-only back end link so that Capture_2 (UL2) records the radio.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-mt6359.c | 13 +++++++++++++
  1 file changed, 13 insertions(+)

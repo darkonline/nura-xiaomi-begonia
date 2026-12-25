@@ -6,7 +6,6 @@ Subject: [PATCH 97/98] media: i2c: add GalaxyCore GC5035 sensor driver
 One mode, 1296x972 RAW10 on one CSI-2 lane, with the register settings,
 OTP defect pixel / register update sequences and gain table of the Xiaomi
 Redmi Note 8 Pro vendor kernel (gc5035_mipi_raw, the depth camera).
-
 ---
  drivers/media/i2c/Kconfig  |  10 +
  drivers/media/i2c/Makefile |   1 +

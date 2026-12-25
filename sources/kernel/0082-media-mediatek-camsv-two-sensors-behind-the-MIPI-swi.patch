@@ -9,7 +9,6 @@ lanes) through an analog switch. Accept up to two endpoints, each with
 its lane count and switch position (mediatek,mipi-switch-sel); every
 sensor gets a link to the video node, one enabled at a time, which
 selects the sensor at stream on. Four lanes: CSI2 lane enable 0xf.
-
 ---
  .../mediatek/camsv/mtk_camsv_mt6785.c         | 137 +++++++++++++-----
  1 file changed, 104 insertions(+), 33 deletions(-)

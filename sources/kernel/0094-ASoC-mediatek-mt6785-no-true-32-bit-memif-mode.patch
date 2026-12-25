@@ -6,7 +6,6 @@ Subject: [PATCH] ASoC: mediatek: mt6785: no true 32-bit memif mode
 As in the stock kernel, MT6785 memory interfaces have no 32-bit HD mode:
 S32 must use the MSB-aligned 24-bit mode. With mode 2 every S32 stream
 (PipeWire's default) came out as near full scale noise and distortion.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-afe-pcm.c | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

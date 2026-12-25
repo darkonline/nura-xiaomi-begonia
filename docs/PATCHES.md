@@ -19,7 +19,7 @@ None of the changes has been submitted upstream yet.
 
 | Area | Level | What the change does | Where |
 |---|---|---|---|
-| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113 |
+| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123 |
 | Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049 |
 | CPU, GPU, thermal | Kernel | Temperature sensors and throttling, CPU idle, GPU capped at the stock 806 MHz | 0018, 0020, 0023, 0066 |
 | Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068 |
@@ -28,7 +28,7 @@ None of the changes has been submitted upstream yet.
 | Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
 | Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
 | Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
-| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118; libcamera; COSMIC Camera |
+| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0124, 0114, 0116–0118; libcamera; COSMIC Camera |
 | Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
 | Compass | Library + app | iio-sensor-proxy reads the raw magnetometer; the “Compass” app | iio-sensor-proxy; `begonia-support` |
@@ -54,6 +54,8 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0064** — the shown level does not lag far behind the real one after boot.
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
+- **0120–0123** — charging as stock: battery IR compensation and the main charger's own current (MT6360), the second charger's voltage limit above the main one, parallel charging ends at 0.75 A of the main charger; the SMB1351 is found when charging starts; end-of-charge voltage 4.33 V.
+- **0119** — device tree node of the VPU (AI accelerator) and its supply; no driver yet.
 
 ### Power, clock, reboot
 
@@ -126,6 +128,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0076, 0082, 0085, 0089, 0096, 0114** — a new MediaTek CAMSV raw capture driver: CSI ports, two sensors behind a switch, C-PHY, 2 pixels per clock, 16-bit output.
 - **0116, 0117** — the second capture block CAMSV1 for the depth camera (to stream together with the main camera). Off by default, enabled with the module parameter `camsv1=1`; not tested yet.
 - **0118** — the depth camera can be configured again after the main camera was used.
+- **0124** — the main camera's focus motor moves one step per settling period of its ringing control: no more quiet clicks.
 - **0071, 0075, 0077** — ultra-wide OmniVision OV8856.
 - **0081, 0083** — front Samsung S5K3T1 (new driver).
 - **0084, 0086** — macro GalaxyCore GC2375 (new driver).

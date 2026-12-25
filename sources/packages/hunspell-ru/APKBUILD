@@ -1,0 +1,20 @@
+# begonia: Russian Hunspell dictionary for word suggestions of the on-screen
+# keyboard (Qt VirtualKeyboard Hunspell); Alpine 3.25 has none.
+# Files from https://github.com/LibreOffice/dictionaries/tree/master/ru_RU
+pkgname=hunspell-ru
+pkgver=20261225
+pkgrel=0
+pkgdesc="Russian hunspell dictionary (LibreOffice dictionaries)"
+url="https://github.com/LibreOffice/dictionaries/tree/master/ru_RU"
+arch="noarch"
+license="custom" # README_ru_RU.txt of LibreOffice dictionaries (BSD-style, A. Lebedev) — not yet checked
+options="!check"
+source="ru_RU.dic ru_RU.aff"
+
+package() {
+	install -Dm644 "$srcdir"/ru_RU.dic "$srcdir"/ru_RU.aff -t "$pkgdir"/usr/share/hunspell/
+}
+sha512sums="
+0a4458addf623253e18b17087fcf4acb48f64ba1854fa86480b388203ca4945900e1abf68ac3156ca47026ed7db7d3dc95b45f37e1fda5b6f6cc8358923dbccc  ru_RU.dic
+74ee7618fabb2641adedb9c4a4fa21bf958504e01a1f73a0eb6a294c7d087dd47ece15327be1a7905b5a0695965ba67434a955245ad5d67e00cddce6b3365fb2  ru_RU.aff
+"

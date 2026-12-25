@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Fri, 18 Dec 2026 03:43:50 +0400
 Subject: [PATCH 93/93] media: i2c: s5kgw1: power the focus lens with the
  sensor
-
 ---
  drivers/media/i2c/s5kgw1.c | 31 +++++++++++++++++++++++++++++++
  1 file changed, 31 insertions(+)

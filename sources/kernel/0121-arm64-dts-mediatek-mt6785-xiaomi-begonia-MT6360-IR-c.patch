@@ -1,0 +1,40 @@
+From 9066efda1d6bba1ae6f2e7bcb299f184d6a6921b Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:54:03 +0400
+Subject: [PATCH 121/123] arm64: dts: mediatek: mt6785-xiaomi-begonia: MT6360
+ IR compensation and IBAT channel
+
+Stock DT: ircmp_resistor 25 mOhm, ircmp_vclamp 32 mV.
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index a0178eaad..df99ff04b 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1339,7 +1339,7 @@ pmic@34 {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&mt6360_pins>;
+ 
+-		adc {
++		mt6360_adc: adc {
+ 			compatible = "mediatek,mt6360-adc";
+ 			#io-channel-cells = <1>;
+ 		};
+@@ -1347,6 +1347,12 @@ adc {
+ 		mt6360_charger: charger {
+ 			compatible = "mediatek,mt6360-chg";
+ 			richtek,vinovp-microvolt = <14500000>;
++			/* stock mt6360_pmu_chg: ircmp_resistor, ircmp_vclamp */
++			richtek,ircmp-resistor-micro-ohms = <25000>;
++			richtek,ircmp-vclamp-microvolt = <32000>;
++			/* own charge current, for the parallel charging end */
++			io-channels = <&mt6360_adc 6>;	/* MT6360_CHAN_IBAT */
++			io-channel-names = "ibat";
+ 
+ 			otg_vbus_regulator: usb-otg-vbus-regulator {
+ 				regulator-name = "usb-otg-vbus";
+-- 
+2.53.0
+

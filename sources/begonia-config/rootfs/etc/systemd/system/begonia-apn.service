@@ -1,0 +1,7 @@
+[Unit]
+Description=LTE attach APN for a new SIM (begonia)
+After=ModemManager.service begonia-modem.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/begonia-apn.sh

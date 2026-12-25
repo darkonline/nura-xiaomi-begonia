@@ -15,7 +15,6 @@ suspend_noirq). Measured one by one on begonia:
 List them as subsys clocks, which mtk-pm-domains keeps enabled while the
 domain is on, as on MT8183/MT8192. The MM domain also gets the GALS
 common clocks.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785.dtsi | 18 ++++++++++++------
  1 file changed, 12 insertions(+), 6 deletions(-)

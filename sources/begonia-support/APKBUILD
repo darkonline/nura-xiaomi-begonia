@@ -6,7 +6,7 @@
 # packaged: begonia-import reads it from the phone's own partitions on the
 # first boot. The kernel modules come with linux-postmarketos-mediatek-mt6785.
 pkgname=begonia-support
-pkgver=0.78
+pkgver=0.90.111
 pkgrel=0
 pkgdesc="Xiaomi Redmi Note 8 Pro (begonia): services and tools for the beta"
 url="https://github.com/darkonline/nura-xiaomi-begonia"
@@ -54,5 +54,5 @@ firmware() {
 	cp -a "$srcdir/$pkgname-$pkgver/firmware/." "$subpkgdir/"
 }
 sha512sums="
-d1bdecc5d03f637a45bb880caf799062443060e603a93a3a97c94a28092d7a82268511dbeb20a5fbc54e8fd7dbdb8a1482d7378d318c27b68c6ed48152d87f6f  begonia-support-0.78.tar.gz
+1468411dc5bfb958fb27c2f6ccf28c362ecb778253f84422610d0d25aff831df7e60c658c46ebc75807080b4b9914eae82124149e07560d1a0938bbf0471e459  begonia-support-0.90.111.tar.gz
 "

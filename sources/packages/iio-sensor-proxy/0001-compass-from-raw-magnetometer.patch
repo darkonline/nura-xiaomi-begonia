@@ -1,0 +1,507 @@
+From 22544e1ef9bf3652a553bcc8e8cfe2e576ea8bf1 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 00:11:47 +0400
+Subject: [PATCH] Add a compass from a raw IIO magnetometer and the
+ accelerometer
+
+---
+ data/80-iio-sensor-proxy.rules   |   1 +
+ data/iio-sensor-proxy.service.in |   2 +
+ src/drivers.h                    |   1 +
+ src/drv-iio-poll-magn.c          | 423 +++++++++++++++++++++++++++++++
+ src/iio-sensor-proxy.c           |   1 +
+ src/meson.build                  |   1 +
+ 6 files changed, 429 insertions(+)
+ create mode 100644 src/drv-iio-poll-magn.c
+
+diff --git a/data/80-iio-sensor-proxy.rules b/data/80-iio-sensor-proxy.rules
+index fa8a4b3..c6dd189 100644
+--- a/data/80-iio-sensor-proxy.rules
++++ b/data/80-iio-sensor-proxy.rules
+@@ -8,6 +8,7 @@ SUBSYSTEM=="hwmon", TEST=="light", ENV{IIO_SENSOR_PROXY_TYPE}+="hwmon-als"
+ SUBSYSTEM=="iio", TEST=="in_accel_x_raw", TEST=="in_accel_y_raw", TEST=="in_accel_z_raw", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-poll-accel"
+ SUBSYSTEM=="iio", TEST=="scan_elements/in_accel_x_en", TEST=="scan_elements/in_accel_y_en", TEST=="scan_elements/in_accel_z_en", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-buffer-accel"
+ SUBSYSTEM=="iio", TEST=="scan_elements/in_rot_from_north_magnetic_tilt_comp_en", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-buffer-compass"
++SUBSYSTEM=="iio", TEST=="in_magn_x_raw", TEST=="in_magn_y_raw", TEST=="in_magn_z_raw", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-poll-magn"
+ SUBSYSTEM=="iio", TEST=="in_illuminance_input", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-poll-als"
+ SUBSYSTEM=="iio", TEST=="in_illuminance0_input", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-poll-als"
+ SUBSYSTEM=="iio", TEST=="in_illuminance_clear_raw", ENV{IIO_SENSOR_PROXY_TYPE}+="iio-poll-als"
+diff --git a/data/iio-sensor-proxy.service.in b/data/iio-sensor-proxy.service.in
+index 29ea3c0..25d61b0 100644
+--- a/data/iio-sensor-proxy.service.in
++++ b/data/iio-sensor-proxy.service.in
+@@ -16,4 +16,6 @@ ProtectKernelModules=true
+ PrivateTmp=true
+ RestrictAddressFamilies=AF_UNIX AF_LOCAL AF_NETLINK AF_QIPCRTR
+ MemoryDenyWriteExecute=true
++# magnetometer calibration (drv-iio-poll-magn)
++StateDirectory=iio-sensor-proxy
+ RestrictRealtime=true
+diff --git a/src/drivers.h b/src/drivers.h
+index 5e0347c..b549f1d 100644
+--- a/src/drivers.h
++++ b/src/drivers.h
+@@ -158,6 +158,7 @@ extern SensorDriver iio_poll_light;
+ extern SensorDriver hwmon_light;
+ extern SensorDriver iio_buffer_light;
+ extern SensorDriver iio_buffer_compass;
++extern SensorDriver iio_poll_magn;
+ extern SensorDriver iio_poll_proximity;
+ extern SensorDriver input_proximity;
+ 
+diff --git a/src/drv-iio-poll-magn.c b/src/drv-iio-poll-magn.c
+new file mode 100644
+index 0000000..e0d47e4
+--- /dev/null
++++ b/src/drv-iio-poll-magn.c
+@@ -0,0 +1,423 @@
++/*
++ * Compass from a raw 3-axis IIO magnetometer and the accelerometer
++ *
++ * Phones have magnetometers (AK09918, MMC5603, ...) that report the raw field
++ * only; the heading (in_rot_from_north_magnetic_tilt_comp) of HID sensor hubs
++ * does not exist there. This driver reads in_magn_{x,y,z}_raw, removes the
++ * hard-iron offset of the phone's own magnets (calibrated on the fly by a
++ * sphere fit and kept in /var/lib/iio-sensor-proxy), compensates the tilt with
++ * the accelerometer and reports the heading of the top edge of the device.
++ *
++ * udev properties (all optional) on the magnetometer:
++ *   MAGN_MOUNT_MATRIX  maps the field into the device frame (x right, y top,
++ *                      z out of the screen); default: in_mount_matrix
++ *   MAGN_HARD_IRON     "x,y,z[,r]" raw offset (and field strength in raw
++ *                      units) to start with before a calibration
++ *   MAGN_SOFT_IRON     "a,b,c;d,e,f;g,h,i" correction applied after the offset
++ * The accelerometer's mount matrix must give the pull of gravity (iio-sensor-
++ * proxy convention: y < 0 when the device stands upright), in all three axes.
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License version 3 as published by
++ * the Free Software Foundation.
++ */
++
++#include "drivers.h"
++#include "accel-mount-matrix.h"
++#include "iio-buffer-utils.h"
++
++#include <math.h>
++#include <stdio.h>
++#include <string.h>
++
++#define POLL_MS		100
++#define MAX_POINTS	96
++#define MIN_POINTS	24
++#define STATE_DIR	"/var/lib/iio-sensor-proxy"
++
++typedef struct DrvData {
++	GUdevDevice *dev;
++	char        *magn_path[3];
++	char        *accel_path[3];
++	AccelVec3   *magn_mm;
++	AccelVec3   *accel_mm;
++	double       soft[9];
++	double       off[3];
++	double       radius;		/* field strength in raw units, 0 = unknown */
++	double       pts[MAX_POINTS][3];
++	guint        npts, next;
++	double       e_avg[3], n_avg[3];
++	gboolean     have_avg;
++	char        *state_file;
++	guint        timeout_id;
++} DrvData;
++
++static gboolean
++iio_poll_magn_discover (GUdevDevice *device)
++{
++	return drv_check_udev_sensor_type (device, "iio-poll-magn", "IIO poll magnetometer");
++}
++
++static gboolean
++read_int (const char *path, double *v)
++{
++	g_autofree char *s = NULL;
++
++	if (!g_file_get_contents (path, &s, NULL, NULL))
++		return FALSE;
++	*v = g_ascii_strtod (s, NULL);
++	return TRUE;
++}
++
++static gboolean
++read_vec (char *paths[3], double v[3])
++{
++	for (guint i = 0; i < 3; i++)
++		if (!read_int (paths[i], &v[i]))
++			return FALSE;
++	return TRUE;
++}
++
++static void
++apply_mm (const AccelVec3 *mm, double v[3])
++{
++	AccelVec3 a = { v[0], v[1], v[2] };
++
++	if (mm && apply_mount_matrix (mm, &a)) {
++		v[0] = a.x; v[1] = a.y; v[2] = a.z;
++	}
++}
++
++static void
++cross (const double a[3], const double b[3], double r[3])
++{
++	r[0] = a[1] * b[2] - a[2] * b[1];
++	r[1] = a[2] * b[0] - a[0] * b[2];
++	r[2] = a[0] * b[1] - a[1] * b[0];
++}
++
++static double
++norm (const double v[3])
++{
++	return sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
++}
++
++static void
++save_calibration (DrvData *d)
++{
++	g_autofree char *s = NULL;
++
++	s = g_strdup_printf ("%.1f %.1f %.1f %.1f\n", d->off[0], d->off[1], d->off[2], d->radius);
++	if (!g_file_set_contents (d->state_file, s, -1, NULL))
++		g_debug ("Could not save the magnetometer calibration to %s", d->state_file);
++}
++
++static void
++load_calibration (DrvData *d)
++{
++	g_autofree char *s = NULL;
++	double o[4];
++
++	if (!g_file_get_contents (d->state_file, &s, NULL, NULL))
++		return;
++	if (sscanf (s, "%lf %lf %lf %lf", &o[0], &o[1], &o[2], &o[3]) != 4 || o[3] <= 0)
++		return;
++	memcpy (d->off, o, sizeof (d->off));
++	d->radius = o[3];
++	g_debug ("Magnetometer calibration from %s: %.1f %.1f %.1f r %.1f",
++		 d->state_file, o[0], o[1], o[2], o[3]);
++}
++
++/* Solve the 4x4 system m x = b in place (Gaussian elimination) */
++static gboolean
++solve4 (double m[4][5])
++{
++	for (int c = 0; c < 4; c++) {
++		int p = c;
++		for (int r = c + 1; r < 4; r++)
++			if (fabs (m[r][c]) > fabs (m[p][c]))
++				p = r;
++		if (fabs (m[p][c]) < 1e-9)
++			return FALSE;
++		if (p != c)
++			for (int k = 0; k < 5; k++) {
++				double t = m[c][k]; m[c][k] = m[p][k]; m[p][k] = t;
++			}
++		for (int r = 0; r < 4; r++) {
++			double f;
++			if (r == c)
++				continue;
++			f = m[r][c] / m[c][c];
++			for (int k = c; k < 5; k++)
++				m[r][k] -= f * m[c][k];
++		}
++	}
++	for (int r = 0; r < 4; r++)
++		m[r][4] /= m[r][r];
++	return TRUE;
++}
++
++/* Hard-iron offset: sphere through the collected raw points, accepted only
++ * when the points surround the centre and lie close to the sphere. */
++static void
++recalibrate (DrvData *d)
++{
++	double m[4][5] = { { 0 } };
++	double c[3], r, rms = 0, lo[3], hi[3];
++
++	for (guint i = 0; i < d->npts; i++) {
++		const double *p = d->pts[i];
++		double row[4] = { 2 * p[0], 2 * p[1], 2 * p[2], 1 };
++		double y = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
++		for (int a = 0; a < 4; a++) {
++			for (int b = 0; b < 4; b++)
++				m[a][b] += row[a] * row[b];
++			m[a][4] += row[a] * y;
++		}
++	}
++	if (!solve4 (m))
++		return;
++	c[0] = m[0][4]; c[1] = m[1][4]; c[2] = m[2][4];
++	r = m[3][4] + c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
++	if (r <= 0)
++		return;
++	r = sqrt (r);
++
++	for (int a = 0; a < 3; a++) {
++		lo[a] = G_MAXDOUBLE; hi[a] = -G_MAXDOUBLE;
++	}
++	for (guint i = 0; i < d->npts; i++) {
++		double v[3] = { d->pts[i][0] - c[0], d->pts[i][1] - c[1], d->pts[i][2] - c[2] };
++		double e = norm (v) - r;
++		rms += e * e;
++		for (int a = 0; a < 3; a++) {
++			lo[a] = MIN (lo[a], v[a]);
++			hi[a] = MAX (hi[a], v[a]);
++		}
++	}
++	rms = sqrt (rms / d->npts);
++	if (rms > 0.08 * r)
++		return;
++	for (int a = 0; a < 3; a++)
++		if (lo[a] > -0.5 * r || hi[a] < 0.5 * r)
++			return;		/* not seen from enough sides yet */
++	if (d->radius > 0 && (r < 0.6 * d->radius || r > 1.6 * d->radius))
++		return;
++
++	if (fabs (c[0] - d->off[0]) + fabs (c[1] - d->off[1]) + fabs (c[2] - d->off[2]) > 0.02 * r ||
++	    d->radius == 0) {
++		g_debug ("Magnetometer calibrated: offset %.1f %.1f %.1f, r %.1f, rms %.1f",
++			 c[0], c[1], c[2], r, rms);
++		memcpy (d->off, c, sizeof (c));
++		d->radius = r;
++		save_calibration (d);
++	}
++}
++
++static void
++add_point (DrvData *d, const double p[3])
++{
++	double sep = (d->radius > 0 ? d->radius : 300) * 0.2;
++
++	for (guint i = 0; i < d->npts; i++) {
++		double v[3] = { p[0] - d->pts[i][0], p[1] - d->pts[i][1], p[2] - d->pts[i][2] };
++		if (norm (v) < sep)
++			return;
++	}
++	memcpy (d->pts[d->next], p, sizeof (d->pts[0]));
++	d->next = (d->next + 1) % MAX_POINTS;
++	if (d->npts < MAX_POINTS)
++		d->npts++;
++	if (d->npts >= MIN_POINTS)
++		recalibrate (d);
++}
++
++static gboolean
++poll_compass (gpointer user_data)
++{
++	SensorDevice *sensor_device = user_data;
++	DrvData *d = sensor_device->priv;
++	double raw[3], b[3], g[3], up[3], e[3], n[3], t[3];
++	double alpha;
++	CompassReadings readings;
++
++	if (!read_vec (d->magn_path, raw) || !read_vec (d->accel_path, g))
++		return G_SOURCE_CONTINUE;
++
++	add_point (d, raw);
++
++	for (int i = 0; i < 3; i++)
++		t[i] = raw[i] - d->off[i];
++	for (int i = 0; i < 3; i++)
++		b[i] = d->soft[3 * i] * t[0] + d->soft[3 * i + 1] * t[1] + d->soft[3 * i + 2] * t[2];
++	apply_mm (d->magn_mm, b);
++	apply_mm (d->accel_mm, g);
++
++	/* accelerometer: pull of gravity -> "up" */
++	for (int i = 0; i < 3; i++)
++		up[i] = -g[i];
++	cross (b, up, e);		/* east */
++	if (norm (e) < 1e-6 || norm (up) < 1e-6)
++		return G_SOURCE_CONTINUE;
++	cross (up, e, n);		/* magnetic north, horizontal */
++	{
++		double ne = norm (e), nn = norm (n);
++		for (int i = 0; i < 3; i++) {
++			e[i] /= ne;
++			n[i] /= nn;
++		}
++	}
++
++	/* smooth the frame, not the angle (no jump at 0/360) */
++	alpha = d->have_avg ? 0.15 : 1.0;
++	for (int i = 0; i < 3; i++) {
++		d->e_avg[i] += alpha * (e[i] - d->e_avg[i]);
++		d->n_avg[i] += alpha * (n[i] - d->n_avg[i]);
++	}
++	d->have_avg = TRUE;
++
++	/* heading of the top edge (device y axis); held upright, the top points
++	 * to the sky: then the heading of the back (-z, where the camera looks) */
++	if (fabs (up[1]) > 0.8 * norm (up))
++		readings.heading = atan2 (-d->e_avg[2], -d->n_avg[2]) * 180.0 / M_PI;
++	else
++		readings.heading = atan2 (d->e_avg[1], d->n_avg[1]) * 180.0 / M_PI;
++	if (readings.heading < 0)
++		readings.heading += 360.0;
++
++	sensor_device->callback_func (sensor_device, &readings, sensor_device->user_data);
++	return G_SOURCE_CONTINUE;
++}
++
++static void
++iio_poll_magn_set_polling (SensorDevice *sensor_device,
++			   gboolean      state)
++{
++	DrvData *d = sensor_device->priv;
++
++	if (d->timeout_id > 0 && state)
++		return;
++	if (d->timeout_id == 0 && !state)
++		return;
++	if (d->timeout_id) {
++		g_source_remove (d->timeout_id);
++		d->timeout_id = 0;
++	}
++	if (state) {
++		d->have_avg = FALSE;
++		d->timeout_id = g_timeout_add (POLL_MS, poll_compass, sensor_device);
++		g_source_set_name_by_id (d->timeout_id, "[iio_poll_magn] poll_compass");
++	}
++}
++
++static GUdevDevice *
++find_accel (void)
++{
++	const gchar * const subsystems[] = { "iio", NULL };
++	g_autoptr(GUdevClient) client = g_udev_client_new (subsystems);
++	GList *devs = g_udev_client_query_by_subsystem (client, "iio");
++	GUdevDevice *found = NULL;
++
++	for (GList *l = devs; l; l = l->next) {
++		GUdevDevice *dev = l->data;
++		g_autofree char *p = g_build_filename (g_udev_device_get_sysfs_path (dev), "in_accel_x_raw", NULL);
++		if (!found && g_file_test (p, G_FILE_TEST_EXISTS))
++			found = g_object_ref (dev);
++	}
++	g_list_free_full (devs, g_object_unref);
++	return found;
++}
++
++static void
++parse_doubles (const char *s, double *v, guint n)
++{
++	g_auto(GStrv) parts = NULL;
++
++	if (!s)
++		return;
++	parts = g_strsplit_set (s, ",; ", -1);
++	for (guint i = 0, k = 0; parts[i] && k < n; i++) {
++		if (*parts[i] == '\0')
++			continue;
++		v[k++] = g_ascii_strtod (parts[i], NULL);
++	}
++}
++
++static SensorDevice *
++iio_poll_magn_open (GUdevDevice *device)
++{
++	SensorDevice *sensor_device;
++	DrvData *d;
++	g_autoptr(GUdevDevice) accel = NULL;
++	const char *mm;
++	const char *axes = "xyz";
++
++	accel = find_accel ();
++	if (!accel) {
++		g_debug ("No accelerometer for the tilt compensation of %s",
++			 g_udev_device_get_sysfs_path (device));
++		return NULL;
++	}
++
++	sensor_device = g_new0 (SensorDevice, 1);
++	sensor_device->name = g_strdup (g_udev_device_get_property (device, "NAME"));
++	if (!sensor_device->name)
++		sensor_device->name = g_strdup (g_udev_device_get_name (device));
++	d = sensor_device->priv = g_new0 (DrvData, 1);
++
++	for (int i = 0; i < 3; i++) {
++		d->magn_path[i] = g_strdup_printf ("%s/in_magn_%c_raw",
++						   g_udev_device_get_sysfs_path (device), axes[i]);
++		d->accel_path[i] = g_strdup_printf ("%s/in_accel_%c_raw",
++						    g_udev_device_get_sysfs_path (accel), axes[i]);
++	}
++	d->accel_mm = setup_mount_matrix (accel);
++	mm = g_udev_device_get_property (device, "MAGN_MOUNT_MATRIX");
++	if (!mm || !parse_mount_matrix (mm, &d->magn_mm)) {
++		g_clear_pointer (&d->magn_mm, g_free);
++		mm = g_udev_device_get_sysfs_attr (device, "in_mount_matrix");
++		if (!mm || !parse_mount_matrix (mm, &d->magn_mm))
++			g_clear_pointer (&d->magn_mm, g_free);
++	}
++
++	d->soft[0] = d->soft[4] = d->soft[8] = 1.0;
++	parse_doubles (g_udev_device_get_property (device, "MAGN_SOFT_IRON"), d->soft, 9);
++	{
++		double hi[4] = { 0, 0, 0, 0 };
++		parse_doubles (g_udev_device_get_property (device, "MAGN_HARD_IRON"), hi, 4);
++		memcpy (d->off, hi, sizeof (d->off));
++		d->radius = hi[3];
++	}
++
++	d->state_file = g_strdup_printf (STATE_DIR "/magnetometer-%s",
++					 g_udev_device_get_sysfs_attr (device, "name") ?: "default");
++	load_calibration (d);
++
++	return sensor_device;
++}
++
++static void
++iio_poll_magn_close (SensorDevice *sensor_device)
++{
++	DrvData *d = sensor_device->priv;
++
++	for (int i = 0; i < 3; i++) {
++		g_free (d->magn_path[i]);
++		g_free (d->accel_path[i]);
++	}
++	g_free (d->magn_mm);
++	g_free (d->accel_mm);
++	g_free (d->state_file);
++	g_clear_pointer (&sensor_device->priv, g_free);
++	g_free (sensor_device);
++}
++
++SensorDriver iio_poll_magn = {
++	.driver_name = "IIO Polling magnetometer compass",
++	.type = DRIVER_TYPE_COMPASS,
++
++	.discover = iio_poll_magn_discover,
++	.open = iio_poll_magn_open,
++	.set_polling = iio_poll_magn_set_polling,
++	.close = iio_poll_magn_close,
++};
+diff --git a/src/iio-sensor-proxy.c b/src/iio-sensor-proxy.c
+index 9c7e8cd..1c320c6 100644
+--- a/src/iio-sensor-proxy.c
++++ b/src/iio-sensor-proxy.c
+@@ -77,6 +77,7 @@ static const SensorDriver * const drivers[] = {
+ 	&fake_compass,
+ 	&fake_light,
+ 	&iio_buffer_compass,
++	&iio_poll_magn,
+ 	&iio_poll_proximity,
+ 	&input_proximity,
+ #ifdef HAS_LIBSSC
+diff --git a/src/meson.build b/src/meson.build
+index 3337e24..2652f42 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -34,6 +34,7 @@ sources = [
+   'drv-hwmon-light.c',
+   'drv-iio-buffer-light.c',
+   'drv-iio-buffer-compass.c',
++  'drv-iio-poll-magn.c',
+   'drv-iio-poll-proximity.c',
+   'drv-input-proximity.c',
+   'iio-buffer-utils.c',
+-- 
+2.53.0
+

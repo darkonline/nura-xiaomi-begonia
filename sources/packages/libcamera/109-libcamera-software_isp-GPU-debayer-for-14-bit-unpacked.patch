@@ -1,0 +1,196 @@
+From 520a0b704e9d321685707de13d8f72ed1b66c00c Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 00:05:47 +0400
+Subject: [PATCH] libcamera: software_isp: GPU debayer for 14-bit unpacked
+ Bayer
+
+MediaTek CAMSV delivers 16 bits per pixel (SBGGR14): debayer it on the
+GPU like unpacked 10/12-bit data and gather statistics for 14 bits.
+The simple pipeline now prefers, at the same capture size and packing,
+the Bayer format with more bits (formats the software ISP cannot take
+are dropped before).
+---
+ .../internal/software_isp/swstats_cpu.h       |  1 +
+ src/libcamera/pipeline/simple/simple.cpp      |  7 ++++-
+ src/libcamera/shaders/bayer_unpacked.frag     |  3 ++
+ src/libcamera/software_isp/debayer_egl.cpp    | 25 ++++++++++++++++
+ src/libcamera/software_isp/swstats_cpu.cpp    | 30 +++++++++++++++++++
+ 5 files changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index fbd703e..f249721 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -105,6 +105,7 @@ private:
+ 	void statsBGGR10Line0(const uint8_t *src[], SwIspStats &stats);
+ 	/* Bayer 12 bpp unpacked */
+ 	void statsBGGR12Line0(const uint8_t *src[], SwIspStats &stats);
++	void statsBGGR14Line0(const uint8_t *src[], SwIspStats &stats);
+ 	/* Bayer 10 bpp packed */
+ 	void statsBGGR10PLine0(const uint8_t *src[], SwIspStats &stats);
+ 	void statsGBRG10PLine0(const uint8_t *src[], SwIspStats &stats);
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 769593c..045a1c5 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1289,6 +1289,7 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		const Size &maxOutputSize = pipeConfig->outputSizes.max;
+ 		bool curCfgPacked = false;
+ 		bool newCfgPacked = false;
++		bool newCfgDeeper = false;
+ 
+ 		if (pipeConfig_) {
+ 			BayerFormat curBayerFmt = BayerFormat::fromPixelFormat(pipeConfig_->captureFormat);
+@@ -1297,6 +1298,9 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 			if (curBayerFmt.isValid() && newBayerFmt.isValid()) {
+ 				curCfgPacked = curBayerFmt.packing == BayerFormat::Packing::CSI2;
+ 				newCfgPacked = newBayerFmt.packing == BayerFormat::Packing::CSI2;
++				/* Same packing: prefer more bits (e.g. 14 over 8) */
++				newCfgDeeper = curBayerFmt.packing == newBayerFmt.packing &&
++					       newBayerFmt.bitDepth > curBayerFmt.bitDepth;
+ 			}
+ 		}
+ 
+@@ -1305,7 +1309,8 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		    captureSize.width >= maxRawStreamSize.width &&
+ 		    captureSize.height >= maxRawStreamSize.height) {
+ 			if (!pipeConfig_ || captureSize < pipeConfig_->captureSize ||
+-			    (captureSize <= pipeConfig_->captureSize && !curCfgPacked && newCfgPacked))
++			    (captureSize <= pipeConfig_->captureSize && !curCfgPacked && newCfgPacked) ||
++			    (captureSize == pipeConfig_->captureSize && newCfgDeeper))
+ 				pipeConfig_ = pipeConfig;
+ 		}
+ 
+diff --git a/src/libcamera/shaders/bayer_unpacked.frag b/src/libcamera/shaders/bayer_unpacked.frag
+index be2f89d..db4bfd0 100644
+--- a/src/libcamera/shaders/bayer_unpacked.frag
++++ b/src/libcamera/shaders/bayer_unpacked.frag
+@@ -49,6 +49,9 @@ void main(void) {
+     #if defined(RAW10P)
+     #define pixel(p) p.r / 4.0 + p.g * 64.0
+     #define fetch(x, y) pixel(texture2D(tex_y, vec2(x, y)))
++    #elif defined(RAW14)
++    #define pixel(p) p.r / 64.0 + p.g * 4.0
++    #define fetch(x, y) pixel(texture2D(tex_y, vec2(x, y)))
+     #elif defined(RAW12P)
+     #define pixel(p) p.r / 16.0 + p.g * 16.0
+     #define fetch(x, y) pixel(texture2D(tex_y, vec2(x, y)))
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index df0d9c9..b81c387 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -74,6 +74,17 @@ int DebayerEGL::getInputConfig(PixelFormat inputFormat, DebayerInputConfig &conf
+ 		return 0;
+ 	}
+ 
++	/* 14-bit unpacked (e.g. MediaTek CAMSV, 16 bits per pixel, LE) */
++	if (bayerFormat.bitDepth == 14 &&
++	    bayerFormat.packing == BayerFormat::Packing::None &&
++	    isStandardBayerOrder(bayerFormat.order)) {
++		config.bpp = 16;
++		config.patternSize.width = 2;
++		config.patternSize.height = 2;
++		config.outputFormats = outputFormats;
++		return 0;
++	}
++
+ 	if (bayerFormat.bitDepth == 10 &&
+ 	    bayerFormat.packing == BayerFormat::Packing::CSI2 &&
+ 	    isStandardBayerOrder(bayerFormat.order)) {
+@@ -180,24 +191,28 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 	case libcamera::formats::SBGGR8:
+ 	case libcamera::formats::SBGGR10_CSI2P:
+ 	case libcamera::formats::SBGGR12_CSI2P:
++	case libcamera::formats::SBGGR14:
+ 		firstRed_x_ = 1.0;
+ 		firstRed_y_ = 1.0;
+ 		break;
+ 	case libcamera::formats::SGBRG8:
+ 	case libcamera::formats::SGBRG10_CSI2P:
+ 	case libcamera::formats::SGBRG12_CSI2P:
++	case libcamera::formats::SGBRG14:
+ 		firstRed_x_ = 0.0;
+ 		firstRed_y_ = 1.0;
+ 		break;
+ 	case libcamera::formats::SGRBG8:
+ 	case libcamera::formats::SGRBG10_CSI2P:
+ 	case libcamera::formats::SGRBG12_CSI2P:
++	case libcamera::formats::SGRBG14:
+ 		firstRed_x_ = 1.0;
+ 		firstRed_y_ = 0.0;
+ 		break;
+ 	case libcamera::formats::SRGGB8:
+ 	case libcamera::formats::SRGGB10_CSI2P:
+ 	case libcamera::formats::SRGGB12_CSI2P:
++	case libcamera::formats::SRGGB14:
+ 		firstRed_x_ = 0.0;
+ 		firstRed_y_ = 0.0;
+ 		break;
+@@ -247,6 +262,16 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
+ 			shaderStridePixels_ = width_;
+ 		}
+ 		break;
++	case libcamera::formats::SBGGR14:
++	case libcamera::formats::SGBRG14:
++	case libcamera::formats::SGRBG14:
++	case libcamera::formats::SRGGB14:
++		egl_.pushEnv(shaderEnv, "#define RAW14");
++		fragmentShaderData = bayer_unpacked_frag;
++		vertexShaderData = bayer_unpacked_vert;
++		glFormat_ = GL_RG;
++		bytesPerPixel_ = 2;
++		break;
+ 	};
+ 
+ 	if (egl_.compileVertexShader(vertexShaderId_, vertexShaderData,
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index 6b02c72..4fca27a 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -313,6 +313,32 @@ void SwStatsCpu::statsBGGR12Line0(const uint8_t *src[], SwIspStats &stats)
+ 	SWSTATS_FINISH_LINE_STATS()
+ }
+ 
++void SwStatsCpu::statsBGGR14Line0(const uint8_t *src[], SwIspStats &stats)
++{
++	const uint16_t *src0 = (const uint16_t *)src[1] + window_.x;
++	const uint16_t *src1 = (const uint16_t *)src[2] + window_.x;
++
++	SWSTATS_START_LINE_STATS(uint16_t)
++
++	if (swapLines_)
++		std::swap(src0, src1);
++
++	/* x += 4 sample every other 2x2 block */
++	for (unsigned int x = 0; x < window_.width; x += 4) {
++		b = src0[x];
++		g = src0[x + 1];
++		g2 = src1[x];
++		r = src1[x + 1];
++
++		g = (g + g2) / 2;
++
++		/* divide Y by 64 for 14 -> 8 bpp value */
++		SWSTATS_ACCUMULATE_LINE_STATS(64)
++	}
++
++	SWSTATS_FINISH_LINE_STATS()
++}
++
+ void SwStatsCpu::statsBGGR10PLine0(const uint8_t *src[], SwIspStats &stats)
+ {
+ 	const uint8_t *src0 = src[1] + window_.x * 5 / 4;
+@@ -585,6 +611,10 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ 			stats0_ = &SwStatsCpu::statsBGGR12Line0;
+ 			sumShift_ = 4;
+ 			return 0;
++		case 14:
++			stats0_ = &SwStatsCpu::statsBGGR14Line0;
++			sumShift_ = 6;
++			return 0;
+ 		}
+ 	}
+ 
+-- 
+2.53.0
+

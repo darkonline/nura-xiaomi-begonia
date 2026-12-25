@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Fri, 18 Dec 2026 01:48:40 +0400
 Subject: [PATCH 89/93] media: mediatek: camsv: CSI port 0 with C-PHY, two
  pixels per clock
-
 ---
  .../mediatek/camsv/mtk_camsv_mt6785.c         | 124 ++++++++++++++----
  1 file changed, 96 insertions(+), 28 deletions(-)

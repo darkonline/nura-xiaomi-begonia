@@ -1,0 +1,6 @@
+{
+    "urls": [
+        "https://appstream.alpinelinux.org/data/v3.25/main/Components-aarch64.xml.gz",
+        "https://appstream.alpinelinux.org/data/v3.25/community/Components-aarch64.xml.gz"
+    ]
+}

@@ -9,7 +9,6 @@ charger still reports offline (Type-C attach precedes BC1.2), and the
 mt6360 charger sends no event when it comes online, so the battery kept
 reporting "Discharging" while charging at ~1 A and no charging icon was
 shown.  Derive the status from the charger in the 10 s poll as well.
-
 ---
  drivers/power/supply/mtk_battery_manager.c | 25 ++++++++++++++++++++++
  1 file changed, 25 insertions(+)

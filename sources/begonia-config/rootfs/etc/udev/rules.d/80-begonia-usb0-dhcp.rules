@@ -1,0 +1,5 @@
+# begonia: (re)start the USB DHCP server whenever usb0 appears. usb-signaller
+# re-creates the USB gadget on every mode switch (developer <-> MTP ...);
+# unudhcpd@usb0, started once at boot, stayed bound to the old usb0 and the PC
+# got only a link-local address (24.12.2026).
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="usb0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="unudhcpd@usb0.service"

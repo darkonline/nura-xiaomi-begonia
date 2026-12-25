@@ -6,7 +6,6 @@ Subject: [PATCH 63/64] ASoC: mediatek: mt6785-mt6359: Cap the headphone volume
 
 The MT6359 headphone PGA reaches +8 dB, the stock audio HAL stopped at
 +2 dB (VolumeGainMap, HS). Limit the Headset Volume control to that.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-mt6359.c | 18 ++++++++++++++++++
  1 file changed, 18 insertions(+)

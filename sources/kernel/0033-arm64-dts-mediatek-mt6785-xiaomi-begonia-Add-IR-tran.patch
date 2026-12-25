@@ -7,7 +7,6 @@ Subject: [PATCH 33/35] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add IR
 The IR LED is on GPIO26 driven by general PWM channel 0 (stock
 irtx_pwm, pwm_ch = 0).  Enable pwm0 with that pin and describe a
 pwm-ir-tx device on it.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 19 +++++++++++++++++++
  1 file changed, 19 insertions(+)

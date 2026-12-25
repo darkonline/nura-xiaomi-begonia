@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=USB mode
+Name[ru]=Режим USB
+Comment=Network, file transfer or charging over USB
+Comment[ru]=Сеть, передача файлов или зарядка по USB
+Exec=begonia-usb-mode
+Icon=drive-removable-media-usb-pendrive
+Categories=Settings;
+Keywords=usb;mtp;tethering;otg;юсб;файлы;
+X-KDE-FormFactor=handset;tablet;desktop;

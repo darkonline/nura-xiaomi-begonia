@@ -1,0 +1,509 @@
+From 2ba5f45191176b0f11881ae8a803ca45b9702ea1 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 15:00:09 +0400
+Subject: [PATCH 107/108] power: supply: Add SMB1351 parallel charger driver
+ for begonia
+
+The secondary charger of the Xiaomi Redmi Note 8 Pro. Register set-up
+from the stock Xiaomi driver; charging only while the battery manager
+enables it (CHARGE_BEHAVIOUR), float voltage capped at 4.35 V.
+---
+ drivers/power/supply/Kconfig           |   9 +
+ drivers/power/supply/Makefile          |   1 +
+ drivers/power/supply/smb1351_charger.c | 452 +++++++++++++++++++++++++
+ 3 files changed, 462 insertions(+)
+ create mode 100644 drivers/power/supply/smb1351_charger.c
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 4ba19cd45..4403422b6 100755
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -801,6 +801,15 @@ config CHARGER_RK817
+ 	help
+ 	  Say Y to include support for Rockchip RK817 Battery Charger.
+ 
++config CHARGER_SMB1351
++	tristate "Qualcomm SMB1351 parallel charger (Xiaomi begonia)"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  The SMB1351 secondary charger of the Xiaomi Redmi Note 8 Pro, used
++	  in parallel with the main charger while a PD 9 V source is attached.
++	  The battery manager enables it.
++
+ config CHARGER_SMB347
+ 	tristate "Summit Microelectronics SMB3XX Battery Charger"
+ 	depends on I2C
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 2785021eb..a3ccde302 100755
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -101,6 +101,7 @@ obj-$(CONFIG_CHARGER_BQ25890)	+= bq25890_charger.o
+ obj-$(CONFIG_CHARGER_BQ25980)	+= bq25980_charger.o
+ obj-$(CONFIG_CHARGER_BQ256XX)	+= bq256xx_charger.o
+ obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
++obj-$(CONFIG_CHARGER_SMB1351)	+= smb1351_charger.o
+ obj-$(CONFIG_CHARGER_SMB347)	+= smb347-charger.o
+ obj-$(CONFIG_CHARGER_TPS65090)	+= tps65090-charger.o
+ obj-$(CONFIG_CHARGER_TPS65217)	+= tps65217_charger.o
+diff --git a/drivers/power/supply/smb1351_charger.c b/drivers/power/supply/smb1351_charger.c
+new file mode 100644
+index 000000000..92459e9a3
+--- /dev/null
++++ b/drivers/power/supply/smb1351_charger.c
+@@ -0,0 +1,452 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Qualcomm SMB1351 used as the parallel (secondary) charger of the
++ * Xiaomi Redmi Note 8 Pro (begonia).
++ *
++ * The register set-up follows the stock Xiaomi driver
++ * (drivers/power/supply/mediatek/charger_begonia/smb1351-charger.c,
++ * itself based on the Qualcomm smb1351 driver): the main charger
++ * (MT6360) and the battery manager stay in charge; this chip only adds
++ * charge current while the battery manager enables it (PD 9 V source,
++ * the stock "DualSwitchCharging" with parallel VBUS).
++ *
++ * Differences from stock, all towards less charging:
++ *  - float voltage follows the battery manager (4.35 V) instead of the
++ *    stock fixed 4.5 V, so the slave can never push the battery past
++ *    the main charger's CV;
++ *  - no APSD/HVDCP (QC) detection: only the PD path enables the chip.
++ */
++
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/power_supply.h>
++#include <linux/regmap.h>
++
++#define CHG_CURRENT_CTRL_REG		0x00
++#define  FAST_CHG_CURRENT_MASK		GENMASK(7, 4)
++#define  AC_INPUT_CURRENT_LIMIT_MASK	GENMASK(3, 0)
++#define VARIOUS_FUNC_REG		0x02
++#define  SUSPEND_MODE_CTRL_BY_I2C	BIT(7)
++#define  AICL_EN_BIT			BIT(4)
++#define  APSD_EN_BIT			BIT(2)
++#define VFLOAT_REG			0x03
++#define  VFLOAT_MASK			GENMASK(5, 0)
++#define CHG_PIN_EN_CTRL_REG		0x06
++#define  LED_BLINK_FUNC_BIT		BIT(7)
++#define  EN_PIN_CTRL_MASK		GENMASK(6, 5)
++#define  EN_BY_I2C_0_DISABLE		0
++#define  USBCS_CTRL_BIT			BIT(4)
++#define  USBCS_CTRL_BY_I2C		0
++#define  CHG_ERR_BIT			BIT(2)
++#define  APSD_DONE_BIT			BIT(1)
++#define THERM_A_CTRL_REG		0x07
++#define  MIN_SYS_VOLTAGE_MASK		GENMASK(7, 6)
++#define OTG_AND_TLIM_CONTROL		0x0a
++#define  SWITCHING_FREQUENCY_MASK	GENMASK(7, 6)
++#define  SWITCHING_FREQUENCY_1MHZ	0x40
++#define VARIOUS_FUNC_2_REG		0x0e
++#define  PRECHG_TO_FASTCHG_BIT		BIT(1)
++#define  STAT_PIN_CONFIG_BIT		BIT(0)
++#define FLEXCHARGER_REG			0x10
++#define  CHG_CONFIG_MASK		GENMASK(6, 4)
++#define  CHG_CONFIG_5_9V		0x40
++#define HVDCP_BATT_MISSING_CTRL_REG	0x12
++#define  HVDCP_EN_BIT			BIT(5)
++#define OTG_MODE_POWER_OPTIONS_REG	0x14
++#define  ADAPTER_CONFIG_MASK		GENMASK(7, 6)
++#define VERSION_REG			0x2e
++#define  VERSION_SMB1350		BIT(1)
++#define CMD_I2C_REG			0x30
++#define  CMD_BQ_CFG_ACCESS_BIT		BIT(6)
++#define CMD_INPUT_LIMIT_REG		0x31
++#define  CMD_SUSPEND_MODE_BIT		BIT(6)
++#define  CMD_INPUT_CURRENT_MODE_CMD	BIT(3)
++#define  CMD_USB_2_3_SEL_BIT		BIT(2)
++#define  CMD_USB_1_5_AC_CTRL_MASK	GENMASK(1, 0)
++#define  CMD_USB_AC_MODE		0x01
++#define CMD_CHG_REG			0x32
++#define  CMD_CHG_EN_BIT			BIT(1)
++#define STATUS_0_REG			0x36
++#define STATUS_3_REG			0x39
++#define  STATUS_CHG_BIT			BIT(7)
++#define  STATUS_FAST_CHG_CURRENT_MASK	GENMASK(3, 0)
++#define STATUS_4_REG			0x3a
++#define  STATUS_DONE_BIT		BIT(5)
++#define  STATUS_CHG_MASK		GENMASK(2, 1)
++#define CHG_REVISION_REG		0x3f
++#define SMB1351_LAST_REG		0x47
++
++#define MIN_FLOAT_UV			3500000
++#define MAX_FLOAT_UV			4500000
++#define VFLOAT_STEP_UV			20000
++
++/* stock tables, mA */
++static const int usb_chg_current[] = {
++	500, 700, 1000, 1100, 1200, 1300, 1500, 1600,
++	1700, 1800, 2000, 2200, 2500, 3000, 3500, 3940,
++};
++
++static const int fast_chg_current[] = {
++	1000, 1200, 1400, 1600, 1800, 2000, 2400, 2600,
++	2800, 3000, 3400, 3600, 3800, 4000, 4500,
++};
++
++struct smb1351 {
++	struct device *dev;
++	struct regmap *regmap;
++	struct gpio_desc *susp_gpio;
++	struct power_supply *psy;
++	struct mutex lock;
++	bool enabled;
++	int ichg_ua;
++	int aicr_ua;
++	int cv_uv;
++};
++
++static int smb1351_table_idx(const int *tbl, int n, int ma)
++{
++	int i;
++
++	for (i = n - 1; i > 0; i--)
++		if (tbl[i] <= ma)
++			break;
++	return i;
++}
++
++static int smb1351_cfg_access(struct smb1351 *chip)
++{
++	return regmap_update_bits(chip->regmap, CMD_I2C_REG,
++				  CMD_BQ_CFG_ACCESS_BIT, CMD_BQ_CFG_ACCESS_BIT);
++}
++
++static int smb1351_write_limits(struct smb1351 *chip)
++{
++	int ret, i, cv = chip->cv_uv;
++
++	ret = smb1351_cfg_access(chip);
++	if (ret)
++		return ret;
++
++	cv = clamp(cv, MIN_FLOAT_UV, MAX_FLOAT_UV);
++	ret = regmap_update_bits(chip->regmap, VFLOAT_REG, VFLOAT_MASK,
++				 (cv - MIN_FLOAT_UV) / VFLOAT_STEP_UV);
++	if (ret)
++		return ret;
++
++	/* fast charge current (>= 1 A: no pre-charge mode) */
++	i = smb1351_table_idx(fast_chg_current, ARRAY_SIZE(fast_chg_current),
++			      chip->ichg_ua / 1000);
++	ret = regmap_update_bits(chip->regmap, VARIOUS_FUNC_2_REG,
++				 PRECHG_TO_FASTCHG_BIT, 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(chip->regmap, CHG_CURRENT_CTRL_REG,
++				 FAST_CHG_CURRENT_MASK, i << 4);
++	if (ret)
++		return ret;
++
++	/* input current: high-current (AC) mode controlled by command */
++	i = smb1351_table_idx(usb_chg_current, ARRAY_SIZE(usb_chg_current),
++			      chip->aicr_ua / 1000);
++	ret = regmap_update_bits(chip->regmap, CHG_CURRENT_CTRL_REG,
++				 AC_INPUT_CURRENT_LIMIT_MASK, i);
++	if (ret)
++		return ret;
++	return regmap_update_bits(chip->regmap, CMD_INPUT_LIMIT_REG,
++				  CMD_INPUT_CURRENT_MODE_CMD | CMD_USB_2_3_SEL_BIT |
++				  CMD_USB_1_5_AC_CTRL_MASK,
++				  CMD_INPUT_CURRENT_MODE_CMD | CMD_USB_AC_MODE);
++}
++
++/* stock smb1351_enable_chip() + smb1351_enable_charging(true) */
++static int smb1351_start(struct smb1351 *chip)
++{
++	struct regmap *r = chip->regmap;
++	int ret;
++
++	gpiod_set_value_cansleep(chip->susp_gpio, 1);
++	msleep(30);
++
++	ret = smb1351_cfg_access(chip);
++	/* minimum system voltage 3.15 V */
++	ret = ret ?: regmap_update_bits(r, THERM_A_CTRL_REG,
++					MIN_SYS_VOLTAGE_MASK, 0);
++	ret = ret ?: regmap_update_bits(r, OTG_AND_TLIM_CONTROL,
++					SWITCHING_FREQUENCY_MASK,
++					SWITCHING_FREQUENCY_1MHZ);
++	/* suspend controlled over I2C, AICL on, no APSD (PD path only) */
++	ret = ret ?: regmap_update_bits(r, VARIOUS_FUNC_REG,
++					SUSPEND_MODE_CTRL_BY_I2C | AICL_EN_BIT |
++					APSD_EN_BIT,
++					SUSPEND_MODE_CTRL_BY_I2C | AICL_EN_BIT);
++	ret = ret ?: regmap_update_bits(r, HVDCP_BATT_MISSING_CTRL_REG,
++					HVDCP_EN_BIT, 0);
++	/* static STAT irq */
++	ret = ret ?: regmap_update_bits(r, VARIOUS_FUNC_2_REG,
++					STAT_PIN_CONFIG_BIT, STAT_PIN_CONFIG_BIT);
++	ret = ret ?: regmap_update_bits(r, OTG_MODE_POWER_OPTIONS_REG,
++					ADAPTER_CONFIG_MASK, ADAPTER_CONFIG_MASK);
++	/* input 5-9 V */
++	ret = ret ?: regmap_update_bits(r, FLEXCHARGER_REG, CHG_CONFIG_MASK,
++					CHG_CONFIG_5_9V);
++	ret = ret ?: smb1351_write_limits(chip);
++	/* not suspended */
++	ret = ret ?: regmap_update_bits(r, CMD_INPUT_LIMIT_REG,
++					CMD_SUSPEND_MODE_BIT, 0);
++	/* enable: charging by the I2C bit, 1 = enable */
++	ret = ret ?: regmap_update_bits(r, CHG_PIN_EN_CTRL_REG,
++					EN_PIN_CTRL_MASK | USBCS_CTRL_BIT |
++					CHG_ERR_BIT | APSD_DONE_BIT |
++					LED_BLINK_FUNC_BIT,
++					EN_BY_I2C_0_DISABLE | USBCS_CTRL_BY_I2C |
++					CHG_ERR_BIT | APSD_DONE_BIT |
++					LED_BLINK_FUNC_BIT);
++	ret = ret ?: regmap_update_bits(r, CMD_CHG_REG, CMD_CHG_EN_BIT,
++					CMD_CHG_EN_BIT);
++	if (ret) {
++		dev_err(chip->dev, "failed to start charging: %d\n", ret);
++		regmap_update_bits(r, CMD_CHG_REG, CMD_CHG_EN_BIT, 0);
++		gpiod_set_value_cansleep(chip->susp_gpio, 0);
++		return ret;
++	}
++	return 0;
++}
++
++static void smb1351_stop(struct smb1351 *chip)
++{
++	if (smb1351_cfg_access(chip) ||
++	    regmap_update_bits(chip->regmap, CMD_CHG_REG, CMD_CHG_EN_BIT, 0))
++		dev_err(chip->dev, "failed to stop charging over I2C\n");
++	gpiod_set_value_cansleep(chip->susp_gpio, 0);
++}
++
++static int smb1351_set_enabled(struct smb1351 *chip, bool en)
++{
++	int ret = 0;
++
++	if (en == chip->enabled)
++		return 0;
++	if (en)
++		ret = smb1351_start(chip);
++	else
++		smb1351_stop(chip);
++	if (!ret) {
++		chip->enabled = en;
++		dev_info(chip->dev, "%s (ichg %d uA, aicr %d uA, cv %d uV)\n",
++			 en ? "charging" : "stopped", chip->ichg_ua,
++			 chip->aicr_ua, chip->cv_uv);
++	}
++	return ret;
++}
++
++static enum power_supply_property smb1351_props[] = {
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
++	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
++	POWER_SUPPLY_PROP_MODEL_NAME,
++};
++
++static int smb1351_get_property(struct power_supply *psy,
++				enum power_supply_property psp,
++				union power_supply_propval *val)
++{
++	struct smb1351 *chip = power_supply_get_drvdata(psy);
++	unsigned int st = 0;
++	int ret = 0;
++
++	mutex_lock(&chip->lock);
++	switch (psp) {
++	case POWER_SUPPLY_PROP_STATUS:
++		if (!chip->enabled) {
++			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++			break;
++		}
++		ret = regmap_read(chip->regmap, STATUS_4_REG, &st);
++		if (ret)
++			break;
++		if (st & STATUS_DONE_BIT)
++			val->intval = POWER_SUPPLY_STATUS_FULL;
++		else if (st & STATUS_CHG_MASK)
++			val->intval = POWER_SUPPLY_STATUS_CHARGING;
++		else
++			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		val->intval = chip->enabled ?
++			POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
++			POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		val->intval = chip->ichg_ua;
++		break;
++	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++		val->intval = chip->aicr_ua;
++		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		val->intval = chip->cv_uv;
++		break;
++	case POWER_SUPPLY_PROP_MODEL_NAME:
++		val->strval = "SMB1351";
++		break;
++	default:
++		ret = -EINVAL;
++	}
++	mutex_unlock(&chip->lock);
++	return ret;
++}
++
++static int smb1351_set_property(struct power_supply *psy,
++				enum power_supply_property psp,
++				const union power_supply_propval *val)
++{
++	struct smb1351 *chip = power_supply_get_drvdata(psy);
++	int ret = 0;
++
++	mutex_lock(&chip->lock);
++	switch (psp) {
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		ret = smb1351_set_enabled(chip, val->intval ==
++					  POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
++		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		/* stock parallel range: 1.0 .. 1.8 A (chg2_ta_ac_charger_current) */
++		chip->ichg_ua = clamp(val->intval, 1000000, 1800000);
++		break;
++	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++		chip->aicr_ua = clamp(val->intval, 500000, 1500000);
++		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		/* never above the main charger's CV used on begonia */
++		chip->cv_uv = clamp(val->intval, MIN_FLOAT_UV, 4350000);
++		break;
++	default:
++		ret = -EINVAL;
++	}
++	if (!ret && chip->enabled && psp != POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR)
++		ret = smb1351_write_limits(chip);
++	mutex_unlock(&chip->lock);
++	return ret;
++}
++
++static int smb1351_property_is_writeable(struct power_supply *psy,
++					 enum power_supply_property psp)
++{
++	switch (psp) {
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		return 1;
++	default:
++		return 0;
++	}
++}
++
++static const struct power_supply_desc smb1351_psy_desc = {
++	.name = "smb1351-charger",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.properties = smb1351_props,
++	.num_properties = ARRAY_SIZE(smb1351_props),
++	.get_property = smb1351_get_property,
++	.set_property = smb1351_set_property,
++	.property_is_writeable = smb1351_property_is_writeable,
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
++};
++
++static const struct regmap_config smb1351_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = SMB1351_LAST_REG,
++};
++
++static int smb1351_probe(struct i2c_client *client)
++{
++	struct power_supply_config cfg = {};
++	struct device *dev = &client->dev;
++	struct smb1351 *chip;
++	unsigned int ver = 0, rev = 0;
++	int ret;
++
++	chip = devm_kzalloc(dev, sizeof(*chip), GFP_KERNEL);
++	if (!chip)
++		return -ENOMEM;
++	chip->dev = dev;
++	mutex_init(&chip->lock);
++	chip->ichg_ua = 1000000;
++	chip->aicr_ua = 500000;
++	chip->cv_uv = 4350000;
++
++	chip->regmap = devm_regmap_init_i2c(client, &smb1351_regmap_config);
++	if (IS_ERR(chip->regmap))
++		return PTR_ERR(chip->regmap);
++
++	/* stock probe: the smb1351_susp pin starts low (high = active) */
++	chip->susp_gpio = devm_gpiod_get(dev, "enable", GPIOD_OUT_LOW);
++	if (IS_ERR(chip->susp_gpio))
++		return dev_err_probe(dev, PTR_ERR(chip->susp_gpio),
++				     "no enable gpio\n");
++
++	ret = regmap_read(chip->regmap, VERSION_REG, &ver);
++	if (!ret)
++		ret = regmap_read(chip->regmap, CHG_REVISION_REG, &rev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no response on I2C\n");
++	if (ver & VERSION_SMB1350)
++		return dev_err_probe(dev, -ENODEV, "SMB1350, not SMB1351\n");
++
++	/* make sure it does not charge until asked */
++	smb1351_stop(chip);
++
++	cfg.drv_data = chip;
++	cfg.fwnode = dev_fwnode(dev);
++	chip->psy = devm_power_supply_register(dev, &smb1351_psy_desc, &cfg);
++	if (IS_ERR(chip->psy))
++		return PTR_ERR(chip->psy);
++
++	i2c_set_clientdata(client, chip);
++	dev_info(dev, "SMB1351 rev 0x%02x, parallel charger stopped\n", rev);
++	return 0;
++}
++
++static void smb1351_shutdown(struct i2c_client *client)
++{
++	struct smb1351 *chip = i2c_get_clientdata(client);
++
++	if (!chip)
++		return;
++	mutex_lock(&chip->lock);
++	smb1351_set_enabled(chip, false);
++	mutex_unlock(&chip->lock);
++}
++
++static void smb1351_remove(struct i2c_client *client)
++{
++	smb1351_shutdown(client);
++}
++
++static const struct of_device_id smb1351_of_match[] = {
++	{ .compatible = "qcom,smb1351" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, smb1351_of_match);
++
++static struct i2c_driver smb1351_driver = {
++	.driver = {
++		.name = "smb1351-charger",
++		.of_match_table = smb1351_of_match,
++	},
++	.probe = smb1351_probe,
++	.remove = smb1351_remove,
++	.shutdown = smb1351_shutdown,
++};
++module_i2c_driver(smb1351_driver);
++
++MODULE_DESCRIPTION("SMB1351 parallel charger (begonia)");
++MODULE_LICENSE("GPL");
+-- 
+2.53.0
+

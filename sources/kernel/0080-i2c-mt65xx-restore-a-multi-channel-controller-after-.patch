@@ -17,7 +17,6 @@ probe ('mediatek,secure-id'), and program the common (channel 0)
 registers along with the channel ones. Map the whole controller: the
 register dump on timeout reads offset 0xf88, past the old 0xf00 window
 (an oops with dynamic debug on).
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    |  7 +-
  drivers/i2c/busses/i2c-mt65xx.c               | 64 ++++++++++++++++++-

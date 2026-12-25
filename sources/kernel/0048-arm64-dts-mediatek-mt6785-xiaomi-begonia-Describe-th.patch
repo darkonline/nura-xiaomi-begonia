@@ -12,7 +12,6 @@ LK loads the modem image and programs the MPU itself.
 VMODEM is fixed to the 875 mV the preloader programs (the stock kernel
 records that value and restores it before every modem power-on) and
 VSRAM_MD to the stock 993.75 mV.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 47 +++++++++++++++++++
  1 file changed, 47 insertions(+)

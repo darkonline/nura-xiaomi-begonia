@@ -1,0 +1,161 @@
+From 41508fa7202ff12e529ac7988a303e72ca64bbe3 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:54:03 +0400
+Subject: [PATCH 122/123] power: supply: smb1351_charger: identify on start,
+ float up to 4.5 V
+
+The chip runs from USBIN: probing without a charger failed for good.
+The float voltage is set above the main CV as in stock.
+---
+ drivers/power/supply/smb1351_charger.c | 77 +++++++++++++++++++-------
+ 1 file changed, 58 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/power/supply/smb1351_charger.c b/drivers/power/supply/smb1351_charger.c
+index 92459e9a3..f347f799b 100644
+--- a/drivers/power/supply/smb1351_charger.c
++++ b/drivers/power/supply/smb1351_charger.c
+@@ -10,11 +10,15 @@
+  * charge current while the battery manager enables it (PD 9 V source,
+  * the stock "DualSwitchCharging" with parallel VBUS).
+  *
+- * Differences from stock, all towards less charging:
+- *  - float voltage follows the battery manager (4.35 V) instead of the
+- *    stock fixed 4.5 V, so the slave can never push the battery past
+- *    the main charger's CV;
+- *  - no APSD/HVDCP (QC) detection: only the PD path enables the chip.
++ * As in stock (DualSwitchCharging), the float voltage is set above the
++ * main charger's CV (stock: CV + 200 mV, the Xiaomi driver 4.5 V, the
++ * highest allowed here), so the slave does not stop on its own: the
++ * battery manager switches it off once the main charger's own current
++ * falls to the stock dual_polling_ieoc.
++ *
++ * Difference from stock: no APSD/HVDCP (QC) detection, only the PD path
++ * enables the chip. The chip runs from USBIN and does not answer on I2C
++ * without a charger, so it is identified when first started.
+  */
+ 
+ #include <linux/delay.h>
+@@ -100,6 +104,7 @@ struct smb1351 {
+ 	struct regmap *regmap;
+ 	struct gpio_desc *susp_gpio;
+ 	struct power_supply *psy;
++	bool identified;	/* answered on I2C and is an SMB1351 */
+ 	struct mutex lock;
+ 	bool enabled;
+ 	int ichg_ua;
+@@ -162,12 +167,44 @@ static int smb1351_write_limits(struct smb1351 *chip)
+ 				  CMD_INPUT_CURRENT_MODE_CMD | CMD_USB_AC_MODE);
+ }
+ 
++/*
++ * The SMB1351 is powered from USBIN on begonia: with no charger plugged in
++ * it does not answer on I2C at all, so it is identified on first use.
++ */
++static int smb1351_identify(struct smb1351 *chip)
++{
++	unsigned int ver = 0, rev = 0;
++	int ret;
++
++	if (chip->identified)
++		return 0;
++	ret = regmap_read(chip->regmap, VERSION_REG, &ver);
++	if (!ret)
++		ret = regmap_read(chip->regmap, CHG_REVISION_REG, &rev);
++	if (ret)
++		return ret;
++	if (ver & VERSION_SMB1350) {
++		dev_err(chip->dev, "SMB1350, not SMB1351\n");
++		return -ENODEV;
++	}
++	chip->identified = true;
++	dev_info(chip->dev, "SMB1351 rev 0x%02x\n", rev);
++	return 0;
++}
++
+ /* stock smb1351_enable_chip() + smb1351_enable_charging(true) */
+ static int smb1351_start(struct smb1351 *chip)
+ {
+ 	struct regmap *r = chip->regmap;
+ 	int ret;
+ 
++	ret = smb1351_identify(chip);
++	if (ret) {
++		dev_warn_ratelimited(chip->dev,
++				     "no answer on I2C, not starting: %d\n", ret);
++		return ret;
++	}
++
+ 	gpiod_set_value_cansleep(chip->susp_gpio, 1);
+ 	msleep(30);
+ 
+@@ -218,9 +255,14 @@ static int smb1351_start(struct smb1351 *chip)
+ 
+ static void smb1351_stop(struct smb1351 *chip)
+ {
++	/* unpowered (no USBIN): nothing to stop, it lost its setup anyway */
++	if (!chip->identified) {
++		gpiod_set_value_cansleep(chip->susp_gpio, 0);
++		return;
++	}
+ 	if (smb1351_cfg_access(chip) ||
+ 	    regmap_update_bits(chip->regmap, CMD_CHG_REG, CMD_CHG_EN_BIT, 0))
+-		dev_err(chip->dev, "failed to stop charging over I2C\n");
++		dev_dbg(chip->dev, "failed to stop charging over I2C\n");
+ 	gpiod_set_value_cansleep(chip->susp_gpio, 0);
+ }
+ 
+@@ -322,8 +364,8 @@ static int smb1351_set_property(struct power_supply *psy,
+ 		chip->aicr_ua = clamp(val->intval, 500000, 1500000);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+-		/* never above the main charger's CV used on begonia */
+-		chip->cv_uv = clamp(val->intval, MIN_FLOAT_UV, 4350000);
++		/* the manager sets main CV + 200 mV; stock Xiaomi used 4.5 V */
++		chip->cv_uv = clamp(val->intval, MIN_FLOAT_UV, MAX_FLOAT_UV);
+ 		break;
+ 	default:
+ 		ret = -EINVAL;
+@@ -371,7 +413,6 @@ static int smb1351_probe(struct i2c_client *client)
+ 	struct power_supply_config cfg = {};
+ 	struct device *dev = &client->dev;
+ 	struct smb1351 *chip;
+-	unsigned int ver = 0, rev = 0;
+ 	int ret;
+ 
+ 	chip = devm_kzalloc(dev, sizeof(*chip), GFP_KERNEL);
+@@ -393,16 +434,14 @@ static int smb1351_probe(struct i2c_client *client)
+ 		return dev_err_probe(dev, PTR_ERR(chip->susp_gpio),
+ 				     "no enable gpio\n");
+ 
+-	ret = regmap_read(chip->regmap, VERSION_REG, &ver);
+-	if (!ret)
+-		ret = regmap_read(chip->regmap, CHG_REVISION_REG, &rev);
++	ret = smb1351_identify(chip);
++	if (ret == -ENODEV)
++		return ret;
+ 	if (ret)
+-		return dev_err_probe(dev, ret, "no response on I2C\n");
+-	if (ver & VERSION_SMB1350)
+-		return dev_err_probe(dev, -ENODEV, "SMB1350, not SMB1351\n");
+-
+-	/* make sure it does not charge until asked */
+-	smb1351_stop(chip);
++		dev_info(dev, "no answer on I2C (no charger plugged in?), identified when charging starts\n");
++	else
++		/* make sure it does not charge until asked */
++		smb1351_stop(chip);
+ 
+ 	cfg.drv_data = chip;
+ 	cfg.fwnode = dev_fwnode(dev);
+@@ -411,7 +450,7 @@ static int smb1351_probe(struct i2c_client *client)
+ 		return PTR_ERR(chip->psy);
+ 
+ 	i2c_set_clientdata(client, chip);
+-	dev_info(dev, "SMB1351 rev 0x%02x, parallel charger stopped\n", rev);
++	dev_info(dev, "parallel charger registered, stopped\n");
+ 	return 0;
+ }
+ 
+-- 
+2.53.0
+

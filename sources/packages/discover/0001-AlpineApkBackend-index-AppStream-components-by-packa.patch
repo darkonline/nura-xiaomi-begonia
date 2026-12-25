@@ -1,0 +1,77 @@
+From d5df05a751e1bd198a6f36b94cb981db54f4259d Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 24 Dec 2026 22:38:07 +0400
+Subject: [PATCH] AlpineApkBackend: index AppStream components by package name
+
+parseAppStreamMetadata() searched all components for every package
+(O(packages x components)): ~40 s of CPU at every start on an aarch64
+phone with ~30k packages. Build a package name -> first matching
+component hash once; the result is the same as the first-match search,
+including the kate workaround.
+---
+ .../AlpineApkBackend/AlpineApkBackend.cpp     | 39 ++++++++++---------
+ 1 file changed, 20 insertions(+), 19 deletions(-)
+
+diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
+index 3621b10..fdf65b5 100644
+--- a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
+@@ -15,6 +15,7 @@
+ 
+ #include "Category/Category.h"
+ #include "Transaction/Transaction.h"
++#include <QHash>
+ #include "resources/SourcesModel.h"
+ 
+ #include <KLocalizedString>
+@@ -109,28 +110,28 @@ void AlpineApkBackend::loadAppStreamComponents()
+ void AlpineApkBackend::parseAppStreamMetadata()
+ {
+     if (m_availablePackages.size() > 0) {
+-        for (const QtApk::Package &pkg : std::as_const(m_availablePackages)) {
+-            // try to find appstream data for this package
+-            AppStream::Component appstreamComponent;
+-            for (const auto &appsC : std::as_const(m_appStreamComponents)) {
+-                // find result which package name is exactly the one we want
+-                if (appsC.packageNames().contains(pkg.name)) {
+-                    // workaround for kate (Kate Sessions is found first, but
+-                    //   package name = "kate" too, bugged metadata?)
+-                    if (pkg.name == QStringLiteral("kate")) {
+-                        // qCDebug(LOG_ALPINEAPK) << appsC.packageNames() << appsC.id();
+-                        // ^^ ("kate") "org.kde.plasma.katesessions"
+-                        if (appsC.id() != QStringLiteral("org.kde.kate")) {
+-                            continue;
+-                        }
+-                    }
+-                    appstreamComponent = appsC;
+-                    break; // exit for() loop
++        // Index package name -> first component (in pool order) that lists it,
++        // instead of scanning all components for every package: that was
++        // O(packages x components) and took ~40 s of CPU on an aarch64 phone
++        // with ~30k packages. Same result as the old first-match search.
++        QHash<QString, AppStream::Component> byPackageName;
++        for (const auto &appsC : std::as_const(m_appStreamComponents)) {
++            const QStringList names = appsC.packageNames();
++            for (const QString &name : names) {
++                // workaround for kate (Kate Sessions is found first, but
++                //   package name = "kate" too, bugged metadata?)
++                // ("kate") "org.kde.plasma.katesessions"
++                if (name == QStringLiteral("kate") && appsC.id() != QStringLiteral("org.kde.kate")) {
++                    continue;
++                }
++                if (!byPackageName.contains(name)) {
++                    byPackageName.insert(name, appsC);
+                 }
+             }
+-
++        }
++        for (const QtApk::Package &pkg : std::as_const(m_availablePackages)) {
+             const QString key = pkg.name.toLower();
+-            m_resourcesAppstreamData.insert(key, appstreamComponent);
++            m_resourcesAppstreamData.insert(key, byPackageName.value(pkg.name));
+         }
+     }
+ }
+-- 
+2.53.0
+

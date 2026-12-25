@@ -10,6 +10,8 @@
 | `begonia-modem/` | `md_fsd`, `md_rpcd`, `ccci_mdinit`, `at_chat` and the modem services | same |
 | `begonia-gps/` | GNSS: stock `mnld` chroot setup, NMEA bridge to GeoClue, property shim | see `make-root.sh` |
 | `begonia-audio/` | ALSA UCM for mt6785-mt6359 | copy to `/usr/share/alsa/ucm2/` |
-| `packages/` | ModemManager plugin `mtk-ccci` (based on karagos01/plinius-mainline, GPL), libcamera 0.7 and 0.8 with begonia sensors, COSMIC Camera | `pmbootstrap build <name>` |
+| `packages/` | our versions of Nura/Alpine packages (v26.12): ModemManager with the built-in `mtk-ccci` plugin (based on karagos01/plinius-mainline, GPL), libcamera with the begonia sensors, software-ISP autofocus and the GPU debayer, COSMIC Camera, Mesa (Panfrost MediaTek tiles), libfprint (`begonia_fpc`), iio-sensor-proxy (compass), Discover (faster apk backend), plasma-keyboard, hunspell-ru | `pmbootstrap build <name>` |
+| `begonia-fp/` | fingerprint: `fpcd` (runs the stock FPC trusted app in a process; the TA itself, `fpc-ta.elf`, is not here — `begonia-import` copies it from the phone), service, fprintd/PAM config, the libfprint driver | `aarch64-linux-gnu-gcc -static -O2` |
+| `begonia-vcodec/` | hardware video decoding: `begonia-vpud` service (stock `vpud` in a chroot; `make-vpud-root.sh` builds it from images of the stock system/vendor partitions — a backup of your own phone; the blobs are not here), notes. The kernel modules are in `extmod/` | see `make-vpud-root.sh` |
 
 Comments and notes inside are partly in Russian. / Комментарии и заметки частично на русском.

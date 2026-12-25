@@ -11,7 +11,6 @@ attach, and the host never saw the phone.
 On system resume of a stopped device controller whose IP is found in
 software reset, release the reset, enable the device port and set the
 MAC up as probe does, then power the IP down again.
-
 ---
  drivers/usb/mtu3/mtu3_core.c | 21 +++++++++++++++++++++
  1 file changed, 21 insertions(+)

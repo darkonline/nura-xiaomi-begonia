@@ -9,7 +9,6 @@ connected flag then stayed set: every later system suspend failed with
 -EBUSY until reboot, and the runtime PM reference taken on connect was
 never dropped. Disable the interrupts, report the disconnect to the
 gadget driver and drop the reference, then stop the controller.
-
 ---
  drivers/usb/mtu3/mtu3.h      |  1 +
  drivers/usb/mtu3/mtu3_core.c | 30 ++++++++++++++++++++++++++++++

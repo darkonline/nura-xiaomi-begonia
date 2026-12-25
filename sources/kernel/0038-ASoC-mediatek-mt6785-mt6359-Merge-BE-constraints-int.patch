@@ -9,7 +9,6 @@ not (it falls back to 48 kHz and the data comes out at the wrong rate).
 PulseAudio opens the microphone at 44.1 kHz by default, so let the FEs
 inherit the rates, channels and formats of the connected BEs, as other
 MediaTek machine drivers do.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-mt6359.c | 12 ++++++++++++
  1 file changed, 12 insertions(+)

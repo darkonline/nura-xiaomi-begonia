@@ -8,7 +8,6 @@ Add a two-lane 1632x1224 30 fps mode for a 24 MHz XVCLK, taken from the
 vendor driver of the Xiaomi Redmi Note 8 Pro (sensor init + preview,
 720 Mbps per lane), and expose the fwnode rotation/orientation
 properties as controls.
-
 ---
  drivers/media/i2c/ov8856.c | 319 ++++++++++++++++++++++++++++++++++++-
  1 file changed, 316 insertions(+), 3 deletions(-)

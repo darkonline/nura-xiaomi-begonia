@@ -1,0 +1,48 @@
+From 63640f0059772c159adddb7372c7df3fa6f9d148 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 24 Dec 2026 21:24:19 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Sensor mount
+ matrices
+
+Give the AK09918 a mount-matrix and flip z of the BMI120 one to the
+iio-sensor-proxy convention, so that it reads the orientation from
+in_mount_matrix instead of local udev rules. Values as measured on the
+device.
+---
+ .../arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 7f324ce82..c368fde3c 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -92,6 +92,11 @@ magnetometer@c {
+ 			reg = <0x0c>;
+ 
+ 			vdd-supply = <&mt6359_vio18_ldo_reg>;
++
++			/* same axes as the BMI120, measured against the field */
++			mount-matrix = "0", "-1", "0",
++				       "1", "0", "0",
++				       "0", "0", "1";
+ 		};
+ 
+ 		/* AMS TSL2591 (ID 0x50), behind the dark glass above the display */
+@@ -2092,9 +2097,13 @@ imu@0 {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&imu_pins>;
+ 
++		/*
++		 * z as iio-sensor-proxy wants it (gravity pull, z out of the
++		 * screen: lying face up reads -g); was +1, overridden in udev
++		 */
+ 		mount-matrix = "0", "1", "0",
+ 			       "-1", "0", "0",
+-			       "0", "0", "1";
++			       "0", "0", "-1";
+ 	};
+ };
+ 
+-- 
+2.53.0
+

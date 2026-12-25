@@ -14,7 +14,6 @@ reset the phone this way (KEDUMP: "CPU(0) in ATF by WDT", RGU LENGTH
 
 Use (timeout - pretimeout) as the hardware heartbeat, and also stop and
 restart a watchdog that is only WDOG_HW_RUNNING across system suspend.
-
 ---
  drivers/watchdog/mtk_wdt.c | 21 ++++++++++++++++++---
  1 file changed, 18 insertions(+), 3 deletions(-)

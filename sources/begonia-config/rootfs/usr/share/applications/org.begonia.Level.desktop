@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Level
+Name[ru]=Уровень
+Comment=Spirit level
+Comment[ru]=Строительный уровень
+Exec=env QML_XHR_ALLOW_FILE_READ=1 /usr/lib/qt6/bin/qmlscene /usr/share/begonia-level/main.qml
+Icon=measure
+Categories=Utility;
+Keywords=level;spirit;bubble;уровень;
+X-KDE-FormFactor=handset;tablet;desktop;

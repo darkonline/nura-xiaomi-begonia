@@ -1,0 +1,131 @@
+From c06673e39a6124ace0cca369a03070bb55fc1db4 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:31:10 +0400
+Subject: [PATCH] arm64: dts: mediatek: mt6785: VPU node; begonia: VPU supply
+ (MT6360 BUCK1)
+
+Describe the two VPU (APU) cores as in the stock device tree: register
+windows, interrupts, the clocks the stock driver enables (top DSP muxes and
+their 312 MHz step-9 source, MM GALS/SMI, APU vcore/conn/core gates) and
+the MM power domain. The VPU MTCMOS domains have separate SRAM control
+registers, so the driver sequences them through the scpsys/infracfg
+syscons. Disabled in the SoC file.
+
+begonia: MT6360 BUCK1 is the stock VMDLA rail that feeds the VPU; label it
+and limit it to 550-850 mV, the range the stock VPU driver uses (650-850 mV
+OPPs, 550 mV idle). Enable the VPU node with that supply; only the
+out-of-tree begonia VPU driver binds to it and nothing is powered at boot.
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 20 ++++++-
+ arch/arm64/boot/dts/mediatek/mt6785.dtsi      | 59 +++++++++++++++++++
+ 2 files changed, 76 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 6b1aea929..a0178eaad 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1396,10 +1396,15 @@ regulator {
+ 			compatible = "mediatek,mt6360-regulator";
+ 			LDO_VIN3-supply = <&mt6360_vdram1_reg>;
+ 
+-			buck1 {
++			/* VMDLA in the stock DT: VPU (APU) supply */
++			mt6360_vapu_reg: buck1 {
+ 				regulator-name = "vapu";
+-				regulator-min-microvolt = <300000>;
+-				regulator-max-microvolt = <1300000>;
++				/*
++				 * The stock VPU driver uses 650-850 mV (OPP table) and
++				 * 550 mV when idle; keep the range to that.
++				 */
++				regulator-min-microvolt = <550000>;
++				regulator-max-microvolt = <850000>;
+ 				regulator-allowed-modes = <MT6360_OPMODE_NORMAL
+ 							   MT6360_OPMODE_LP
+ 							   MT6360_OPMODE_ULP>;
+@@ -2273,3 +2278,12 @@ video-codec@16020000 {
+ 			 <&iommu M4U_PORT_VDEC_RG_CTRL_DMA_EXT>;
+ 	};
+ };
++
++/*
++ * VPU: bound only by the out-of-tree begonia VPU driver, which powers it up
++ * on request (no power is applied at boot).
++ */
++&vpu {
++	vapu-supply = <&mt6360_vapu_reg>;
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785.dtsi b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+index 24d02b017..6b1bd0f57 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6785.dtsi
+@@ -2381,6 +2381,65 @@ apu_core1: clock-controller@19280000 {
+ 			#clock-cells = <1>;
+ 		};
+ 
++		/*
++		 * VPU (APU) cores 0/1, Cadence Xtensa DSPs. Values from the stock
++		 * device tree (vpu_core0/vpu_core1). The MTCMOS domains vpu_vcore,
++		 * vpu_conn and vpu_core0/1 have separate SRAM control registers that
++		 * the generic power domain driver cannot drive, so the VPU driver
++		 * sequences them itself through the scpsys/infracfg syscons.
++		 */
++		vpu: vpu@19100000 {
++			compatible = "mediatek,mt6785-vpu";
++			reg = <0 0x19100000 0 0x94000>,
++			      <0 0x19200000 0 0x94000>;
++			reg-names = "core0", "core1";
++			interrupts = <GIC_SPI 325 IRQ_TYPE_LEVEL_LOW>,
++				     <GIC_SPI 326 IRQ_TYPE_LEVEL_LOW>;
++			clocks = <&topckgen CLK_TOP_DSP0>,
++				 <&topckgen CLK_TOP_DSP1>,
++				 <&topckgen CLK_TOP_DSP2>,
++				 <&topckgen CLK_TOP_IPU_IF>,
++				 <&topckgen CLK_TOP_UNIVPLL_D2_D2>,
++				 <&mmsys CLK_MM_GALS_IPU2MM>,
++				 <&mmsys CLK_MM_GALS_IPU12MM>,
++				 <&mmsys CLK_MM_GALS_COMM0>,
++				 <&mmsys CLK_MM_GALS_COMM1>,
++				 <&mmsys CLK_MM_SMI_COMMON>,
++				 <&apu_vcore CLK_APU_VCORE_AHB>,
++				 <&apu_vcore CLK_APU_VCORE_AXI>,
++				 <&apu_vcore CLK_APU_VCORE_ADL>,
++				 <&apu_vcore CLK_APU_VCORE_QOS>,
++				 <&apu_conn CLK_APU_CONN_MAIN>,
++				 <&apu_conn CLK_APU_CONN_AHB>,
++				 <&apu_conn CLK_APU_CONN_AXI>,
++				 <&apu_conn CLK_APU_CONN_ISP>,
++				 <&apu_conn CLK_APU_CONN_CAM_ADL>,
++				 <&apu_conn CLK_APU_CONN_IMG_ADL>,
++				 <&apu_conn CLK_APU_CONN_EMI_26M>,
++				 <&apu_conn CLK_APU_CONN_VPU_UDI>,
++				 <&apu_core0 CLK_APU_JTAG>,
++				 <&apu_core0 CLK_APU_AXI>,
++				 <&apu_core0 CLK_APU_MAIN>,
++				 <&apu_core1 CLK_APU_JTAG>,
++				 <&apu_core1 CLK_APU_AXI>,
++				 <&apu_core1 CLK_APU_MAIN>;
++			clock-names = "dsp", "dsp1", "dsp2", "ipu_if", "dsp_low",
++				      "mm_gals_ipu2mm", "mm_gals_ipu12mm",
++				      "mm_gals_comm0", "mm_gals_comm1",
++				      "mm_smi_common",
++				      "vcore_ahb", "vcore_axi", "vcore_adl",
++				      "vcore_qos",
++				      "conn_apu", "conn_ahb", "conn_axi", "conn_isp",
++				      "conn_cam_adl", "conn_img_adl", "conn_emi_26m",
++				      "conn_vpu_udi",
++				      "core0_jtag", "core0_axi", "core0_apu",
++				      "core1_jtag", "core1_axi", "core1_apu";
++			power-domains = <&spm MT6785_POWER_DOMAIN_MM>;
++			mediatek,scpsys = <&scpsys>;
++			mediatek,infracfg = <&infracfg>;
++			status = "disabled";
++		};
++
+ 		camsys: clock-controller@1a000000 {
+ 			compatible = "mediatek,mt6785-camsys", "syscon";
+ 			reg = <0 0x1a000000 0 0x1000>;
+-- 
+2.53.0
+

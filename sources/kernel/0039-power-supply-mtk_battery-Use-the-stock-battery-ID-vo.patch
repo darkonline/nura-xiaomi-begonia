@@ -10,7 +10,6 @@ kernel) was taken for battery 1 whenever the AUXADC channel was already
 available at probe, and the gauge used another vendor's OCV profile
 (4521 instead of 4466 mAh).  When the channel deferred, the default 0 was
 used, so the profile depended on probe order.
-
 ---
  drivers/power/supply/mtk_battery_table.h | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)

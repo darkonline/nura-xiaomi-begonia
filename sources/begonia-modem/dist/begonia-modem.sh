@@ -30,11 +30,17 @@ init)
 	# it in its own NVRAM, and it is chosen in the settings (ModemManager
 	# plugin mtk-ccci r3). An AT+ERAT here did not even take effect this
 	# early (16.12.2026: 3G-only survived a restart with AT+ERAT=2,0 here).
+	# ccci_mdinit (the main process) exits on a modem exception: give up
+	# then, systemd restarts the service (it waited out TimeoutStartSec,
+	# 90 s, after an exception right after a restart, 24.12.2026)
+	alive() { [ -z "$MAINPID" ] || kill -0 "$MAINPID" 2>/dev/null; }
 	at ATE0 'AT+CMEE=1' 'AT+CFUN=4' >/dev/null
 	for i in $(seq 1 30); do
+		alive || { echo "begonia-modem: modem gone during init" >&2; exit 1; }
 		at 'AT+CPIN?' | grep -q '+CPIN:' && break
 		sleep 1
 	done
+	alive || exit 1
 	at 'AT+CPIN?' 'AT+ERAT?' | grep '^+' | sed 's/^/begonia-modem: /'
 	# Packet data gates of the modem itself, set by the stock RIL: without
 	# them AT+CGACT fails at once with +CME ERROR: 5745 (no network request).

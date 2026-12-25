@@ -86,6 +86,9 @@ blocker() {
 	[ -e /run/begonia-autosleep.off ] && { echo "switched off"; return; }
 	screen_off || { echo screen; return; }
 	charging && ! usb_host_free && { echo "cable"; return; }
+	# OTG: a device on our USB host (stick, keyboard, headset): the SSUSB
+	# IP does not sleep with it attached (suspend fails with EBUSY)
+	ls /sys/bus/usb/devices/ 2>/dev/null | grep -qE '^[0-9]+-[0-9.]+$' && { echo "usb device"; return; }
 	grep -qs "state: RUNNING" /proc/asound/card*/pcm*/sub*/status && { echo "sound"; return; }
 	# Bluetooth audio (A2DP) bypasses ALSA: a BlueZ media transport is
 	# "active" while it streams
@@ -102,6 +105,21 @@ blocker() {
 	for f in /sys/bus/platform/drivers/mtk-camsv/*/power/runtime_status; do
 		[ "$(cat "$f" 2>/dev/null)" = active ] && { echo "camera"; return; }
 	done
+	# modem exception handling / restart: the ccci FSM holds md1_wakelock
+	# (and 30 s after a stop); the service is restarting meanwhile.
+	# Plain writes to /sys/power/state ignore kernel wakeup sources, and the
+	# wakeup_count handshake cannot be used: gen4m takes TX wakelocks in
+	# its PM notifier (Wake-on-WLAN setup), so every freeze aborted
+	# (24.12.2026). Suspending here made a modem exception take ~9 min.
+	for w in /sys/class/wakeup/*; do
+		[ "$(cat "$w/name" 2>/dev/null)" = md1_wakelock ] &&
+			[ "$(cat "$w/active_time_ms" 2>/dev/null)" -gt 0 ] 2>/dev/null &&
+			{ echo "modem (kernel)"; return; }
+	done
+	case "$(systemctl show -P SubState begonia-modem 2>/dev/null)" in
+	start|start-pre|start-post|auto-restart|stop|stop-post|final-sigterm)
+		echo "modem restart"; return ;;
+	esac
 	# satellite receiver on (GeoClue/navigation reads the NMEA socket)
 	[ -e /run/begonia-gnss/active ] && { echo "gnss"; return; }
 	if [ "$IGNORE_SSH" != 1 ] && [ ! -e /run/begonia-autosleep.ignore-ssh ]; then
@@ -236,14 +254,16 @@ while :; do
 		t=0
 		while [ "$(stats)" = "$last" ] && [ $t -lt 60 ]; do sleep 1; t=$((t + 1)); done
 	else
-		# returns after the resume, or at once with an error (EBUSY...)
 		sync
+		# returns after the resume, or at once with an error (EBUSY...)
 		echo mem 2>/dev/null > /sys/power/state
 	fi
 	s=$(stats)
 	if [ "${s#* }" != "${last#* }" ]; then
-		log "suspend failed: $(cat /sys/power/suspend_stats/last_failed_dev 2>/dev/null) errno $(cat /sys/power/suspend_stats/last_failed_errno 2>/dev/null)"
-		sleep 30
+		step=$(cat /sys/power/suspend_stats/last_failed_step 2>/dev/null)
+		log "suspend failed: $step $(cat /sys/power/suspend_stats/last_failed_dev 2>/dev/null) errno $(cat /sys/power/suspend_stats/last_failed_errno 2>/dev/null)"
+		# an abort while freezing (wakeup IRQ) is no device fault
+		[ "$step" = freeze ] || sleep 30
 	fi
 	last=$s; ready=$(now); delay=$DELAY_WAKE
 done

@@ -1,4 +1,4 @@
-# What's new in 0.102.118 since 0.78
+# What's new in 0.105.124 since 0.78
 
 [Русский](WHATS-NEW.ru.md) · [All versions](../CHANGELOG.md) · [What our changes touch](PATCHES.md)
 
@@ -9,7 +9,7 @@ The previous release is 0.78 (23 December 2026). The level in brackets tells you
 | What | Level |
 |---|---|
 | **Hardware video decoding**: H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263; 1080p at 100–130 fps, bit-exact with software decoding | Kernel, kernel module, Mesa |
-| **Fast charging**: USB PD 9 V / 3 A with the second charger (Qualcomm SMB1351), stock current rules | Kernel |
+| **Fast charging**: USB PD 9 V / 3 A with the second charger (Qualcomm SMB1351), stock current rules and the stock way of ending parallel charging | Kernel |
 | **USB OTG after sleep**; unplugging a device no longer kills the USB host; **USB audio** (USB-C headsets) | Kernel |
 | **More USB devices** over OTG: drivers for fast USB SSDs (UAS), NTFS disks, USB serial adapters, USB Ethernet, Bluetooth and Wi-Fi dongles (not tested with devices yet) | Kernel |
 | **Compass**: system-wide (for maps) and the “Compass” app | iio-sensor-proxy, app |
@@ -27,6 +27,8 @@ The previous release is 0.78 (23 December 2026). The level in brackets tells you
 | What | Level |
 |---|---|
 | The battery level no longer stays too low after a boot | Kernel |
+| End-of-charge voltage 4.33 V (the gentlest stock step) instead of 4.35 V | Kernel |
+| No quiet clicks of the main camera's focus motor | Kernel |
 | The modem takes voice calls on its own channels (27.010 multiplexer, as in stock): an outgoing call reaches the network | Kernel module, OS |
 | The depth camera can be configured after the main camera was used | Kernel |
 | The phone stays awake while the modem recovers from a crash | Kernel module, OS |
@@ -40,9 +42,9 @@ The previous release is 0.78 (23 December 2026). The level in brackets tells you
 
 ## Changed versions
 
-- Kernel `linux-postmarketos-mediatek-mt6785` 6.16.4-r78 → **6.16.4-r102** (patches 0001–0099 → 0001–0118).
+- Kernel `linux-postmarketos-mediatek-mt6785` 6.16.4-r78 → **6.16.4-r105** (patches 0001–0099 → 0001–0124).
 - System: Nura v26.06 → **v26.12** (Alpine 3.25, Plasma 6.8, systemd 262, PipeWire 1.6).
-- `begonia-support` 0.78 → **0.102.118**.
+- `begonia-support` 0.78 → **0.105.124**.
 - Our package changes on top of the distribution: Mesa, libcamera, libfprint, ModemManager, iio-sensor-proxy, Discover, plasma-keyboard, COSMIC Camera — see [What our changes touch](PATCHES.md).
 
 ## Still not working

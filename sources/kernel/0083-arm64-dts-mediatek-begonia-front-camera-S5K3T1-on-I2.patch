@@ -7,7 +7,6 @@ Stock camera_sub: I2C4 0x2d (two-channel controller, ATF id 4), MCLK2 on
 GPIO120 from CAMTG3, reset GPIO124, AVDD/DVDD LDOs enabled by GPIO123 /
 GPIO122, DOVDD from VCAMIO; four lanes on CSI port 2 with the MIPI switch
 low.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 83 ++++++++++++++++++-
  1 file changed, 81 insertions(+), 2 deletions(-)

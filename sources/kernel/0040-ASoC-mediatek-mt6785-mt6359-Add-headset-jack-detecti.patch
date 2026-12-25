@@ -7,7 +7,6 @@ Subject: [PATCH 40/40] ASoC: mediatek: mt6785-mt6359: Add headset jack
 Hook the MT6359 ACCDET up to a "Headset Jack" with Headphone and
 Headset Mic pins (state only, not routed), and describe ACCDET in the
 begonia DT with the values of the stock accdet overlay.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 22 ++++++
  sound/soc/mediatek/Kconfig                    |  1 +

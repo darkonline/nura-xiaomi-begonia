@@ -1,4 +1,4 @@
-# Hardware status — beta 0.102.118
+# Hardware status — beta 0.105.124
 
 [Русский](HARDWARE.ru.md)
 
@@ -17,8 +17,8 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C |
 | Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
-| └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules. The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
-| └ End-of-charge voltage | 🟡 | 4.35 V (stock uses 4.39 V for a new battery). Charges to ≈ 92 % of stock "full" |
+| └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules; the second charger stops as in stock (when the main charger's current falls to 0.75 A; above 80 % only the main charger). The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
+| └ End-of-charge voltage | ✅ | 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V as the battery wears; the cycle count of a used battery is unknown, so the gentlest step is used). Higher only with your own build |
 | Power-off charging screen | ✅ | Like stock: percentage and animation. Hold power 2 s to boot; unplugging the charger powers off |
 | Sleep | ✅ | Deep sleep ≈ 13–16 mA with Wi-Fi, Bluetooth and modem on. Autosleep 20 s after the screen turns off |
 | └ Wake on network | ✅ | Wi-Fi Wake-on-WLAN: incoming connections wake the phone |
@@ -86,7 +86,7 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 
 | Camera | Status | Details |
 |---|---|---|
-| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus, 8 bits per pixel. Full 64 MP and 10 bits are not done |
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus (quiet focus motor), 8 bits per pixel. Full 64 MP and 10 bits are not done |
 | Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated |
 | Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
 | Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
@@ -99,6 +99,6 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 | Item | Status | Details |
 |---|---|---|
 | Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. ffmpeg cannot use the decoder yet (a linear output mode is in progress) |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | No driver and no open firmware |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | Not usable yet. The device tree describes it (node and supply, MT6360 BUCK1) and the stock bootloader loads its firmware; a test power-up switches on the supply and the shared power domains, but the cores' memory does not answer yet. There is no driver and no open firmware |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |

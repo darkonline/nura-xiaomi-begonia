@@ -2,11 +2,14 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
-## 0.102.118 — not released yet / ещё не выпущена
+## 0.105.124 — not released yet / ещё не выпущена
 
-- Kernel 6.16.4-r102:
+- Kernel 6.16.4-r105:
   - hardware video decoding (MediaTek VCODEC with the stock `vpud`): H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263 in GStreamer; faster frame copy for 1080p;
-  - fast charging: USB PD 9 V / 3 A and the second charger Qualcomm SMB1351, with the stock current rules;
+  - fast charging: USB PD 9 V / 3 A and the second charger Qualcomm SMB1351, with the stock current rules; the second charger works like stock (its voltage limit is above the main one and it stops when the main charger's own current falls to 0.75 A), battery IR compensation as stock; the second charger is found even when the phone booted without a charger;
+  - end-of-charge voltage 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V with charge cycles; the cycle count of a used battery is unknown);
+  - no more quiet clicks of the main camera's focus motor: one step per settling period of its ringing control;
+  - device tree node of the VPU (AI accelerator); no driver yet, nothing is powered;
   - USB OTG after sleep (flash drives were not detected after the first sleep); unplugging a USB device no longer kills the USB host; USB audio (USB-C headsets);
   - the battery level no longer stays too low after a boot (checked against the bootloader's voltage reading);
   - the modem crash handler keeps the phone awake until the modem is back;
@@ -34,9 +37,12 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
 
 ---
 
-- Ядро 6.16.4-r102:
+- Ядро 6.16.4-r105:
   - аппаратное декодирование видео (MediaTek VCODEC со стоковым `vpud`): H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263 в GStreamer; быстрее копирование кадров 1080p;
-  - быстрая зарядка: USB PD 9 В / 3 А и второй зарядник Qualcomm SMB1351, правила токов — стоковые;
+  - быстрая зарядка: USB PD 9 В / 3 А и второй зарядник Qualcomm SMB1351, правила токов — стоковые; второй зарядник работает как в стоке (его предел напряжения выше основного, выключается, когда собственный ток основного падает до 0,75 А), компенсация сопротивления батареи — как в стоке; второй зарядник находится, даже если телефон загрузился без зарядки;
+  - напряжение конца заряда 4,33 В — нижняя ступень стокового правила (сток снижает 4,39 → 4,33 В по циклам заряда; число циклов у б/у батареи неизвестно);
+  - больше нет тихих щелчков мотора фокуса основной камеры: один шаг за период его гашения колебаний;
+  - узел VPU (ИИ-ускоритель) в дереве устройств; драйвера пока нет, питание не подаётся;
   - USB OTG после сна (флешки не определялись после первого сна); отключение USB-устройства больше не роняет USB-хост; USB-звук (USB-C гарнитуры);
   - заряд батареи после загрузки больше не остаётся заниженным (сверка с напряжением, измеренным загрузчиком);
   - при сбое модема телефон не засыпает, пока модем не поднимется;

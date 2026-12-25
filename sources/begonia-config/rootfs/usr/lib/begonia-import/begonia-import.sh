@@ -13,8 +13,10 @@
 #     T vendor/etc/mdota (S, Q, R, U, W: empty)
 #   /var/lib/begonia-modem/props/*.prop               <- build.prop files
 #   /var/lib/begonia-gps/nvdata/APCFG/...             <- nvdata GPS file, FILE_VER
-# and sets up the GNSS chroot /var/lib/begonia-gps/root from the packaged
-# template (/usr/share/begonia-gps/root, begonia-support-firmware).
+#   /var/lib/begonia-fp/fpc-ta.elf                    <- vendor /thh/ta (FPC fingerprint TA)
+# and sets up the GNSS chroot /var/lib/begonia-gps/root and the video decoder
+# chroot /var/lib/begonia-vpud/root from the packaged templates
+# (/usr/share/begonia-{gps,vpud}/root, begonia-support-firmware).
 # Usage: begonia-import.sh [--force] [DEST]   (DEST: test root, default /)
 set -eu
 FORCE=0; [ "${1:-}" = --force ] && { FORCE=1; shift; }
@@ -68,4 +70,19 @@ if [ ! -x "$G/root/vendor/bin/mnld" ] && [ -d "$D/usr/share/begonia-gps/root" ];
 	cp -a "$D/usr/share/begonia-gps/root/." "$G/root/"
 	mkdir -p "$G/root/dev" "$G/root/proc" "$G/root/sys"
 	echo "GNSS chroot set up"
+fi
+V=$D/var/lib/begonia-vpud
+if [ ! -x "$V/root/vendor/bin/vpud" ] && [ -d "$D/usr/share/begonia-vpud/root" ]; then
+	umask 022; mkdir -p "$V/root"
+	cp -a "$D/usr/share/begonia-vpud/root/." "$V/root/"
+	mkdir -p "$V/root/dev" "$V/root/proc" "$V/root/sys" "$V/root/data/vendor" "$V/root/tmp"
+	echo "video decoder chroot set up"
+fi
+# Fingerprint: the stock FPC trusted application (FPC1511 sensor SDK), run by
+# fpcd as a normal process. Not shipped: read from this phone's vendor.
+F=$D/var/lib/begonia-fp
+if [ $FORCE = 1 ] || [ ! -s "$F/fpc-ta.elf" ]; then
+	umask 077; mkdir -p "$F"
+	dump vendor /thh/ta/7778c03fc30c4dd0a319ea29643d4d4b.ta "$F/fpc-ta.elf" &&
+		echo "fingerprint TA imported" || echo "no FPC TA in vendor (fingerprint will not start)"
 fi

@@ -1,0 +1,45 @@
+From a690e97e7a81d09798320ddf1917567cc4a5f977 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 15:00:09 +0400
+Subject: [PATCH 108/108] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add the
+ SMB1351 charger
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index 30526ada1..a883fd090 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1290,11 +1290,26 @@ nfc@28 {
+ };
+ 
+ &i2c8 {
+-	/* stock i2c8: 400 kHz; the SMB1351 parallel charger sits at 0x1d */
+-	clock-frequency = <400000>;
++	/*
++	 * stock i2c8 runs at 400 kHz, but the SMB1351 NACKs writes from
++	 * this controller at 400 kHz (LK talks to it fine)
++	 */
++	clock-frequency = <100000>;
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c8_pins>;
+ 	status = "okay";
++
++	/*
++	 * Parallel charger, stock "secondary_chg": enabled by the battery
++	 * manager with a PD 9 V source.  Stock smb1351_susp = GPIO21 (high =
++	 * active); the STAT irq (EINT12) and the connector-therm VBUS cut
++	 * (GPIO127) are not used.
++	 */
++	charger@1d {
++		compatible = "qcom,smb1351";
++		reg = <0x1d>;
++		enable-gpios = <&pio 21 GPIO_ACTIVE_HIGH>;
++	};
+ };
+ 
+ &i2c5 {
+-- 
+2.53.0
+

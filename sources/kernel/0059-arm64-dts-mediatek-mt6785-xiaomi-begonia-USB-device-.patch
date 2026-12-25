@@ -7,7 +7,6 @@ Subject: [PATCH 59/59] arm64: dts: mediatek: mt6785-xiaomi-begonia: USB device
 The controller came up as host with nothing attached, as no
 role-switch-default-mode was given. Default to peripheral, as the vendor
 kernel does, so that it suspends.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 2 ++
  1 file changed, 2 insertions(+)

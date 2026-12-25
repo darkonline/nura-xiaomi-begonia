@@ -2,7 +2,6 @@ From a79ed7d2840d0a94e875d1bc2b7ec5024bfe3435 Mon Sep 17 00:00:00 2001
 From: build <build@localhost>
 Date: Fri, 18 Dec 2026 01:12:39 +0400
 Subject: [PATCH 86/86] arm64: dts: mt6785-begonia: add GC2375 macro camera
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 48 ++++++++++++++++++-
  1 file changed, 47 insertions(+), 1 deletion(-)

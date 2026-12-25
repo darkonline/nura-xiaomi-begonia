@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Torch
+Name[ru]=Фонарик
+Comment=Flashlight with brightness control
+Comment[ru]=Фонарик с регулировкой яркости
+Exec=begonia-torch
+Icon=flashlight-on
+Categories=Utility;
+Keywords=flashlight;torch;фонарик;вспышка;
+X-KDE-FormFactor=handset;tablet;desktop;

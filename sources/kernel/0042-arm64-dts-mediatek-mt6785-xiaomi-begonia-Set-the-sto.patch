@@ -8,7 +8,6 @@ The stock ACCDET driver programs RG_EINTCOMPVTH = 2 when
 eint_use_ext_res is 2, 4 or 5.  The mainline driver takes it from
 mediatek,eint-comp-vth instead, and with the default 0 the jack was
 reported unplugged about 4 s after every plug-in.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 6 ++++++
  1 file changed, 6 insertions(+)

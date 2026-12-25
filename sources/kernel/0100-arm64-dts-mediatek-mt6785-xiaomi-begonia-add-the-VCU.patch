@@ -1,0 +1,65 @@
+From e61619e7f9a65bd14b3bf5fcc766c265611c7d7a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 01:12:26 +0400
+Subject: [PATCH 100/102] arm64: dts: mediatek: mt6785-xiaomi-begonia: add the
+ VCU (video decoder interface)
+---
+ .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 45 +++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index dfddf5564..79714c0f7 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -2132,3 +2132,48 @@ &mt6359_vcn33_1_wifi_ldo_reg {
+ 	regulator-min-microvolt = <3300000>;
+ 	regulator-max-microvolt = <3300000>;
+ };
++
++/*
++ * Video decoder: VCU, the kernel side of the vendor's closed video daemon
++ * (vpud). Values from the stock device tree: register windows that vpud maps
++ * (VDEC 0x16000000, VENC 0x17020000, APU conn 0x19002000), GCE threads 16/17
++ * and the GCE events of VDEC/VENC.
++ */
++&{/soc} {
++	vcu: vcu@16000000 {
++		compatible = "mediatek-vcu";
++		reg = <0 0x16000000 0 0x40000>,
++		      <0 0x17020000 0 0x10000>,
++		      <0 0x19002000 0 0x1000>;
++		mediatek,vcuid = <0>;
++		mediatek,vcuname = "vcu";
++		/* vpud touches VDEC registers: powered while /dev/vcu is open */
++		power-domains = <&spm MT6785_POWER_DOMAIN_VDEC>;
++		mboxes = <&gce 16 1>, <&gce 17 1>;
++		gce-event-names = "vdec_pic_start", "vdec_decode_done",
++				  "vdec_pause", "vdec_dec_error",
++				  "vdec_mc_busy_overflow_timeout",
++				  "vdec_all_dram_req_done", "vdec_ini_fetch_rdy",
++				  "vdec_process_flag", "vdec_search_start_code_done",
++				  "vdec_ref_reorder_done", "vdec_wp_tble_done",
++				  "vdec_count_sram_clr_done", "venc_eof",
++				  "venc_cmdq_pause_done", "venc_mb_done",
++				  "venc_128B_cnt_done";
++		gce-events = <&gce 0x1a0>, <&gce 0x1a1>, <&gce 0x1a2>, <&gce 0x1a3>,
++			     <&gce 0x1a4>, <&gce 0x1a5>, <&gce 0x1a6>, <&gce 0x1a7>,
++			     <&gce 0x1a8>, <&gce 0x1a9>, <&gce 0x1aa>, <&gce 0x1ab>,
++			     <&gce 0x121>, <&gce 0x122>, <&gce 0x124>, <&gce 0x125>;
++		iommus = <&iommu M4U_PORT_VDEC_MC_EXT>,
++			 <&iommu M4U_PORT_VDEC_UFO_EXT>,
++			 <&iommu M4U_PORT_VDEC_PP_EXT>,
++			 <&iommu M4U_PORT_VDEC_PRED_RD_EXT>,
++			 <&iommu M4U_PORT_VDEC_PRED_WR_EXT>,
++			 <&iommu M4U_PORT_VDEC_PPWRAP_EXT>,
++			 <&iommu M4U_PORT_VDEC_TILE_EXT>,
++			 <&iommu M4U_PORT_VDEC_VLD_EXT>,
++			 <&iommu M4U_PORT_VDEC_VLD2_EXT>,
++			 <&iommu M4U_PORT_VDEC_AVC_MV_EXT>,
++			 <&iommu M4U_PORT_VDEC_UFO_ENC_EXT>,
++			 <&iommu M4U_PORT_VDEC_RG_CTRL_DMA_EXT>;
++	};
++};
+-- 
+2.53.0
+

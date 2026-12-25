@@ -1,0 +1,64 @@
+From e86b95855aefa9b0f947e0fac3b609fcdb9cd071 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 12:38:32 +0400
+Subject: [PATCH] panfrost: bind MTK tiled detile sources with their linearized
+ height
+
+adjust_mtk_tiled_props() describes an imported MTK tiled plane as a
+linear image 512 bytes wide and extent_px.height rows tall, but the
+detile shader got images of the original height0: loads past height0
+rows of the linearized image were out of bounds and returned zero, so
+only the top ~290 lines (luma) and ~70 lines (chroma) of a 1080p
+frame were detiled.
+---
+ src/gallium/drivers/panfrost/pan_cmdstream.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/src/gallium/drivers/panfrost/pan_cmdstream.c b/src/gallium/drivers/panfrost/pan_cmdstream.c
+index 0d45cc9..70b707b 100644
+--- a/src/gallium/drivers/panfrost/pan_cmdstream.c
++++ b/src/gallium/drivers/panfrost/pan_cmdstream.c
+@@ -4040,6 +4040,7 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info
+ 
+    /* We're not supposed to create views with a format whose size doesn't match
+     * the image format. */
++   unsigned y_src_h0 = 0, uv_src_h0 = 0;
+    struct panfrost_resource y_src_save;
+    struct panfrost_resource uv_src_save;
+    struct panfrost_resource y_dst_save;
+@@ -4074,6 +4075,21 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info
+          DIV_ROUND_UP(uv_src->height0, 16);
+    }
+ 
++   /* The tiled sources are described as linear images of
++    * extent_px.height rows (see adjust_mtk_tiled_props), much taller than
++    * height0: bind them with that height, or every load past height0 rows
++    * of the linearized image is out of bounds and reads zero (only the
++    * top of a 1080p frame was detiled). The consts above need the real
++    * height0; panfrost_resource_restore_format() puts it back. */
++   y_src_h0 = y_src ? y_src->height0 : 0;
++   uv_src_h0 = uv_src ? uv_src->height0 : 0;
++   if (y_src)
++      y_src->height0 = MAX2(y_src->height0,
++                            pan_resource(y_src)->image.props.extent_px.height);
++   if (uv_src)
++      uv_src->height0 = MAX2(uv_src->height0,
++                             pan_resource(uv_src)->image.props.extent_px.height);
++
+    image[0].resource = y_src;
+    image[0].format = PIPE_FORMAT_R8G8B8A8_UINT;
+    image[0].shader_access = image[0].access = PIPE_IMAGE_ACCESS_READ;
+@@ -4152,6 +4168,10 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info
+    pipe->set_constant_buffer(pipe, MESA_SHADER_COMPUTE, 0, &saved_const);
+ 
+ out_restore_res:
++   if (y_src && y_src_h0)
++      y_src->height0 = y_src_h0;
++   if (uv_src && uv_src_h0)
++      uv_src->height0 = uv_src_h0;
+    panfrost_resource_restore_format(pan_resource(y_src), &y_src_save);
+    panfrost_resource_restore_format(pan_resource(uv_src), &uv_src_save);
+    panfrost_resource_restore_format(pan_resource(y_dst), &y_dst_save);
+-- 
+2.53.0
+

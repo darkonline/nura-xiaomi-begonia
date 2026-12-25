@@ -8,7 +8,6 @@ Add the audio front end as a child of audsys (IRQ, clocks and pin
 states taken from the stock begonia device tree) and enable it on
 begonia together with the MT6785-MT6359 sound card.  The microphones
 are analog AC-coupled.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 114 ++++++++++++++++++
  arch/arm64/boot/dts/mediatek/mt6785.dtsi      |  90 ++++++++++++++

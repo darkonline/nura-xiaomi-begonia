@@ -8,7 +8,6 @@ CAMSV dumps the raw Bayer stream of a SENINF CSI-2 receiver to memory.
 Handle CSI port 2 (CSI2A+B, D-PHY, two lanes) -> SENINF5 -> CAMSV0 with
 a single video node (MC-centric) linked to the sensor, a queue-mode
 frame buffer controller ring and vb2 dma-contig buffers via the IOMMU.
-
 ---
  drivers/media/platform/mediatek/Kconfig       |    1 +
  drivers/media/platform/mediatek/Makefile      |    1 +

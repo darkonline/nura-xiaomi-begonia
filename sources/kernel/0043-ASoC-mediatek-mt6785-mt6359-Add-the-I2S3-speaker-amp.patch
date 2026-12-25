@@ -8,7 +8,6 @@ The loud speaker amplifier (NXP TFA9874 on the stock begonia) is fed from
 I2S3 at S32_LE, as in the stock machine driver.  The codec comes from the
 mediatek,speaker-codec phandle; without it the link plays into the dummy
 codec.
-
 ---
  sound/soc/mediatek/mt6785/mt6785-mt6359.c | 44 +++++++++++++++++++++++
  1 file changed, 44 insertions(+)

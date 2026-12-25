@@ -12,7 +12,6 @@ fields and inverts these controls.
 
 Invert them; the custom get() returns the cached register value, so
 convert it back to a control index there.
-
 ---
  sound/soc/codecs/mt6359.c | 28 ++++++++++++++++++++--------
  1 file changed, 20 insertions(+), 8 deletions(-)

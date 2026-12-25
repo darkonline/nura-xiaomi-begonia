@@ -1,0 +1,51 @@
+#!/bin/sh
+# begonia: prefer the saved Wi-Fi profile with the higher autoconnect-priority
+# (e.g. the 5 GHz SSID of the home router) even when NetworkManager has already
+# connected to another one.
+#
+# NetworkManager auto-activates ~1.5 s after the first scan; 5 GHz channels are
+# scanned passively (DFS / world region before begonia-regdom), so the first
+# results often hold only the 2.4 GHz SSID and NM never switches afterwards.
+# 24.12.2026: 2.4 GHz gave 12 Mbit/s, 5 GHz 140-150 Mbit/s (iperf3, same AP).
+#
+# 20 s after wlan0 comes up, if a saved profile with a higher priority and
+# autoconnect=yes is visible with signal >= 60 %, switch to it. If it fails,
+# NM falls back to the old profile by itself.
+# Disable: touch /etc/begonia-wifi-prefer.off
+[ -e /etc/begonia-wifi-prefer.off ] && exit 0
+case "$1" in
+check) ;;
+wlan0)
+	[ "$2" = up ] || exit 0
+	systemd-run --no-block --quiet --collect --on-active=20 \
+		--unit=begonia-wifi-prefer "$0" check 2>/dev/null
+	exit 0 ;;
+*) exit 0 ;;
+esac
+
+cur=$(nmcli -g GENERAL.CONNECTION dev show wlan0 2>/dev/null)
+[ -n "$cur" ] || exit 0
+[ "$(nmcli -g 802-11-wireless.mode con show "$cur" 2>/dev/null)" = infrastructure ] || exit 0
+curprio=$(nmcli -g connection.autoconnect-priority con show "$cur" 2>/dev/null)
+best= bestprio=${curprio:-0}
+# visible networks: SIGNAL:SSID (SSID last, may contain ':')
+nmcli -t -e no -f SIGNAL,SSID dev wifi list --rescan no 2>/dev/null > /run/begonia-wifi-prefer.scan
+nmcli -t -e no -f NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY con show 2>/dev/null |
+while IFS= read -r l; do
+	prio=${l##*:}; l=${l%:*}; ac=${l##*:}; l=${l%:*}
+	type=${l##*:}; name=${l%:*}
+	[ "$type" = 802-11-wireless ] && [ "$ac" = yes ] && [ "$name" != "$cur" ] || continue
+	[ "$prio" -gt "$bestprio" ] 2>/dev/null || continue
+	ssid=$(nmcli -g 802-11-wireless.ssid con show "$name" 2>/dev/null)
+	sig=$(awk -F: -v s="$ssid" '{n=$1; sub(/^[^:]*:/, ""); if ($0 == s && n > m) m = n} END {print m + 0}' \
+		/run/begonia-wifi-prefer.scan)
+	[ "$sig" -ge 60 ] || continue
+	echo "$prio $name"
+done | sort -rn | head -1 > /run/begonia-wifi-prefer.best
+rm -f /run/begonia-wifi-prefer.scan
+read -r prio best < /run/begonia-wifi-prefer.best 2>/dev/null
+rm -f /run/begonia-wifi-prefer.best
+[ -n "$best" ] || exit 0
+echo "begonia-wifi-prefer: $cur -> $best (priority $curprio -> $prio)"
+nmcli con up "$best" >/dev/null 2>&1 || echo "begonia-wifi-prefer: $best failed, NM keeps $cur"
+exit 0

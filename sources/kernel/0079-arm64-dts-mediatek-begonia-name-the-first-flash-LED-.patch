@@ -8,7 +8,6 @@ Plasma Mobile's (and Phosh's) flashlight toggle looks for LEDs named
 *:torch or *:flash; with function-enumerator the two LEDs were
 white:flash-1 and white:flash-2 and the toggle found none. Keep the
 enumerator only on the second LED.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)

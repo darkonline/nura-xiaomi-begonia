@@ -7,7 +7,6 @@ The MT6397 MFD core registers the ACCDET cell as "mt6359-accdet" with
 of_compatible "mediatek,mt6359-accdet", but the driver is called
 "pmic-codec-accdet" and has no match table, so it never bound and the
 module was never loaded automatically.
-
 ---
  sound/soc/codecs/mt6359-accdet.c | 18 ++++++++++++++++++
  1 file changed, 18 insertions(+)

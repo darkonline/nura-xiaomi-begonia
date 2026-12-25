@@ -6,7 +6,6 @@ Subject: [PATCH 72/72] arm64: dts: mediatek: begonia: drop slew-rate from the
 
 MT6785 pinctrl has no slew-rate register: every state switch logged
 "pin_config_group_set op failed for group 74".
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 3 ---
  1 file changed, 3 deletions(-)

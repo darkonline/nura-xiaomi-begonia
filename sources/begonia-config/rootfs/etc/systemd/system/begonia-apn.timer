@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a new SIM's LTE attach APN (begonia)
+
+[Timer]
+# SIMs are swapped at run time too (the modem notices by itself)
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

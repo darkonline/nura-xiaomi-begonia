@@ -7,7 +7,6 @@ Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Switch I2S3 pins
 Give the sound node the stock aud_gpio_i2s3_off/on states instead of a
 default state on the amplifier, so the pins follow the I2S3 DAI and the
 AFE stops logging "gpio type 15 not prepared" on every stream.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 20 ++++++++++++++-----
  1 file changed, 15 insertions(+), 5 deletions(-)

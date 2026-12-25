@@ -10,7 +10,6 @@ With the supplies switched off as unused, attaching the modem device to
 its power domain (done by the driver core before probe) fails waiting
 for the power acknowledge and leaves the domain half on with the buck
 isolation released.  Keep both supplies always on, as in stock.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 4 ++++
  1 file changed, 4 insertions(+)

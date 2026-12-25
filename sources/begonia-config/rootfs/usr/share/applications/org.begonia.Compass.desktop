@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Compass
+Name[ru]=Компас
+Comment=Magnetic compass
+Comment[ru]=Магнитный компас
+Exec=/usr/lib/qt6/bin/qmlscene /usr/share/begonia-compass/main.qml
+Icon=org.begonia.Compass
+Categories=Utility;
+X-KDE-FormFactor=handset;tablet;desktop;

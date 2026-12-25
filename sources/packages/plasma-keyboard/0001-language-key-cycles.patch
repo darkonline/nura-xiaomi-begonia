@@ -1,0 +1,17 @@
+From: build <build@localhost>
+Subject: [PATCH] breeze style: language key switches to the next language
+
+The globe key showed a popup list of languages; without the list
+Qt VirtualKeyboard cycles through the active languages, as on iOS.
+---
+--- a/src/styles/breeze/style.qml	2026-12-01 11:45:02.000000000 +0400
++++ b/src/styles/breeze/style.qml	2026-12-25 11:10:52.567011871 +0400
+@@ -929,7 +929,7 @@
+ 
+     popupListRemove: Transition {}
+ 
+-    languagePopupListEnabled: true
++    languagePopupListEnabled: false
+ 
+     languageListDelegate: SelectionListItem {
+         id: languageListItem

@@ -9,7 +9,6 @@ from CAMTG5 (univpll_192m_d8), reset GPIO197, PDN GPIO115 held high,
 AVDD 2.8 V / DVDD 1.2 V from discrete LDOs enabled by GPIO195, DOVDD
 VCAMIO 1.8 V; 2 CSI-2 lanes. Values from the stock DT and imgsensor
 power sequence. No CSI receiver yet: only the sensor probe (chip id).
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 81 +++++++++++++++++++
  1 file changed, 81 insertions(+)

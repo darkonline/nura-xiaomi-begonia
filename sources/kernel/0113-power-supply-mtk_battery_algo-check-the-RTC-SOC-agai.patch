@@ -1,0 +1,103 @@
+From 1618bc8c850da8f3f95244608457cc9a9adb2a95 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Thu, 24 Dec 2026 22:59:48 +0400
+Subject: [PATCH] power: supply: mtk_battery_algo: check the RTC SOC against
+ LK's OCV at boot
+
+The SOC kept in the RTC was taken at every boot without looking at the
+battery voltage (stock did that in its closed daemon): once wrong it
+stayed wrong (soc 36 % at an OCV of ~4.06 V, ~70 % by the profile).
+Estimate the OCV from LK's swocv voltage/current and the profile
+resistance; when it differs from the OCV of the stored SOC by more than
+swocv_oldocv_diff_emb (stock 100 mV), restart soc and ui from it.
+---
+ drivers/power/supply/mtk_battery_algo.c | 56 +++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index 56f46f3f2..f74569347 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -4,6 +4,7 @@
+  * Author Wy Chuang<wy.chuang@mediatek.com>
+  */
+ 
++#include <linux/math64.h>
+ #include "mtk_battery.h"
+ 
+ #define CAR_MIN_GAP 15
+@@ -1190,6 +1191,38 @@ void fgr_update_c_dod(struct mtk_battery *gm)
+ /* 0.01 % units: restart ui_soc from soc when it is this far below */
+ #define UI_BEHIND_MAX	500
+ 
++/*
++ * Open-circuit voltage estimated from LK's boot measurement (atag
++ * fg_swocv_v / fg_swocv_i, 0.1 mV / 0.1 mA, discharge negative) with the
++ * battery resistance of the profile at that voltage (0.1 mOhm).
++ * Returns 0 when there is no usable measurement.
++ */
++static int fg_lk_ocv_estimate(struct mtk_battery *gm)
++{
++	struct fuelgauge_profile_struct *profile_p;
++	int i, size, r, ocv;
++
++	if (gm->ptim_lk_v <= 30000 || gm->ptim_lk_v >= 45000)
++		return 0;
++	/* above 3 A the IR estimate is too uncertain */
++	if (gm->ptim_lk_i > 30000 || gm->ptim_lk_i < -30000)
++		return 0;
++
++	profile_p = fg_get_profile(gm, gm->fg_table_cust_data.temperature_tb1);
++	if (profile_p == NULL)
++		return 0;
++	size = fg_get_saddles(gm);
++	for (i = 0; i < size - 1; i++)
++		if (profile_p[i].voltage <= gm->ptim_lk_v)
++			break;
++	r = profile_p[i].resistance;
++
++	ocv = gm->ptim_lk_v - (int)div_s64((s64)gm->ptim_lk_i * r, 10000);
++	if (ocv <= 30000 || ocv >= 45000)
++		return 0;
++	return ocv;
++}
++
+ void fgr_dod_init(struct mtk_battery *gm)
+ {
+ 	int init_swocv = get_ptim_vbat(gm);
+@@ -1237,9 +1270,32 @@ void fgr_dod_init(struct mtk_battery *gm)
+ 			algo->ui_d0_soc, algo->rtc_ui_soc,
+ 			con0_soc, con0_uisoc);
+ 	} else {
++		int lk_ocv = fg_lk_ocv_estimate(gm);
++		int rtc_ocv = SOC_to_OCV_c(gm, UNIT_TRANS_100 * con0_soc);
++
+ 		algo->ui_d0_soc = algo->rtc_ui_soc;
+ 		algo->fg_c_d0_soc = UNIT_TRANS_100 * con0_soc;
+ 
++		/*
++		 * The SOC kept in the RTC is never checked against the battery
++		 * voltage (in stock that was the closed fuel gauge daemon), so
++		 * once wrong it stays wrong over any number of reboots (seen:
++		 * soc 36 % with an OCV of ~4.06 V, ~70 % by the profile). When
++		 * the OCV estimated from LK's measurement differs from the
++		 * OCV of the stored SOC by more than swocv_oldocv_diff_emb
++		 * (stock 100 mV), restart soc and ui from the voltage.
++		 */
++		if (lk_ocv && abs(lk_ocv - rtc_ocv) > pdata->swocv_oldocv_diff_emb) {
++			int ocv_soc = OCV_to_SOC_c(gm, lk_ocv);
++
++			bm_err(gm, "[%s] rtc soc %d (ocv %d) vs lk ocv %d (v %d i %d): soc = %d\n",
++			       __func__, con0_soc, rtc_ocv, lk_ocv,
++			       gm->ptim_lk_v, gm->ptim_lk_i, ocv_soc);
++			algo->fg_c_d0_soc = ocv_soc;
++			algo->ui_d0_soc = ocv_soc;
++			algo->rtc_ui_soc = ocv_soc;
++		}
++
+ 		/*
+ 		 * While discharging, ui_soc only moves in proportion to soc
+ 		 * (fgr_update_uisoc_threshold), so a UI that fell behind the
+-- 
+2.53.0
+

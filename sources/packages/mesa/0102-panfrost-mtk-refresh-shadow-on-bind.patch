@@ -1,0 +1,90 @@
+From 664f6edc75480b9fd0b09e8682e1781727798ffd Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 11:56:10 +0400
+Subject: [PATCH] panfrost: detile an imported MTK buffer again when it is
+ bound
+
+The linear shadow copy of an imported MTK tiled buffer was made only
+when the first sampler view was created. A V4L2 decoder writes the
+next frames into the same dmabuf and GStreamer keeps the EGLImage, so a
+video stayed on its first frame. Refresh the shadow in
+set_sampler_views().
+---
+ src/gallium/drivers/panfrost/pan_context.c  |  3 ++
+ src/gallium/drivers/panfrost/pan_resource.c | 31 +++++++++++++++++++++
+ src/gallium/drivers/panfrost/pan_resource.h |  3 ++
+ 3 files changed, 37 insertions(+)
+
+diff --git a/src/gallium/drivers/panfrost/pan_context.c b/src/gallium/drivers/panfrost/pan_context.c
+index 40bb087..c0e1b73 100644
+--- a/src/gallium/drivers/panfrost/pan_context.c
++++ b/src/gallium/drivers/panfrost/pan_context.c
+@@ -360,6 +360,9 @@ panfrost_set_sampler_views(struct pipe_context *pctx,
+       if (view)
+          new_nr = p + 1;
+ 
++      if (view && view->texture && view->target != PIPE_BUFFER)
++         panfrost_mtk_refresh_shadow(ctx, pan_resource(view->texture));
++
+       if (view && view->target == PIPE_BUFFER)
+          BITSET_SET(ctx->texture_buffer[shader].mask, p);
+       else
+diff --git a/src/gallium/drivers/panfrost/pan_resource.c b/src/gallium/drivers/panfrost/pan_resource.c
+index bc3f251..b985f16 100644
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1901,6 +1901,37 @@ pan_resource_modifier_convert(struct panfrost_context *ctx,
+    }
+ }
+ 
++/* An imported MTK tiled buffer is sampled through a linear shadow copy that
++ * is made when the first sampler view is created. The producer (a V4L2
++ * decoder) keeps writing new frames into the same buffer and clients such as
++ * GStreamer keep the EGLImage, so detile again whenever the texture is bound:
++ * without this a video stays on its first frame. */
++void
++panfrost_mtk_refresh_shadow(struct panfrost_context *ctx,
++                            struct panfrost_resource *rsrc)
++{
++   struct panfrost_resource *shadow = rsrc->shadow_image;
++
++   if (!shadow || !drm_is_mtk_tiled(rsrc->modifier) || ctx->in_mtk_detile)
++      return;
++
++   struct pipe_blit_info blit = {
++      .dst.resource = &shadow->base,
++      .dst.format = shadow->base.format,
++      .src.resource = &rsrc->base,
++      .src.format = rsrc->base.format,
++      .mask = util_format_get_mask(shadow->base.format),
++      .filter = PIPE_TEX_FILTER_NEAREST,
++   };
++   u_box_3d(0, 0, 0, rsrc->base.width0, rsrc->base.height0, 1, &blit.dst.box);
++   blit.src.box = blit.dst.box;
++
++   pan_screen(ctx->base.screen)->vtbl.mtk_detile(ctx, &blit);
++   panfrost_flush_writer(ctx, shadow, "MTK shadow refresh");
++   perf_debug(ctx, "MTK shadow refreshed (%ux%u)", rsrc->base.width0,
++              rsrc->base.height0);
++}
++
+ /* Validate that an AFBC/AFRC resource may be used as a particular format. If it
+  * may not, decompress it on the fly. Failure to do so can produce wrong results
+  * or invalid data faults when sampling or rendering to AFBC */
+diff --git a/src/gallium/drivers/panfrost/pan_resource.h b/src/gallium/drivers/panfrost/pan_resource.h
+index 8ee8b42..e5023cc 100644
+--- a/src/gallium/drivers/panfrost/pan_resource.h
++++ b/src/gallium/drivers/panfrost/pan_resource.h
+@@ -208,6 +208,9 @@ void pan_resource_modifier_convert(struct panfrost_context *ctx,
+                                    struct panfrost_resource *rsrc,
+                                    uint64_t modifier, bool copy_resource,
+                                    const char *reason);
++void panfrost_mtk_refresh_shadow(struct panfrost_context *ctx,
++                                  struct panfrost_resource *rsrc);
++
+ void pan_resource_modifier_legalize(struct panfrost_context *ctx,
+                                     struct panfrost_resource *rsrc,
+                                     enum pipe_format format, bool write,
+-- 
+2.53.0
+

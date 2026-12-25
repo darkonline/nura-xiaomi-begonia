@@ -1,0 +1,56 @@
+From 09e09fb5af973113931700b855c790f6c24225dc Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:14:55 +0400
+Subject: [PATCH] media: mediatek: camsv: list the 16-bit formats whenever a
+ sensor of the node can use them
+
+ENUM_FMT without a media bus code listed the 16-bit formats only when the
+enabled link's sensor runs one pixel per clock. libcamera caches that list
+when it opens the video node, so after a main-camera session (two pixels
+per clock) the next camera could not get its 14-bit format ('Unable to
+configure capture in 1296x972-<INVALID>'). Without a code, list what any
+sensor of the node can use; with a code, and in S_FMT and STREAMON, the
+enabled link is still checked.
+---
+ .../platform/mediatek/camsv/mtk_camsv_mt6785.c | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index b3c657db1..3d0aefe3a 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -925,6 +925,17 @@ static bool camsv_wide_ok(struct camsv_ch *h)
+ 	return ok;
+ }
+ 
++/* may any sensor of the node use the 16-bit output? */
++static bool camsv_wide_any(struct camsv_ch *h)
++{
++	struct mtk_camsv *c = h->c;
++
++	for (unsigned int i = 0; i < c->nsrc; i++)
++		if ((c->src[i].chmask & BIT(h->id)) && !c->src[i].pixmode)
++			return true;
++	return false;
++}
++
+ static void camsv_try_fmt(struct camsv_ch *h, struct v4l2_pix_format *pix)
+ {
+ 	const struct camsv_fmt *cf = camsv_find_fourcc(pix->pixelformat);
+@@ -952,7 +963,12 @@ static int camsv_querycap(struct file *file, void *fh, struct v4l2_capability *c
+ static int camsv_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
+ {
+ 	struct camsv_ch *h = video_drvdata(file);
+-	bool wide = camsv_wide_ok(h);
++	/*
++	 * Without a media bus code list every format some sensor of the node
++	 * can use: libcamera caches that list when it opens the node, whatever
++	 * link is enabled then (S_FMT and STREAMON still check the linked one).
++	 */
++	bool wide = f->mbus_code ? camsv_wide_ok(h) : camsv_wide_any(h);
+ 	unsigned int i, n = 0;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(camsv_fmts); i++) {
+-- 
+2.53.0
+

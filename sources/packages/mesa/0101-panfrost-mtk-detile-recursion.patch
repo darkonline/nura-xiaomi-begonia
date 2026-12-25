@@ -1,0 +1,63 @@
+From 65333fe28c7843076f877b9c2f19119f97005f6a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 10:52:11 +0400
+Subject: [PATCH] panfrost: do not detile the MTK detile shader's own sources
+
+panfrost_mtk_detile_compute() binds the MTK tiled source planes as
+shader images; panfrost_set_shader_images() converted every MTK tiled
+image first, which called the detile again: endless recursion and a
+stack overflow when a GL client samples an imported MM21 dmabuf
+(GStreamer v4l2 decoders on MediaTek, e.g. GNOME Showtime).
+---
+ src/gallium/drivers/panfrost/pan_cmdstream.c | 5 +++++
+ src/gallium/drivers/panfrost/pan_context.c   | 2 +-
+ src/gallium/drivers/panfrost/pan_context.h   | 3 +++
+ 3 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/panfrost/pan_cmdstream.c b/src/gallium/drivers/panfrost/pan_cmdstream.c
+index 926aa09..0d45cc9 100644
+--- a/src/gallium/drivers/panfrost/pan_cmdstream.c
++++ b/src/gallium/drivers/panfrost/pan_cmdstream.c
+@@ -4110,7 +4110,12 @@ panfrost_mtk_detile_compute(struct panfrost_context *ctx, struct pipe_blit_info
+       goto out_restore_res;
+    }
+ 
++   /* The sources are MTK tiled on purpose: the shader reads them raw.
++    * Without this set_shader_images() detiles them first, which calls
++    * this function again (endless recursion, stack overflow). */
++   ctx->in_mtk_detile = true;
+    pipe->set_shader_images(pipe, MESA_SHADER_COMPUTE, 0, 4, 0, image);
++   ctx->in_mtk_detile = false;
+ 
+    /* launch the compute shader */
+    struct pan_mod_convert_shader_data *shader =
+diff --git a/src/gallium/drivers/panfrost/pan_context.c b/src/gallium/drivers/panfrost/pan_context.c
+index b2eb81a..40bb087 100644
+--- a/src/gallium/drivers/panfrost/pan_context.c
++++ b/src/gallium/drivers/panfrost/pan_context.c
+@@ -245,7 +245,7 @@ panfrost_set_shader_images(struct pipe_context *pctx,
+       /* Images don't work with AFBC/AFRC/tiled, since they require
+        * pixel-level granularity */
+       if (drm_is_afbc(rsrc->modifier) || drm_is_afrc(rsrc->modifier) ||
+-          drm_is_mtk_tiled(rsrc->modifier)) {
++          (drm_is_mtk_tiled(rsrc->modifier) && !ctx->in_mtk_detile)) {
+          pan_resource_modifier_convert(
+             ctx, rsrc, DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED, true,
+             "Shader image");
+diff --git a/src/gallium/drivers/panfrost/pan_context.h b/src/gallium/drivers/panfrost/pan_context.h
+index fdb750b..78640ab 100644
+--- a/src/gallium/drivers/panfrost/pan_context.h
++++ b/src/gallium/drivers/panfrost/pan_context.h
+@@ -124,6 +124,9 @@ struct panfrost_context {
+    /* Gallium context */
+    struct pipe_context base;
+ 
++   /* Set while the MTK detile compute shader binds its tiled sources */
++   bool in_mtk_detile;
++
+    /* Context flags */
+    unsigned flags;
+ 
+-- 
+2.53.0
+

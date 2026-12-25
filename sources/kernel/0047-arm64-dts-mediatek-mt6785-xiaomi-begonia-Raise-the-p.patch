@@ -7,7 +7,6 @@ Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Raise the
 The proximity channel reads 78-80 uncovered and 193-199 covered by a
 palm; a near level of 100 leaves little margin for a screen protector or
 dirt.  Use the midpoint, 140.
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

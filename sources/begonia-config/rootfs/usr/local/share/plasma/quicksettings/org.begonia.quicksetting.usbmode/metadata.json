@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "KPackage/GenericQML",
+    "KPlugin": {
+        "Description": "Choose the USB connection mode",
+        "Description[ru]": "Выбор режима USB-подключения",
+        "Icon": "drive-removable-media-usb-pendrive",
+        "Id": "org.begonia.quicksetting.usbmode",
+        "License": "GPL-2.0+",
+        "Name": "USB mode",
+        "Name[ru]": "Режим USB"
+    }
+}

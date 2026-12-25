@@ -9,7 +9,6 @@ sleep, and every system suspend failed with "ip sleep failed" (EBUSY).
 Treat USB_ROLE_NONE as device mode with the controller stopped; it is
 started when the cable is attached (USB_ROLE_DEVICE), as the vendor
 kernel does on its cable events. Start in that state at probe.
-
 ---
  drivers/usb/mtu3/mtu3_dr.c | 36 ++++++++++++++++++++++++++++++------
  1 file changed, 30 insertions(+), 6 deletions(-)

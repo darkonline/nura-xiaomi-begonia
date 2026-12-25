@@ -9,7 +9,6 @@ the device's bus resumed: the MT6360 indicator under ledtrig-pattern
 hit 'i2c i2c-3: Transfer while suspended' and a WARN in
 __i2c_smbus_xfer on every wakeup. A freezable workqueue holds that work
 until devices have resumed.
-
 ---
  drivers/leds/led-class.c | 9 ++++++++-
  1 file changed, 8 insertions(+), 1 deletion(-)

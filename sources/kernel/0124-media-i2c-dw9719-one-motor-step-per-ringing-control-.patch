@@ -1,0 +1,63 @@
+From 643289aa75743ccac64b14c1bf27bf9416199f97 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 17:28:07 +0400
+Subject: [PATCH] media: i2c: dw9719: one motor step per ringing-control period
+
+A value written while SAC4 is still settling (vcm_freq 0x60, ~10 ms)
+restarts it and the lens clicks: 32 codes every 1 ms clicked on every
+512 -> 150 move (+15..24 dB over the background at the phone's own
+microphone), 32 codes every 12 ms stayed at the background.
+---
+ drivers/media/i2c/dw9719.c | 24 +++++++++++++-----------
+ 1 file changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index 759c7487c..f7a8a943f 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -183,29 +183,31 @@ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
+ 
+ /*
+  * Move the lens without audible clicks: a large step of the motor current
+- * throws the lens against its end stops. Limit the speed (as the vendor
+- * camera HAL does), slower still near the resting position.
++ * throws the lens against its end stops, and a new value written while the
++ * chip's ringing control (SAC4, vcm_freq 0x60 as the vendor driver: about
++ * 10 ms) is still settling restarts it, which clicks just as well. Measured
++ * with the phone's microphone (begonia, 2026-12-25, 16 moves each): 32
++ * codes every 1 ms clicked on every 512 -> 150 move (+15 dB, up to +24 dB),
++ * 32 codes every 12 ms never rose above the background.
+  */
+ #define DW9719_MOVE_STEP	32
+-#define DW9719_LAND_ZONE	160
+-#define DW9719_LAND_STEP	8
++#define DW9719_SAC_SETTLE_US	12000
+ 
+ static int dw9719_move(struct dw9719_device *dw9719, s32 target)
+ {
+ 	int ret = 0;
+ 
+ 	while (dw9719->pos != target && !ret) {
+-		int pos = dw9719->pos, step;
++		int pos = dw9719->pos;
+ 
+-		step = abs(pos - (int)dw9719->rest) < DW9719_LAND_ZONE ?
+-			DW9719_LAND_STEP : DW9719_MOVE_STEP;
+-		if (abs(target - pos) <= step) {
++		if (abs(target - pos) <= DW9719_MOVE_STEP) {
+ 			ret = dw9719_t_focus_abs(dw9719, target);
+ 			break;
+ 		}
+-		ret = dw9719_t_focus_abs(dw9719, target > pos ? pos + step :
+-							      pos - step);
+-		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
++		ret = dw9719_t_focus_abs(dw9719, target > pos ?
++					 pos + DW9719_MOVE_STEP :
++					 pos - DW9719_MOVE_STEP);
++		usleep_range(DW9719_SAC_SETTLE_US, DW9719_SAC_SETTLE_US + 500);
+ 	}
+ 	return ret;
+ }
+-- 
+2.53.0
+

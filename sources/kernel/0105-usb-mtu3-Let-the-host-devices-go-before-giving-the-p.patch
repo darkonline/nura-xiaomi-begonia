@@ -1,0 +1,85 @@
+From d0d84ad13e95c49c2744b9f0654442e05a07ae65 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 14:11:35 +0400
+Subject: [PATCH] usb: mtu3: Let the host devices go before giving the port to
+ the device MAC
+
+When the role switches from host while a device was attached (cable
+unplugged), the port was handed to the device MAC at once, while the USB
+core was still tearing the device down. A command the xHC got for that
+slot afterwards never completed: "Abort failed to stop command ring",
+"HC died", and no USB host until a reboot (seen unplugging a USB
+headset). Turn VBUS off, wait up to 2 s until no device is left on the
+xHC, then switch the port.
+---
+ drivers/usb/mtu3/mtu3_dr.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/drivers/usb/mtu3/mtu3_dr.c b/drivers/usb/mtu3/mtu3_dr.c
+index f32749f47..6f4d9551b 100644
+--- a/drivers/usb/mtu3/mtu3_dr.c
++++ b/drivers/usb/mtu3/mtu3_dr.c
+@@ -8,6 +8,8 @@
+  */
+ 
+ #include <linux/string_choices.h>
++#include <linux/delay.h>
++#include <linux/usb.h>
+ #include "mtu3.h"
+ #include "mtu3_dr.h"
+ #include "mtu3_debug.h"
+@@ -84,6 +86,35 @@ static void switch_port_to_host(struct ssusb_mtk *ssusb)
+ 	toggle_opstate(ssusb);
+ }
+ 
++static int ssusb_host_child_fn(struct usb_device *udev, void *data)
++{
++	struct device *ctrl = udev->bus->controller;
++
++	/* a device (not a root hub) on the xHC under this SSUSB block */
++	return udev->parent && ctrl && ctrl->parent == data;
++}
++
++/*
++ * Before the port goes to the device MAC, let the USB core finish with the
++ * devices that were on it: a command the xHC gets for a slot after its port
++ * was switched away never completes ("Abort failed to stop command ring",
++ * "HC died"), as happened when a USB headset was unplugged.
++ */
++static void ssusb_host_wait_detach(struct ssusb_mtk *ssusb)
++{
++	int i;
++
++	for (i = 0; i < 100; i++) {
++		if (!usb_for_each_dev(ssusb->dev, ssusb_host_child_fn))
++			break;
++		msleep(20);
++	}
++	if (i == 100)
++		dev_warn(ssusb->dev, "host devices still attached, switching anyway\n");
++	else if (i)
++		msleep(50);	/* the slot is disabled after the device is gone */
++}
++
+ static void switch_port_to_device(struct ssusb_mtk *ssusb)
+ {
+ 	u32 check_clk = 0;
+@@ -214,6 +245,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 		if (current_role == USB_ROLE_HOST) {
+ 			ssusb->is_host = false;
+ 			ssusb_set_vbus(otg_sx, 0);
++			ssusb_host_wait_detach(ssusb);
+ 			switch_port_to_device(ssusb);
+ 		}
+ 		mtu3_start(mtu);
+@@ -223,6 +255,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 		if (current_role == USB_ROLE_HOST) {
+ 			ssusb->is_host = false;
+ 			ssusb_set_vbus(otg_sx, 0);
++			ssusb_host_wait_detach(ssusb);
+ 			switch_port_to_device(ssusb);
+ 		} else {
+ 			mtu3_stop_on_detach(mtu);
+-- 
+2.53.0
+

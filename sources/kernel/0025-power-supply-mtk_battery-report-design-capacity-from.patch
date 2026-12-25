@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Sat, 12 Dec 2026 05:40:11 +0400
 Subject: [PATCH] power: supply: mtk_battery: report design capacity from the
  OCV profile
-
 ---
  drivers/power/supply/mtk_battery_manager.c | 18 ++++++++++++++++--
  1 file changed, 16 insertions(+), 2 deletions(-)

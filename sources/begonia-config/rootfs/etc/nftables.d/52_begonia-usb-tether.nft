@@ -1,0 +1,10 @@
+#!/usr/sbin/nft -f
+# USB tethering (usb-signaller "Tethering", NetworkManager ipv4.method shared):
+# the PC asks the phone's dnsmasq for DNS. Forwarding from usb* is already
+# allowed by 51_usb_inet.nft, DHCP by 10_dhcp.nft.
+table inet filter {
+	chain input {
+		iifname "usb*" udp dport 53 accept comment "USB tethering DNS"
+		iifname "usb*" tcp dport 53 accept comment "USB tethering DNS over TCP"
+	}
+}

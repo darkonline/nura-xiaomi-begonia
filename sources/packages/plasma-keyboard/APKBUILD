@@ -1,0 +1,64 @@
+# begonia: Alpine 3.25-stable community/plasma-keyboard + 0001 (globe key cycles languages, as on iOS) + 0002 (word suggestions)
+# The group tag is just to easily find this APKBUILD by some scripts for automation
+# group=kde-plasma
+maintainer="team/kde <bribbers@disroot.org>"
+pkgname=plasma-keyboard
+pkgver=6.8.4
+pkgrel=51
+# armhf blocked by qt6-qtdeclarative
+arch="all !armhf"
+url="https://invent.kde.org/plasma/plasma-keyboard"
+pkgdesc="Virtual keyboard for Qt-based desktops"
+license="(GPL-2.0-only OR GPL-3.0-only) AND (LGPL-2.1-only OR LGPL-3.0-only)"
+makedepends="
+	extra-cmake-modules
+	kcmutils-dev
+	kcoreaddons-dev
+	ki18n-dev
+	libplasma-dev
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	qt6-qtdeclarative-private-dev
+	qt6-qtvirtualkeyboard-dev
+	qt6-qtwayland-dev
+	samurai
+	wayland-dev
+	wayland-protocols
+	"
+subpackages="$pkgname-lang"
+
+case "$pkgver" in
+	*.*.9*) _rel=unstable;;
+	*) _rel=stable;;
+esac
+
+# strip fourth version component for source URL
+case "$pkgver" in
+	*.*.*.*) _pkgver="${pkgver%.*}" ;;
+	*) _pkgver="$pkgver" ;;
+esac
+
+_repo_url="https://invent.kde.org/plasma/plasma-keyboard.git"
+source="https://download.kde.org/$_rel/plasma/$_pkgver/plasma-keyboard-$pkgver.tar.xz
+	0001-language-key-cycles.patch
+	0002-word-suggestions.patch
+	"
+options="!check" # No tests
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=MinSizeRel \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+sha512sums="
+efdd25e97997901aebcbbf93b54afb32bbbfa783f5176134ff6f3e35f1e56da3a82afc7529051a7373c126da2abd89b86c51ef3569e8c186bdbbc592051ca263  plasma-keyboard-6.8.4.tar.xz
+a0996ef941c03d09984df04043d64acb3ef57757400bf8950d0266ff3e1d0926ce2adc1062248a34bbfa70a1b49661c0bd85bf916ea12770af009b64651940f3  0001-language-key-cycles.patch
+b7c1210e4364203afc8aa394f8b41b56a008f7c1f7d7ec46c4c6ff82c7a47883ff40bac713716313bfe99303a8d0a51eb453ff6b4ef2055521163b9f3b5fde1f  0002-word-suggestions.patch
+"

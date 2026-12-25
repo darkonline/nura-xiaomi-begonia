@@ -19,7 +19,6 @@ optional, and the PERI_BUS DCM write of MT8192 is dropped.
 The machine driver binds the MT6359 PMIC codec on ADDA and ADDA_CH34
 (headphones, earpiece, line out, analog microphones) with the MTKAIF
 protocol 2 calibration.  The external speaker amplifier is not handled.
-
 ---
  sound/soc/mediatek/Kconfig                    |   21 +
  sound/soc/mediatek/Makefile                   |    1 +

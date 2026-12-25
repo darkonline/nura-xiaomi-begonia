@@ -1,0 +1,74 @@
+From e09cecc4274745abc1ef560b70801a758a12ec2a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 12:59:52 +0400
+Subject: [PATCH] AlpineApkBackend: resolve appstream:// URLs by AppStream
+ component id
+
+Featured, Most Popular (ODRS) and appstream:// links only resolved for
+org.kde.<package> ids, so the home page stayed nearly empty. Map every
+component id (with and without .desktop) to its package.
+---
+ .../AlpineApkBackend/AlpineApkBackend.cpp     | 26 +++++++++++++++++++
+ .../AlpineApkBackend/AlpineApkBackend.h       |  2 ++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
+index fdf65b5..5564586 100644
+--- a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
+@@ -182,6 +182,23 @@ void AlpineApkBackend::fillResourcesAndApplyAppStreamData()
+             }
+         }
+     }
++
++    // Featured, "Most Popular" (ODRS) and links use appstream://<component id>.
++    // Map every component id to its package so these resolve for any id,
++    // not only org.kde.<package>.
++    m_resourcesByAppstreamId.clear();
++    for (auto it = m_resources.cbegin(); it != m_resources.cend(); ++it) {
++        const AppStream::Component &comp = m_resourcesAppstreamData.value(it.key());
++        QString id = comp.id().toLower();
++        if (id.isEmpty()) {
++            continue;
++        }
++        m_resourcesByAppstreamId.insert(id, it.value());
++        if (id.endsWith(QLatin1String(".desktop"))) {
++            id.chop(8);
++            m_resourcesByAppstreamId.insert(id, it.value());
++        }
++    }
+ }
+ 
+ void AlpineApkBackend::reloadAppStreamMetadata()
+@@ -366,6 +383,15 @@ ResultsStream *AlpineApkBackend::findResourceByPackageName(const QUrl &searchUrl
+     // QUrl("appstream://org.kde.krita.desktop")
+     // smart workaround for appstream URLs - handle "featured" apps
+     if (searchUrl.scheme() == QLatin1String("appstream")) {
++        // component id from the AppStream data (QUrl lower-cases the host)
++        QString asId = (searchUrl.host().isEmpty() ? searchUrl.path() : searchUrl.host()).toLower();
++        result = m_resourcesByAppstreamId.value(asId);
++        if (!result && asId.endsWith(QLatin1String(".desktop"))) {
++            asId.chop(8);
++            result = m_resourcesByAppstreamId.value(asId);
++        }
++    }
++    if (!result && searchUrl.scheme() == QLatin1String("appstream")) {
+         // remove leading "org.kde."
+         QString pkgName = searchUrl.host();
+         if (pkgName.startsWith(QLatin1String("org.kde."))) {
+diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.h b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.h
+index 221732f..473eee4 100644
+--- a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.h
++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.h
+@@ -79,6 +79,8 @@ public:
+ private:
+     QHash<QString, AlpineApkResource *> m_resources;
+     QHash<QString, AppStream::Component> m_resourcesAppstreamData;
++    // lower-case AppStream component id (with and without ".desktop") -> resource
++    QHash<QString, AlpineApkResource *> m_resourcesByAppstreamId;
+     AlpineApkUpdater *m_updater;
+     AlpineApkReviewsBackend *m_reviews;
+     QtApk::Database m_apkdb;
+-- 
+2.53.0
+

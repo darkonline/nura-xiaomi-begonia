@@ -6,7 +6,6 @@ Subject: [PATCH 81/83] media: i2c: add Samsung S5K3T1 sensor driver
 One mode: 2592x1940 RAW10 (2x2 binned), 30 fps, four CSI-2 lanes, 24 MHz
 clock; register tables from the Xiaomi begonia vendor kernel
 (s5k3t1sunny_mipi_raw). Exposure, analogue gain, vblank, test pattern.
-
 ---
  drivers/media/i2c/Kconfig  |    9 +
  drivers/media/i2c/Makefile |    1 +

@@ -35,6 +35,7 @@ put 755 "$(bin "$W/tools/wmt_tool")" /usr/lib/begonia-wifi
 put 755 "$(bin "$W/tools/bt_bridge")" /usr/lib/begonia-wifi
 for u in begonia-wmt begonia-wifi begonia-bt; do put 644 "$W/dist/$u.service" /etc/systemd/system; done
 put 755 "$W/dist/50-begonia-wifi-powersave" /etc/NetworkManager/dispatcher.d
+put 755 "$W/dist/52-begonia-wifi-prefer" /etc/NetworkManager/dispatcher.d	# prefer the higher-priority saved SSID (5 GHz)
 # GNSS: stock mnld in a chroot (/var/lib/begonia-gps/root, made by
 # begonia-gps/make-root.sh from the backup, not deployed here) + NMEA socket
 G=$S/begonia-gps
@@ -43,6 +44,24 @@ put 755 "$G/logdw.py" /usr/lib/begonia-gps
 put 755 "$G/begonia-gnssd.py" /usr/lib/begonia-gps
 for u in begonia-mnld.service begonia-gnss.service; do put 644 "$G/dist/$u" /etc/systemd/system; done
 put 644 "$G/dist/90-begonia-gnss.conf" /etc/geoclue/conf.d
+# Video decoder: stock vpud in a chroot (/var/lib/begonia-vpud/root, made by
+# begonia-vcodec/make-vpud-root.sh from the backup, not deployed here)
+V=$S/begonia-vcodec
+put 755 "$V/dist/begonia-vpud.sh" /usr/lib/begonia-vpud
+put 644 "$V/dist/begonia-vpud.service" /etc/systemd/system
+# Fingerprint (FPC1511): fpcd runs the stock FPC TA (imported from vendor by
+# begonia-import) and serves the libfprint driver begonia_fpc over a socket
+P=$S/begonia-fp
+[ "$P/fpcd" -nt "$P/fpcd.c" ] && [ "$P/fpcd" -nt "$P/fpc_run.c" ] ||
+	arm-linux-gnueabihf-gcc -O2 -marm -static -Wall -Wno-unused-result -Wno-unused-function \
+		-Wno-unused-variable -Wl,-Ttext-segment=0x40000000 -o "$P/fpcd" "$P/fpcd.c"
+put 755 "$P/fpcd" /usr/lib/begonia-fp
+put 755 "$P/dist/begonia-fpcd.sh" /usr/lib/begonia-fp
+put 644 "$P/dist/begonia-fpcd.service" /etc/systemd/system
+put 644 "$P/dist/begonia-fp.conf" /etc/modprobe.d
+put 644 "$P/dist/fprintd-begonia-fpc.conf" /etc/systemd/system/fprintd.service.d begonia-fpc.conf
+# Plasma's kde-fingerprint PAM file includes Fedora's fingerprint-auth/postlogin
+for f in fingerprint-auth postlogin; do put 644 "$P/dist/pam.d/$f" /etc/pam.d; done
 # Wi-Fi region from the cellular network country (AM/RU), needs the gen4m of 17.12.2026
 put 755 "$W/dist/begonia-regdom.sh" /usr/lib/begonia-wifi
 for u in begonia-regdom.service begonia-regdom.timer; do put 644 "$W/dist/$u" /etc/systemd/system; done
@@ -52,15 +71,8 @@ put 755 "$HERE/tools/nfc-poll" /usr/bin
 put 755 "$HERE/nfcapp/begonia-nfc" /usr/bin
 put 644 "$HERE/nfcapp/org.begonia.Nfc.desktop" /usr/share/applications
 put 644 "$HERE/nfcapp/org.begonia.Nfc.svg" /usr/share/icons/hicolor/scalable/apps
-# MTP (files over USB): uMTP-Responder (~/src/umtp-responder, static build by
-# its build-begonia.sh) as FunctionFS function ffs.mtp of the pmOS gadget g1
-put 755 "$S/umtp-responder/umtprd" /usr/lib/begonia-mtp
-put 755 "$HERE/mtp/begonia-mtp.sh" /usr/lib/begonia-mtp
-put 755 "$HERE/mtp/begonia-mtp-sd.sh" /usr/lib/begonia-mtp
-put 644 "$HERE/mtp/begonia-mtp-sd.service" /etc/systemd/system
-put 644 "$HERE/mtp/begonia-mtp-udc.service" /etc/systemd/system
-put 644 "$HERE/mtp/begonia-mtp.service" /etc/systemd/system
-put 644 "$HERE/mtp/umtprd.conf" /etc/umtprd
+# MTP (files over USB): since Nura v26.12 the standard usb-signaller + umtprd
+# (postmarketos-usb-moded) do it; our begonia-mtp services are gone.
 # FM radio (MT6631): tuner tool, fm-radio command, /dev/fm for the audio group,
 # firmware and settings from the stock vendor partition
 put 755 "$(bin "$W/tools/fm_tool")" /usr/lib/begonia-wifi
@@ -107,7 +119,9 @@ printf "%s\n" iw wl-clipboard > "$T/packages"	# iw: Wi-Fi power-save dispatcher;
 # Plasma Mobile (17.12.2026, decision of the user), KClock for alarms,
 # PipeWire as the sound server (apply.sh swaps out the PulseAudio backend)
 printf "%s\n" postmarketos-ui-plasma-mobile postmarketos-ui-plasma-mobile-systemd kclock postmarketos-base-ui-audio-backend-pipewire >> "$T/packages"
-echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-mtp.service begonia-mtp-sd.service begonia-mtp-udc.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service" > "$T/units"
+# QML apps here (Compass, Level) use Qt Sensors; Torch needs only Kirigami
+printf "%s\n" qt6-qtsensors >> "$T/packages"
+echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service begonia-vpud.service begonia-apn.timer begonia-fpcd.service" > "$T/units"
 printf "%s\n" begonia-waydroid-mpris.service > "$T/user-units"
 cp "$HERE/apply.sh" "$T/"
 if [ -n "$STAGE" ]; then
@@ -119,12 +133,11 @@ if [ -n "$STAGE" ]; then
 	rm -rf "$STAGE"; mkdir -p "$STAGE"; cp -a "$T/." "$STAGE/"
 	echo "staged in $STAGE"; exit 0
 fi
-# Local packages built with pmbootstrap (not in any repository)
+# Local packages built with pmbootstrap: since Nura v26.12 they come from the
+# signed local repository /var/lib/begonia-repo (key pmos@local in
+# /etc/apk/keys; ModemManager with the built-in mtk-ccci plugin,
+# libcamera, COSMIC Camera, iio-sensor-proxy, the kernel), not as files here.
 mkdir -p "$T/apks"
-# only the newest build: older ones would downgrade the installed plugin
-cp "$(ls -v "$S"/mm-plugin-artifacts/modemmanager-plugin-mtk-ccci-*.apk | tail -1)" "$T/apks/"
-# Valent (KDE Connect protocol; KDE Connect itself was tried 17.12.2026 and rejected by the user)
-cp "$S"/valent-artifacts/valent-*.apk "$T/apks/"
 cp "$HERE/apply.sh" "$T/"
 
 ssh "$H" 'rm -rf /var/tmp/begonia-stage && mkdir -p /var/tmp/begonia-stage'

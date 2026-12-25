@@ -1,0 +1,108 @@
+From 6da93fe00378ab3c6c3e75d00c2d0dcf3349fa94 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 15:41:52 +0400
+Subject: [PATCH] power: supply: begonia: End parallel charging on battery
+ current, as stock
+
+Stock leaves the PD dual mode when the battery current falls under
+pd_ichg_level_threshold (1 A); a 4.25 V battery voltage limit read under
+3.5 A of charge current ends it far too early.
+---
+ drivers/power/supply/mtk_battery.h         |  2 ++
+ drivers/power/supply/mtk_battery_manager.c | 29 ++++++++++++++++------
+ 2 files changed, 23 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/power/supply/mtk_battery.h b/drivers/power/supply/mtk_battery.h
+index 16f4cf339..486667cdc 100755
+--- a/drivers/power/supply/mtk_battery.h
++++ b/drivers/power/supply/mtk_battery.h
+@@ -1325,6 +1325,8 @@ struct mtk_battery {
+ 
+ struct mtk_battery_manager {
+ 	bool pd9_done;	/* begonia: parallel charging finished for this 9 V contract */
++	bool pd9_dual_on;
++	int pd9_low_ibat;
+ 	struct device *dev;
+ 	wait_queue_head_t  wait_que;
+ 	unsigned int bm_update_flag;
+diff --git a/drivers/power/supply/mtk_battery_manager.c b/drivers/power/supply/mtk_battery_manager.c
+index 587eb2194..6cf996e09 100755
+--- a/drivers/power/supply/mtk_battery_manager.c
++++ b/drivers/power/supply/mtk_battery_manager.c
+@@ -810,8 +810,9 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+  * (MT6360 at most 1.5 A); MT6360 charges at chg1_ta_ac_charger_current
+  * 1.7 A and the SMB1351 adds chg2_ta_ac_charger_current 1.8 A while the
+  * stock conditions hold: source >= 10 W, normal temperature zone, SOC
+- * below pd_stop_battery_soc 80 %; and, our addition, battery below
+- * 4.25 V so that only the MT6360 does the CV phase.  Otherwise the
++ * below pd_stop_battery_soc 80 %, and until the battery current falls
++ * under pd_ichg_level_threshold 1 A (the CV phase, done by the MT6360
++ * alone: the SMB1351 float is capped at the same 4.35 V).  Otherwise the
+  * MT6360 charges alone at 1.7 A (stock returns the source to 5 V there;
+  * we stay at 9 V, within the same MT6360 settings).
+  * If this module is not loaded, the charger keeps its safe defaults.
+@@ -823,7 +824,7 @@ static void bm_check_eoc(struct mtk_battery_manager *bm)
+ #define BM_PD9_ICHG2		1800000
+ #define BM_PD9_AICR_MAX		1500000
+ #define BM_PD9_STOP_SOC		80
+-#define BM_PD9_STOP_VBAT	4250	/* mV */
++#define BM_PD9_STOP_IBAT	1000	/* mA, stock pd_ichg_level_threshold */
+ 
+ enum bm_jeita_zone { BM_ZONE_COLD, BM_ZONE_NORMAL, BM_ZONE_WARM, BM_ZONE_HOT };
+ 
+@@ -954,10 +955,17 @@ static int bm_chg_apply(struct power_supply *chg, void *data)
+ 	 * stays off until the 9 V contract ends (no on/off bouncing as the
+ 	 * voltage sags without it).
+ 	 */
+-	if (ctx->pd9_ma && (bm->gm1->soc >= BM_PD9_STOP_SOC ||
+-		 gauge_get_int_property(bm->gm1, GAUGE_PROP_BATTERY_VOLTAGE) >=
+-							BM_PD9_STOP_VBAT))
++	if (ctx->pd9_ma && bm->gm1->soc >= BM_PD9_STOP_SOC)
+ 		bm->pd9_done = true;
++	/* checked while the SMB1351 runs: two low readings in a row (20 s) */
++	if (bm->pd9_dual_on &&
++	    gauge_get_int_property(bm->gm1, GAUGE_PROP_BATTERY_CURRENT) / 10 <
++							BM_PD9_STOP_IBAT) {
++		if (++bm->pd9_low_ibat >= 2)
++			bm->pd9_done = true;
++	} else {
++		bm->pd9_low_ibat = 0;
++	}
+ 
+ 	if (ctx->pd9_ma >= 1000000 && zone == BM_ZONE_NORMAL &&
+ 	    ctx->pd9_ma / 1000 * 9 >= 10000 && !bm->pd9_done) {
+@@ -983,8 +991,10 @@ static void bm_parallel_apply(struct bm_chg_ctx *ctx)
+ 	struct power_supply *smb = power_supply_get_by_name("smb1351-charger");
+ 	static bool was_dual;
+ 
+-	if (!smb)
++	if (!smb) {
++		ctx->bm->pd9_dual_on = false;
+ 		return;
++	}
+ 	if (ctx->dual) {
+ 		bm_chg_set(smb, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ 			   BM_CV_NORMAL, "smb cv");
+@@ -1000,6 +1010,7 @@ static void bm_parallel_apply(struct bm_chg_ctx *ctx)
+ 		pr_info("bm_chg: parallel charging %s (pd9 %d uA, soc %d)\n",
+ 			ctx->dual ? "on" : "off", ctx->pd9_ma, ctx->bm->gm1->soc);
+ 	was_dual = ctx->dual;
++	ctx->bm->pd9_dual_on = ctx->dual;
+ 	power_supply_put(smb);
+ }
+ 
+@@ -1010,8 +1021,10 @@ static void bm_charger_policy(struct mtk_battery_manager *bm)
+ 	if (!ctx.bat || !bm->gm1 || !bm->gm1->is_probe_done)
+ 		return;
+ 	power_supply_for_each_psy(&ctx, bm_typec_probe);
+-	if (!ctx.pd9_ma)
++	if (!ctx.pd9_ma) {
+ 		bm->pd9_done = false;
++		bm->pd9_low_ibat = 0;
++	}
+ 	power_supply_for_each_psy(&ctx, bm_chg_apply);
+ 	bm_parallel_apply(&ctx);
+ }
+-- 
+2.53.0
+

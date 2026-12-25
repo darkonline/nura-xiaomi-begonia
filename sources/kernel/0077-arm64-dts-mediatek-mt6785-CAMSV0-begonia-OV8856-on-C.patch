@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Thu, 17 Dec 2026 07:42:13 +0400
 Subject: [PATCH 77/77] arm64: dts: mediatek: mt6785: CAMSV0; begonia: OV8856
  on CSI port 2
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 18 ++++++++++++++++++
  arch/arm64/boot/dts/mediatek/mt6785.dtsi      | 19 +++++++++++++++++++

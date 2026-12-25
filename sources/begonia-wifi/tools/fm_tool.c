@@ -12,9 +12,10 @@
  * Frequencies in MHz (87.5-108.0). Interface: the ioctls of fm_ioctl.h.
  *
  * daemon protocol (frequencies in 10 kHz units, as the driver):
- *   in:  tune <f>   scan   quit
+ *   in:  tune <f>   scan   mono <1 forced|0 auto>   blocks   quit
  *   out: on <chip>   freq <f>   sig <rssi> <stereo 0|1>   ps <name>
  *        rt <radio text>   found <f> <rssi>   scanned <count>   err <text>
+ *        blocks <good> <bad> (RDS block counters)
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -40,6 +41,9 @@ struct fm_tune_parm {
 #define FM_IOCTL_GETRSSI	_IOWR(FM_IOC_MAGIC, 7, int32_t *)
 #define FM_IOCTL_GETCHIPID	_IOWR(FM_IOC_MAGIC, 10, uint16_t *)
 #define FM_IOCTL_GETMONOSTERO	_IOWR(FM_IOC_MAGIC, 13, uint16_t *)
+#define FM_IOCTL_SETMONOSTERO	_IOWR(FM_IOC_MAGIC, 37, int32_t)
+#define FM_IOCTL_GETGOODBCNT	_IOWR(FM_IOC_MAGIC, 15, uint16_t *)
+#define FM_IOCTL_GETBADBNT	_IOWR(FM_IOC_MAGIC, 16, uint16_t *)
 #define FM_IOCTL_ANA_SWITCH	_IOWR(FM_IOC_MAGIC, 30, int32_t *)
 struct fm_softmute_tune_t {
 	int32_t rssi;
@@ -285,6 +289,16 @@ static int daemon_loop(unsigned short f)
 					xioctl(FM_IOCTL_RESTORE_SEARCH, NULL, "RESTORE_SEARCH");
 					printf("scanned %d\n", k);
 					tune(f);
+				} else if (!strncmp(line, "mono ", 5)) {
+					int32_t m = atoi(line + 5);	/* 1 forced mono, 0 auto */
+
+					xioctl(FM_IOCTL_SETMONOSTERO, &m, "SETMONOSTERO");
+				} else if (!strcmp(line, "blocks")) {
+					uint16_t g = 0, b = 0;	/* RDS block counters */
+
+					ioctl(fd, FM_IOCTL_GETGOODBCNT, &g);
+					ioctl(fd, FM_IOCTL_GETBADBNT, &b);
+					printf("blocks %u %u\n", g, b);
 				} else if (!strcmp(line, "quit")) {
 					stop = 1;
 				}

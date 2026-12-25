@@ -10,7 +10,6 @@ a hold on D+/D-: once the device controller drops and raises its pull-up
 never sees the device again until the next power-on.  Clearing USBCHGEN
 by hand brought the device back at once.  Turn it off in the attach
 handler once the type is final; the next VBUS rise turns it on again.
-
 ---
  drivers/power/supply/mt6360_charger.c | 10 ++++++++++
  1 file changed, 10 insertions(+)

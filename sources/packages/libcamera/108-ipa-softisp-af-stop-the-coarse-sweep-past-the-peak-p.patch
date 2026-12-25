@@ -1,0 +1,168 @@
+From 8e10f5d7055f69abd0b6dba3ce3780e556c0ec1e Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 22 Dec 2026 21:38:54 +0400
+Subject: [PATCH] ipa: softisp: af: stop the coarse sweep past the peak,
+ parabolic peak
+
+Samples arrive every fourth frame, so the 13 + 9 samples took about 3 s.
+The coarse sweep now ends after two samples well below a real peak, the
+fine sweep has 5 positions around the parabolic estimate of the coarse
+peak, and the final position is the parabola peak of the fine samples.
+---
+ src/ipa/softisp/algorithms/af.cpp | 58 ++++++++++++++++++++++++++-----
+ src/ipa/softisp/algorithms/af.h   |  6 +++-
+ 2 files changed, 54 insertions(+), 10 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+index d5fd811..00a9713 100644
+--- a/src/ipa/softisp/algorithms/af.cpp
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -3,8 +3,12 @@
+  * Contrast detection auto focus for the software ISP
+  *
+  * The CPU statistics measure the squared horizontal green gradient in the
+- * centre of the image. A coarse sweep over the whole lens range finds the
+- * sharpest region, a fine sweep around it the best position. In continuous
++ * centre of the image. A coarse sweep over the lens range finds the sharpest
++ * region; it stops early once the sharpness has clearly fallen past a peak.
++ * A short fine sweep around the peak (estimated by a parabola through the
++ * best coarse sample and its neighbours) and a second parabola give the best
++ * position. Samples come every fourth frame (software ISP statistics), so
++ * the number of samples sets the focusing time. In continuous
+  * mode the focus is searched again when the sharpness drops or the scene
+  * brightness changes a lot.
+  */
+@@ -31,7 +35,8 @@ LOG_DEFINE_CATEGORY(IPASoftAf)
+ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ {
+ 	coarseSteps_ = tuningData["coarse-steps"].get<uint32_t>(12);
+-	fineSteps_ = tuningData["fine-steps"].get<uint32_t>(8);
++	fineSteps_ = tuningData["fine-steps"].get<uint32_t>(4);
++	peakDrop_ = std::clamp(tuningData["peak-drop"].get<double>(0.7), 0.1, 1.0);
+ 	rescanDrop_ = tuningData["rescan-drop"].get<double>(0.6);
+ 	rescanMeanChange_ = tuningData["rescan-brightness-change"].get<double>(0.35);
+ 	rescanFrames_ = tuningData["rescan-samples"].get<uint32_t>(3);
+@@ -109,10 +114,32 @@ void Af::startSweep(IPAContext &context, int32_t from, int32_t to,
+ 		std::reverse(positions_.begin(), positions_.end());
+ 
+ 	index_ = 0;
++	bestIndex_ = 0;
+ 	bestValue_ = -1.0;
++	values_.clear();
+ 	moveTo(context, positions_[0]);
+ }
+ 
++/*
++ * Peak of the parabola through samples i-1, i, i+1 of the sweep (equally
++ * spaced), or the position of sample i when it is at an end or the samples
++ * do not curve down.
++ */
++int32_t Af::peak(unsigned int i) const
++{
++	if (i == 0 || i + 1 >= values_.size())
++		return positions_[i];
++
++	double a = values_[i - 1], b = values_[i], c = values_[i + 1];
++	double den = a - 2.0 * b + c;
++	if (den >= 0.0)
++		return positions_[i];
++
++	double off = std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
++	double spacing = (positions_[i + 1] - positions_[i - 1]) / 2.0;
++	return positions_[i] + static_cast<int32_t>(std::lround(off * spacing));
++}
++
+ void Af::startScan(IPAContext &context)
+ {
+ 	lowestValue_ = -1.0;
+@@ -201,37 +228,50 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	}
+ 
+ 	/* Scanning: the sample belongs to positions_[index_] */
++	values_.push_back(value);
+ 	if (value > bestValue_) {
+ 		bestValue_ = value;
+ 		bestPosition_ = positions_[index_];
++		bestIndex_ = index_;
+ 	}
+ 	if (lowestValue_ < 0 || value < lowestValue_)
+ 		lowestValue_ = value;
+ 
+-	if (++index_ < positions_.size()) {
+-		moveTo(context, positions_[index_]);
++	/* Coarse: two samples well below a real peak, the rest is only blurrier */
++	bool pastPeak = state_ == State::Coarse && index_ >= bestIndex_ + 2 &&
++			values_[index_] < bestValue_ * peakDrop_ &&
++			values_[index_ - 1] < bestValue_ * peakDrop_ &&
++			bestValue_ > lowestValue_ * 1.15;
++
++	if (!pastPeak && index_ + 1 < positions_.size()) {
++		moveTo(context, positions_[++index_]);
+ 		return;
+ 	}
+ 
+ 	if (state_ == State::Coarse) {
+ 		int32_t step = (scanMax_ - scanMin_) / static_cast<int32_t>(coarseSteps_);
+-		int32_t from = std::max(scanMin_, bestPosition_ - step);
+-		int32_t to = std::min(scanMax_, bestPosition_ + step);
++		int32_t centre = peak(bestIndex_);
++		int32_t from = std::max(scanMin_, centre - step / 2);
++		int32_t to = std::min(scanMax_, centre + step / 2);
+ 
++		LOG(IPASoftAf, Debug)
++			<< "Coarse peak " << centre << " after " << values_.size()
++			<< " samples" << (pastPeak ? " (stopped early)" : "");
+ 		state_ = State::Fine;
+ 		startSweep(context, from, to, fineSteps_);
+ 		return;
+ 	}
+ 
+ 	/* Fine sweep done: a flat curve means nothing to focus on */
+-	moveTo(context, bestPosition_);
++	int32_t best = peak(bestIndex_);
++	moveTo(context, best);
+ 	refValue_ = bestValue_;
+ 	refMean_ = mean;
+ 	dropCount_ = 0;
+ 	state_ = bestValue_ > lowestValue_ * 1.15 ? State::Focused : State::Failed;
+ 
+ 	LOG(IPASoftAf, Debug)
+-		<< "Focus at " << bestPosition_ << ", sharpness " << bestValue_
++		<< "Focus at " << best << ", sharpness " << bestValue_
+ 		<< (state_ == State::Failed ? " (flat, failed)" : "");
+ }
+ 
+diff --git a/src/ipa/softisp/algorithms/af.h b/src/ipa/softisp/algorithms/af.h
+index 1953058..d5c3f21 100644
+--- a/src/ipa/softisp/algorithms/af.h
++++ b/src/ipa/softisp/algorithms/af.h
+@@ -44,6 +44,7 @@ private:
+ 	void moveTo(IPAContext &context, int32_t position);
+ 	float toDioptres(int32_t position) const;
+ 	int32_t fromDioptres(float dioptres) const;
++	int32_t peak(unsigned int i) const;
+ 
+ 	bool present_ = false;
+ 	int32_t min_ = 0;
+@@ -62,6 +63,8 @@ private:
+ 	int32_t bestPosition_ = 0;
+ 	double bestValue_ = 0.0;
+ 	double lowestValue_ = 0.0;
++	unsigned int bestIndex_ = 0;
++	std::vector<double> values_;
+ 
+ 	double refValue_ = 0.0;
+ 	double refMean_ = 0.0;
+@@ -69,7 +72,8 @@ private:
+ 
+ 	/* Settings from the tuning file */
+ 	unsigned int coarseSteps_ = 12;
+-	unsigned int fineSteps_ = 8;
++	unsigned int fineSteps_ = 4;
++	double peakDrop_ = 0.7;
+ 	double rescanDrop_ = 0.6;
+ 	double rescanMeanChange_ = 0.35;
+ 	unsigned int rescanFrames_ = 3;
+-- 
+2.53.0
+

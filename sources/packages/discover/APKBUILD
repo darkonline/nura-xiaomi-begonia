@@ -1,0 +1,163 @@
+# The group tag is just to easily find this APKBUILD by some scripts for automation
+# group=kde-plasma
+maintainer="team/kde <bribbers@disroot.org>"
+pkgname=discover
+pkgver=6.8.4
+pkgrel=53
+options="!check" # tests need a display
+pkgdesc="KDE Plasma resources management GUI"
+url="https://userbase.kde.org/Discover"
+# armhf blocked by qt6-qtdeclarative -> kirigami
+arch="all !armhf"
+license="LGPL-2.0-or-later AND (GPL-2.0-only OR GPL-3.0-only) AND GFDL-1.2-only"
+depends="
+	kirigami
+	kirigami-addons
+	kitemmodels
+	kuserfeedback
+	purpose
+	"
+makedepends="
+	appstream-dev
+	attica-dev
+	extra-cmake-modules
+	flatpak-dev
+	fwupd-dev
+	karchive-dev
+	kauth-dev
+	kcmutils-dev
+	kconfig-dev
+	kcoreaddons-dev
+	kcrash-dev
+	kdbusaddons-dev
+	kdeclarative-dev
+	ki18n-dev
+	kidletime-dev
+	kio-dev
+	kirigami-addons-dev
+	kirigami-dev
+	kitemmodels-dev
+	knewstuff-dev
+	kstatusnotifieritem-dev
+	kuserfeedback-dev
+	kxmlgui-dev
+	libapk-qt-dev
+	purpose-dev
+	qcoro-dev
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	samurai
+	"
+case "$CARCH" in
+	x86_64|aarch64|ppc64le)
+		makedepends="$makedepends qt6-qtwebview-dev" ;;
+esac
+checkdepends="xwayland-run"
+subpackages="
+	$pkgname-backend-flatpak:backend_flatpak
+	$pkgname-backend-fwupd:backend_fwupd
+	$pkgname-backend-apk:backend_apk
+	$pkgname-backend-sysupdate:backend_sysupdate
+	$pkgname-lang
+	$pkgname-dbg
+	"
+
+# secfixes:
+#   5.21.3-r0:
+#     - CVE-2021-28117
+
+case "$pkgver" in
+	*.*.9*) _rel=unstable ;;
+	*) _rel=stable ;;
+esac
+
+_repo_url="https://invent.kde.org/plasma/discover.git"
+source="https://download.kde.org/$_rel/plasma/$pkgver/discover-$pkgver.tar.xz
+	alpine-appstream-data.json
+	alpine-linux-logo-icon.png
+	0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
+	0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
+	alpineapk-backend-categories.xml
+	"
+
+build() {
+	# -g1: doesn't have any impact on the debug symbol size in this case
+	export CFLAGS="$CFLAGS -g1"
+	export CXXFLAGS="$CXXFLAGS -g1"
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DCMAKE_DISABLE_FIND_PACKAGE_Snapd=ON \
+		-DBUILD_SystemdSysupdateBackend=ON \
+		-DWITH_KCM=OFF
+	cmake --build build
+}
+
+check() {
+	# knsbackendtest and flatpaktest fail to find their required executables
+	# CategoriesTest requires non-present testdata
+	wlheadless-run -- ctest --test-dir build -E "((knsbackend|flatpak)test)|CategoriesTest"
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+backend_flatpak() {
+	pkgdesc="Flatpak backend for $pkgname"
+	depends=""
+	install_if="$pkgname=$pkgver-r$pkgrel flatpak"
+
+	amove usr/lib/qt6/plugins/discover/flatpak-backend.so
+	amove usr/share/libdiscover/categories/flatpak-backend-categories.xml
+	amove usr/lib/qt6/plugins/discover-notifier/FlatpakNotifier.so
+	amove usr/share/metainfo/org.kde.discover.flatpak.appdata.xml
+	amove usr/share/icons/hicolor/scalable/apps/flatpak-discover.svg
+}
+
+backend_fwupd() {
+	pkgdesc="fwupd backend for $pkgname"
+	depends=""
+	install_if="$pkgname=$pkgver-r$pkgrel fwupd"
+
+	amove usr/lib/qt6/plugins/discover/fwupd-backend.so
+}
+
+backend_apk() {
+	pkgdesc="Apk backend for $pkgname"
+	depends=""
+
+	amove usr/lib/qt6/plugins/discover/alpineapk-backend.so
+	amove usr/share/polkit-1/actions/org.kde.discover.alpineapkbackend.policy
+	amove usr/share/dbus-1/system.d/org.kde.discover.alpineapkbackend.conf
+	amove usr/share/dbus-1/system-services/org.kde.discover.alpineapkbackend.service
+
+	# JSON file contains placeholder for replacement - @CARCH@
+	sed -i "s/@CARCH@/$CARCH/g" "$srcdir"/alpine-appstream-data.json
+	install -Dm644 "$srcdir"/alpine-appstream-data.json \
+		"$subpkgdir"/usr/share/libdiscover/external-appstream-urls/alpine-appstream-data.json
+
+	install -Dm644 -t "$subpkgdir"/usr/share/icons/hicolor/32x32/apps/ \
+		"$srcdir"/alpine-linux-logo-icon.png
+
+	# begonia: category tree for the apk backend (home page sections and
+	# categories filter by AppStream categories)
+	install -Dm644 -t "$subpkgdir"/usr/share/libdiscover/categories/ \
+		"$srcdir"/alpineapk-backend-categories.xml
+}
+
+backend_sysupdate() {
+	pkgdesc="systemd sysupdate backend for $pkgname"
+	depends=""
+
+	amove usr/lib/qt6/plugins/discover/systemdsysupdate-backend.so
+}
+sha512sums="
+13c9850ad03139235bda89bc133df702feff713351a064703e4c94a9dc3fb53f4959d7196943c53c0dab0bbd253dd17c8c659d5be23822b4c863c678d25ee6db  discover-6.8.4.tar.xz
+847e885458126ea91fa7e673c704665b83776ea0205001e463da35c6144c7d238979bf7b279e920070b28af44fff517fb2060974f0573de6077f7bb47878f261  alpine-appstream-data.json
+0766668630cb14f58c840ebdda8b76bd1dec98b4dd61469677d4ad6eb4966809a25dbec2a846502cad0391df5b6ca9d692bb857a6fa203b61a52e6ac044cfbf4  alpine-linux-logo-icon.png
+c8dfa8a294cb108b530eb7644b560dc9439ddf48d8c789b051ca715b499be5530e8a0a294767949c5d4623061c2928629894f786b6fb7a0e8ed01851f349f146  0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
+01721bbd5cf997d2e61d63ed7bdd4eb5a1cfc5a911843477c450dd117dc32881f8c144d30345116a860109bc4d7750e402292dcee202c6712cf8d124b8bc25b5  0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
+cfdb6ebdf167ab5371e90ae46f1eb0378afa14b3e33696a59d854e205da5daeb5ae141454765011c54b2f90b3dda54287f5d188c4b4bca386889c20a6f27bb5b  alpineapk-backend-categories.xml
+"

@@ -7,7 +7,6 @@ Entering system suspend through the SPM with infra_dvfsrc gated resets
 the SoC (PMIC cold reboot). Nothing in Linux uses the DVFSRC, so
 clk_disable_unused() gated it unless the out-of-tree modem driver held
 it. The stock kernel never gates it. Mark it critical.
-
 ---
  drivers/clk/mediatek/clk-mt6785-infra.c | 12 +++++++++++-
  1 file changed, 11 insertions(+), 1 deletion(-)

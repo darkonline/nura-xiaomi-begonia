@@ -1,4 +1,4 @@
-# Установка беты 0.102.118
+# Установка беты 0.105.124
 
 [English](INSTALL.md)
 
@@ -10,7 +10,7 @@
 - **На телефоне до установки должна стоять MIUI 12.5 (Android 11).** От неё остаются нужные системе части: загрузчик, прошивка модема, разделы с калибровкой. Проверено на V12.5.3.0.RGGRUXM.
 - ПК с Linux, macOS или Windows и утилитой `fastboot` (Android platform-tools).
 - `vbmeta.img` из **официальной fastboot-прошивки MIUI** для вашего региона. Лежит в папке `images` архива.
-- Из релиза: `boot.img`, `begonia-0.102.118-rootfs.img.zst`, `SHA256SUMS`.
+- Из релиза: `boot.img`, `begonia-0.105.124-rootfs.img.zst`, `SHA256SUMS`.
 - Распаковщик `zstd` (Linux: пакет `zstd`; Windows: [zstd](https://github.com/facebook/zstd/releases) или 7-Zip-zstd).
 
 ## Перед установкой: резервная копия (настоятельно)
@@ -36,7 +36,7 @@ python3 mtk.py r nvram,nvdata,nvcfg,persist,proinfo,protect1,protect2 nvram.bin,
    ```
 2. Распакуйте образ системы:
    ```bash
-   zstd -d begonia-0.102.118-rootfs.img.zst
+   zstd -d begonia-0.105.124-rootfs.img.zst
    ```
 3. Переведите телефон в fastboot: выключите его, зажмите **Громкость вниз + Питание** и держите до зайца FASTBOOT. Подключите кабель и проверьте:
    ```bash
@@ -45,7 +45,7 @@ python3 mtk.py r nvram,nvdata,nvcfg,persist,proinfo,protect1,protect2 nvram.bin,
    Должно быть `product: begonia`.
 4. Прошейте систему в `userdata`. Это сотрёт все данные Android:
    ```bash
-   fastboot flash userdata begonia-0.102.118-rootfs.img
+   fastboot flash userdata begonia-0.105.124-rootfs.img
    ```
 5. Прошейте ядро:
    ```bash

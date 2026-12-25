@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Fri, 18 Dec 2026 03:30:47 +0400
 Subject: [PATCH 91/93] media: i2c: dw9719: support the DW9800 and device tree
  matching
-
 ---
  drivers/media/i2c/dw9719.c | 32 ++++++++++++++++++++++++++++++--
  1 file changed, 30 insertions(+), 2 deletions(-)

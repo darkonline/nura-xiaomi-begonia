@@ -8,7 +8,6 @@ With the microphones described as AC-coupled the main microphone preamp
 saturates from 18 dB gain on (the uplink delivers zeros after its DC
 filter).  The stock headset detection is configured for DCC (mic-mode 2),
 so describe all three microphone inputs as DCC.
-
 ---
  .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts      | 12 ++++++++----
  1 file changed, 8 insertions(+), 4 deletions(-)

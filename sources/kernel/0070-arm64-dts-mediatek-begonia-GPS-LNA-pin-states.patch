@@ -7,7 +7,6 @@ Subject: [PATCH] arm64: dts: mediatek: begonia: GPS LNA pin states for the
 The WMT driver switches the GPS LNA (GPIO74) through the consys node's
 pinctrl states gps_lna_state_{init,oh,ol}, as in the stock DT. Without
 them the LNA stayed off and the receiver saw only a few weak satellites.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 36 +++++++++++++++++++
  1 file changed, 36 insertions(+)

@@ -12,7 +12,6 @@ only for a host. When nothing is connected, stop the controller for the
 system suspend, as without a cable, and start it again on resume (after
 the IP set-up done for a powered-down SSUSB). A connected host still
 keeps the phone awake (-EBUSY), runtime PM is unchanged.
-
 ---
  drivers/usb/mtu3/mtu3.h      |  1 +
  drivers/usb/mtu3/mtu3_core.c | 19 +++++++++++++++++++

@@ -5,7 +5,6 @@ Subject: [PATCH 98/98] arm64: dts: mt6785-begonia: add the GC5035 depth camera
 
 Stock main2 on I2C7 at 0x37: RESETB GPIO125, AVDD from the GPIO123 LDO,
 MCLK3 (CAMTG4) on GPIO121 at 26 MHz, CSI port 1A to CAMSV.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 52 ++++++++++++++++++-
  1 file changed, 51 insertions(+), 1 deletion(-)

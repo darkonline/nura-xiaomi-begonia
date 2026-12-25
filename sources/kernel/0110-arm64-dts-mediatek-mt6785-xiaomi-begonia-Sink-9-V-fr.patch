@@ -1,0 +1,34 @@
+From 5e71d0275e33b1ae13bce4460d79e6400cdac4c0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Wed, 23 Dec 2026 15:31:08 +0400
+Subject: [PATCH 110/110] arm64: dts: mediatek: mt6785-xiaomi-begonia: Sink 9 V
+ from PD sources
+---
+ arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index a883fd090..7f324ce82 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -1475,9 +1475,16 @@ connector {
+ 				source-pdos = <PDO_FIXED(5000, 1500,
+ 							 PDO_FIXED_DUAL_ROLE |
+ 							 PDO_FIXED_DATA_SWAP)>;
++				/*
++				 * 9 V: stock pd_vbus_upper_bound, charging with
++				 * the SMB1351 in parallel (stock
++				 * DualSwitchCharging); 3 A as the stock requests
++				 * the full PDO current
++				 */
+ 				sink-pdos = <PDO_FIXED(5000, 2000,
+ 						       PDO_FIXED_DUAL_ROLE |
+-						       PDO_FIXED_DATA_SWAP)>;
++						       PDO_FIXED_DATA_SWAP)
++					     PDO_FIXED(9000, 3000, 0)>;
+ 
+ 				port {
+ 					typec_con_hs: endpoint {
+-- 
+2.53.0
+

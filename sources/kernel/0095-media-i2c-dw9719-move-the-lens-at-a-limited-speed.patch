@@ -7,7 +7,6 @@ Large steps of the motor current throw the lens against its end stops
 with an audible click (camera switch, autofocus jumps, power down). Move
 at most 32 codes per millisecond, 8 near the resting stop. Suspend and
 resume use the same path.
-
 ---
  drivers/media/i2c/dw9719.c | 66 ++++++++++++++++++++++++++------------
  1 file changed, 45 insertions(+), 21 deletions(-)

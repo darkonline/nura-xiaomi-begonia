@@ -1,0 +1,113 @@
+From 02f6ce1bc38915c55ff05e5bcd94822bc762c4f2 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 00:16:49 +0400
+Subject: [PATCH] media: mediatek: camsv: offer 16-bit output only at one pixel
+ per clock
+
+With the multi-pixel modes (C-PHY sensor) the unpacked 16-bit output
+raises an error interrupt per line; the storm starved SPI and UFS.
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 46 +++++++++++++++++--
+ 1 file changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 8c3445cc6..143ac5336 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -751,6 +751,11 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		ret = -EPIPE;
+ 		goto err_ret;
+ 	}
++	if (c->cfmt->bpp == 2 && c->active->pixmode) {
++		dev_err(c->dev, "16-bit output needs one pixel per clock\n");
++		ret = -EINVAL;
++		goto err_ret;
++	}
+ 	c->sensor = c->active->sd;
+ 	ret = video_device_pipeline_start(&c->vdev, &c->pipe);
+ 	if (ret)
+@@ -812,9 +817,36 @@ static const struct vb2_ops camsv_vb2_ops = {
+ /* ------------------------------------------------------------------------- */
+ /* V4L2 video node                                                           */
+ 
+-static void camsv_try_fmt(struct v4l2_pix_format *pix)
++/*
++ * The unpacked 16-bit output only works with one pixel per clock: with the
++ * multi-pixel modes (C-PHY sensor) CAMSV raises an error interrupt for every
++ * line, a storm that starves SPI and UFS. Offer it only when the linked
++ * source (or, with none linked yet, every source) runs one pixel per clock.
++ */
++static bool camsv_wide_ok(struct mtk_camsv *c)
++{
++	bool linked = false, ok = true;
++
++	for (unsigned int i = 0; i < c->nsrc; i++) {
++		struct camsv_src *src = &c->src[i];
++
++		if (src->link && (src->link->flags & MEDIA_LNK_FL_ENABLED)) {
++			if (!linked)
++				ok = true;
++			linked = true;
++			ok = ok && !src->pixmode;
++		} else if (!linked) {
++			ok = ok && !src->pixmode;
++		}
++	}
++	return ok;
++}
++
++static void camsv_try_fmt(struct mtk_camsv *c, struct v4l2_pix_format *pix)
+ {
+-	if (!camsv_find_fourcc(pix->pixelformat))
++	const struct camsv_fmt *cf = camsv_find_fourcc(pix->pixelformat);
++
++	if (!cf || (cf->bpp == 2 && !camsv_wide_ok(c)))
+ 		pix->pixelformat = camsv_fmts[0].fourcc;
+ 	pix->width = clamp_t(u32, ALIGN(pix->width, 8), CAMSV_MIN_W, CAMSV_MAX_W);
+ 	pix->height = clamp_t(u32, pix->height, CAMSV_MIN_H, CAMSV_MAX_H);
+@@ -836,11 +868,15 @@ static int camsv_querycap(struct file *file, void *fh, struct v4l2_capability *c
+ 
+ static int camsv_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
+ {
++	struct mtk_camsv *c = video_drvdata(file);
++	bool wide = camsv_wide_ok(c);
+ 	unsigned int i, n = 0;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(camsv_fmts); i++) {
+ 		if (f->mbus_code && camsv_fmts[i].code != f->mbus_code)
+ 			continue;
++		if (camsv_fmts[i].bpp == 2 && !wide)
++			continue;
+ 		if (n++ == f->index) {
+ 			f->pixelformat = camsv_fmts[i].fourcc;
+ 			return 0;
+@@ -859,7 +895,7 @@ static int camsv_g_fmt(struct file *file, void *fh, struct v4l2_format *f)
+ 
+ static int camsv_try_fmt_vid(struct file *file, void *fh, struct v4l2_format *f)
+ {
+-	camsv_try_fmt(&f->fmt.pix);
++	camsv_try_fmt(video_drvdata(file), &f->fmt.pix);
+ 	return 0;
+ }
+ 
+@@ -869,7 +905,7 @@ static int camsv_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
+ 
+ 	if (vb2_is_busy(&c->queue))
+ 		return -EBUSY;
+-	camsv_try_fmt(&f->fmt.pix);
++	camsv_try_fmt(c, &f->fmt.pix);
+ 	c->fmt = f->fmt.pix;
+ 	c->cfmt = camsv_find_fourcc(c->fmt.pixelformat);
+ 	return 0;
+@@ -1180,7 +1216,7 @@ static int camsv_probe(struct platform_device *pdev)
+ 	c->fmt.pixelformat = camsv_fmts[0].fourcc;
+ 	c->fmt.width = 1632;
+ 	c->fmt.height = 1224;
+-	camsv_try_fmt(&c->fmt);
++	camsv_try_fmt(c, &c->fmt);
+ 	c->cfmt = &camsv_fmts[0];
+ 
+ 	q = &c->queue;
+-- 
+2.53.0
+

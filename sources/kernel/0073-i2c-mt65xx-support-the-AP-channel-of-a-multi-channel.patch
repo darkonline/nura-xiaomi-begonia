@@ -10,7 +10,6 @@ MediaTek BSP drives the AP channel with an extra FIFO clear bit, a
 per-channel MCU interrupt enable and no NACK interrupts. With
 "mediatek,multi-channel" and reg pointing at the channel, do the same.
 Without it every transfer on MT6785 I2C7 timed out.
-
 ---
  drivers/i2c/busses/i2c-mt65xx.c | 27 ++++++++++++++++++++++-----
  1 file changed, 22 insertions(+), 5 deletions(-)

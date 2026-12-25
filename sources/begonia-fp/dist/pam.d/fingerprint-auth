@@ -1,0 +1,8 @@
+# Fingerprint-only PAM stack, used by kscreenlocker's kde-fingerprint service
+# (Plasma's file comes from Fedora, where fingerprint-auth/postlogin exist; Alpine
+# has neither). pam_fprintd asks fprintd -> libfprint begonia_fpc -> fpcd.
+auth     required  pam_fprintd.so
+auth     required  pam_nologin.so
+account  include   base-account
+password required  pam_deny.so
+session  include   base-session

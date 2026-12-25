@@ -2,7 +2,6 @@ From ac10dd8c14315166a6cffd7985bd60a07b7c4488 Mon Sep 17 00:00:00 2001
 From: build <build@localhost>
 Date: Fri, 18 Dec 2026 01:48:40 +0400
 Subject: [PATCH 88/93] media: i2c: add Samsung S5KGW1 sensor driver
-
 ---
  drivers/media/i2c/Kconfig  |  10 +
  drivers/media/i2c/Makefile |   1 +

@@ -1,0 +1,201 @@
+From 7c999a9fa34e0a00fffed5d452d47cbce74ea37a Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 16:54:03 +0400
+Subject: [PATCH 120/123] power: supply: mt6360_charger: IR compensation, own
+ charge current, termination off at IEOC 0
+
+Stock mt6360_pmu_chg sets the battery IR compensation (CHG_CTRL18) from
+DT; the parallel charging end needs this charger's own current (ADC
+IBAT), and the stock dual switch charging turns termination off while
+both chargers run.
+---
+ drivers/power/supply/Kconfig          |  1 +
+ drivers/power/supply/mt6360_charger.c | 86 +++++++++++++++++++++++++--
+ 2 files changed, 82 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 4403422b6..dfa231781 100755
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -660,6 +660,7 @@ config CHARGER_MP2629
+ config CHARGER_MT6360
+ 	tristate "Mediatek MT6360 Charger Driver"
+ 	depends on MFD_MT6360
++	depends on IIO
+ 	depends on REGULATOR
+ 	select LINEAR_RANGES
+ 	help
+diff --git a/drivers/power/supply/mt6360_charger.c b/drivers/power/supply/mt6360_charger.c
+index b854271e9..a4bc8686b 100644
+--- a/drivers/power/supply/mt6360_charger.c
++++ b/drivers/power/supply/mt6360_charger.c
+@@ -6,6 +6,7 @@
+ #include <linux/devm-helpers.h>
+ #include <linux/init.h>
+ #include <linux/interrupt.h>
++#include <linux/iio/consumer.h>
+ #include <linux/kernel.h>
+ #include <linux/linear_range.h>
+ #include <linux/module.h>
+@@ -27,6 +28,7 @@
+ #define MT6360_PMU_CHG_CTRL9	0x319
+ #define MT6360_PMU_CHG_CTRL10	0x31A
+ #define MT6360_PMU_DEVICE_TYPE	0x322
++#define MT6360_PMU_CHG_CTRL18	0x32C
+ #define MT6360_PMU_USB_STATUS1	0x327
+ #define MT6360_PMU_CHG_STAT	0x34A
+ #define MT6360_PMU_CHG_CTRL19	0x361
+@@ -39,8 +41,15 @@
+ #define MT6360_OPA_MODE_MASK	BIT(MT6360_OPA_MODE_SHFT)
+ /* MT6360_PMU_CHG_CTRL2 */
+ #define MT6360_CHG_EN_MASK	BIT(0)
++#define MT6360_TE_EN_MASK	BIT(4)
+ #define MT6360_IINLMTSEL_SHFT	(2)
+ #define MT6360_IINLMTSEL_MASK	GENMASK(3, 2)
++/* MT6360_PMU_CHG_CTRL18: battery IR compensation, as the stock driver */
++#define MT6360_BAT_COMP_SHFT	(3)
++#define MT6360_BAT_COMP_MASK	GENMASK(5, 3)
++#define MT6360_BAT_COMP_STEP	25000	/* uohm */
++#define MT6360_VCLAMP_MASK	GENMASK(2, 0)
++#define MT6360_VCLAMP_STEP	32000	/* uV */
+ /* MT6360_PMU_CHG_CTRL3 */
+ #define MT6360_IAICR_SHFT	(2)
+ #define MT6360_IAICR_MASK	GENMASK(7, 2)
+@@ -135,6 +144,7 @@ struct mt6360_chg_info {
+ 	bool bc12_en;
+ 	int psy_usb_type;
+ 	struct work_struct chrdet_work;
++	struct iio_channel *ibat;	/* optional: charge current ADC */
+ };
+ 
+ enum mt6360_iinlmtsel {
+@@ -351,6 +361,14 @@ static int mt6360_charger_get_ieoc(struct mt6360_chg_info *mci,
+ 	int ret;
+ 	u32 sel, value;
+ 
++	ret = regmap_read(mci->regmap, MT6360_PMU_CHG_CTRL2, &sel);
++	if (ret < 0)
++		return ret;
++	/* 0: end-of-charge termination is disabled */
++	if (!(sel & MT6360_TE_EN_MASK)) {
++		val->intval = 0;
++		return 0;
++	}
+ 	ret = regmap_read(mci->regmap, MT6360_PMU_CHG_CTRL9, &sel);
+ 	if (ret < 0)
+ 		return ret;
+@@ -436,12 +454,25 @@ static int mt6360_charger_set_ieoc(struct mt6360_chg_info *mci,
+ 				   const union power_supply_propval *val)
+ {
+ 	u32 sel;
++	int ret;
+ 
++	/*
++	 * 0 disables the termination: while the parallel charger runs, the
++	 * main charger's own current falls below IEOC long before the
++	 * battery is full (stock dual_swchg_turn_on_charging()).
++	 */
++	if (!val->intval)
++		return regmap_update_bits(mci->regmap, MT6360_PMU_CHG_CTRL2,
++					  MT6360_TE_EN_MASK, 0);
+ 	linear_range_get_selector_within(&mt6360_chg_range[MT6360_RANGE_IEOC], val->intval, &sel);
+-	return regmap_update_bits(mci->regmap,
+-				  MT6360_PMU_CHG_CTRL9,
+-				  MT6360_IEOC_MASK,
+-				  sel << MT6360_IEOC_SHFT);
++	ret = regmap_update_bits(mci->regmap,
++				 MT6360_PMU_CHG_CTRL9,
++				 MT6360_IEOC_MASK,
++				 sel << MT6360_IEOC_SHFT);
++	if (ret)
++		return ret;
++	return regmap_update_bits(mci->regmap, MT6360_PMU_CHG_CTRL2,
++				  MT6360_TE_EN_MASK, MT6360_TE_EN_MASK);
+ }
+ 
+ static int mt6360_charger_get_charge_behaviour(struct mt6360_chg_info *mci,
+@@ -488,6 +519,14 @@ static int mt6360_charger_get_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 		ret = mt6360_charger_get_status(mci, val);
+ 		break;
++	case POWER_SUPPLY_PROP_CURRENT_NOW:
++		/* this charger's own share of the charge current */
++		if (!mci->ibat)
++			return -ENODATA;
++		ret = iio_read_channel_processed(mci->ibat, &val->intval);
++		if (ret >= 0)
++			ret = 0;
++		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+ 		ret = mt6360_charger_get_charge_type(mci, val);
+ 		break;
+@@ -586,6 +625,7 @@ static int mt6360_charger_property_is_writeable(struct power_supply *psy,
+ static enum power_supply_property mt6360_charger_properties[] = {
+ 	POWER_SUPPLY_PROP_ONLINE,
+ 	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_CHARGE_TYPE,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+@@ -793,6 +833,31 @@ static u32 mt6360_vinovp_trans_to_sel(u32 val)
+ 	return i;
+ }
+ 
++/*
++ * Battery IR compensation: CV is raised by I * R, at most by the clamp
++ * (stock mt6360_pmu_chg "ircmp_resistor"/"ircmp_vclamp", begonia DT
++ * 25 mOhm / 32 mV). Left as it is when the DT does not ask.
++ */
++static int mt6360_chg_set_ircmp(struct mt6360_chg_info *mci)
++{
++	u32 r, v;
++	int ret;
++
++	if (device_property_read_u32(mci->dev, "richtek,ircmp-resistor-micro-ohms", &r) ||
++	    device_property_read_u32(mci->dev, "richtek,ircmp-vclamp-microvolt", &v))
++		return 0;
++	r = min(r / MT6360_BAT_COMP_STEP, 7U);
++	v = min(v / MT6360_VCLAMP_STEP, 7U);
++	ret = regmap_update_bits(mci->regmap, MT6360_PMU_CHG_CTRL18,
++				 MT6360_BAT_COMP_MASK | MT6360_VCLAMP_MASK,
++				 (r << MT6360_BAT_COMP_SHFT) | v);
++	if (ret)
++		return dev_err_probe(mci->dev, ret, "Failed to set IR compensation\n");
++	dev_info(mci->dev, "IR compensation %u uohm, clamp %u uV\n",
++		 r * MT6360_BAT_COMP_STEP, v * MT6360_VCLAMP_STEP);
++	return 0;
++}
++
+ static int mt6360_chg_init_setting(struct mt6360_chg_info *mci)
+ {
+ 	int ret;
+@@ -825,7 +890,7 @@ static int mt6360_chg_init_setting(struct mt6360_chg_info *mci)
+ 	if (ret)
+ 		return dev_err_probe(mci->dev, ret,
+ 				     "%s: Failed to config otg oc to 3A\n", __func__);
+-	return 0;
++	return mt6360_chg_set_ircmp(mci);
+ }
+ 
+ static char *mt6360_charger_supplied_to[] = {
+@@ -859,6 +924,17 @@ static int mt6360_charger_probe(struct platform_device *pdev)
+ 	if (!mci->regmap)
+ 		return dev_err_probe(&pdev->dev, -ENODEV, "Failed to get parent regmap\n");
+ 
++	if (device_property_present(&pdev->dev, "io-channel-names")) {
++		mci->ibat = devm_iio_channel_get(&pdev->dev, "ibat");
++		if (PTR_ERR_OR_ZERO(mci->ibat) == -EPROBE_DEFER)
++			return -EPROBE_DEFER;
++		if (IS_ERR(mci->ibat)) {
++			dev_warn(&pdev->dev, "no ibat ADC channel: %ld\n",
++				 PTR_ERR(mci->ibat));
++			mci->ibat = NULL;
++		}
++	}
++
+ 	ret = mt6360_chg_init_setting(mci);
+ 	if (ret)
+ 		return dev_err_probe(&pdev->dev, ret, "Failed to initial setting\n");
+-- 
+2.53.0
+

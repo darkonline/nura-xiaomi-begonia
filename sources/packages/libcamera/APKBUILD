@@ -1,9 +1,10 @@
 # Forked from Alpine for temporary downstream patches
+# begonia: + MediaTek CAMSV pipeline, sensor helpers and contrast AF (patches 0001/0002 from the v26.06 fork, 101-108)
 maintainer="Robert Mader <robert.mader@collabora.com>"
 pkgname=libcamera
-_pkgver=0.7.1
+_pkgver=0.8.0
 pkgver=9999$_pkgver
-pkgrel=5
+pkgrel=53
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="all"
@@ -38,11 +39,13 @@ makedepends="
 subpackages="
 	$pkgname-dbg
 	$pkgname-dev
-	qcam
 	$pkgname-gstreamer
-	$pkgname-v4l2
+	$pkgname-ipa
 	$pkgname-tools
+	$pkgname-v4l2
+	py3-$pkgname-pyc:pyc
 	py3-$pkgname:py3
+	qcam
 	"
 _tuning_files="
 	hi846.yaml
@@ -50,19 +53,26 @@ _tuning_files="
 	imx363.yaml
 	imx371.yaml
 	imx376.yaml
+	imx519.yaml
+	imx800.yaml
 	imx858.yaml
 	s5k3l6xx.yaml
 	s5kjn1.yaml
 	"
 source="https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$_pkgver/libcamera-v$_pkgver.tar.gz
+	0001-libcamera-software_isp-Allow-limiting-output-sizes.patch
+	0002-libcamera-Add-quad-Bayer-CFA-layout-support.patch
 	0001-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
 	0002-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
-	0003-RFC-egl-Implement-DMABuf-import-for-input-buffers.patch
-	0004-libcamera-Add-MediaTek-CAMSV-and-OV8856.patch
-	0005-libcamera-Add-Samsung-S5K3T1.patch
-	0006-libcamera-Add-GalaxyCore-GC2375.patch
-	0007-libcamera-Add-Samsung-S5KGW1.patch
-	0008-libcamera-software-ISP-contrast-auto-focus.patch
+	101-libcamera-Add-MediaTek-CAMSV-and-OV8856.patch
+	102-libcamera-Add-Samsung-S5K3T1.patch
+	103-libcamera-Add-GalaxyCore-GC2375.patch
+	104-libcamera-Add-Samsung-S5KGW1.patch
+	105-libcamera-software-ISP-contrast-auto-focus.patch
+	106-ipa-softisp-af-keep-the-sweep-off-the-lens-end-stops.patch
+	107-libcamera-Add-GalaxyCore-GC5035-sensor-helper-and-pr.patch
+	108-ipa-softisp-af-stop-the-coarse-sweep-past-the-peak-p.patch
+	109-libcamera-software_isp-GPU-debayer-for-14-bit-unpacked.patch
 	qcam.desktop
 	$_tuning_files
 	"
@@ -73,23 +83,13 @@ options="!strip !check"
 
 case "$CARCH" in
 arm*|aarch64)
-	subpackages="$subpackages $pkgname-raspberrypi"
-	;;
-esac
-
-case "$CARCH" in
-ppc64le|s390x|riscv64|loongarch64)
-	# doesn't install any ipa
-	;;
-*)
-	depends="$pkgname-ipa=$pkgver-r$pkgrel"
-	subpackages="$subpackages $pkgname-ipa"
+	# must be ordered before the ipa subpackage
+	subpackages="$pkgname-raspberrypi $subpackages"
 	;;
 esac
 
 build() {
 	abuild-meson \
-		-Dpipelines=auto,virtual \
 		-Dv4l2=true \
 		-Dwerror=false \
 		-Ddocumentation=disabled \
@@ -117,14 +117,11 @@ package() {
 }
 
 ipa() {
-	depends=""
-	amove usr/lib/libcamera
-	amove usr/share/libcamera/ipa
+	depends="$pkgname=$pkgver-r$pkgrel"
+	install_if="$pkgname=$pkgver-r$pkgrel"
 
-	for _tuning_file in $_tuning_files; do
-		install -Dm644 -t "$subpkgdir"/usr/share/libcamera/ipa/simple \
-			"$srcdir"/"$_tuning_file"
-	done
+	amove usr/lib/libcamera/ipa
+	amove usr/share/libcamera/ipa
 
 	# then sign ipa's
 	local ipa
@@ -134,6 +131,11 @@ ipa() {
 			"$(find "$builddir"/output -type f -iname "*ipa-priv-key.pem")" \
 			"$ipa" \
 			"$ipa".sign
+	done
+
+	for _tuning_file in $_tuning_files; do
+		install -Dm644 -t "$subpkgdir"/usr/share/libcamera/ipa/softisp \
+			"$srcdir"/"$_tuning_file"
 	done
 }
 
@@ -174,23 +176,31 @@ py3() {
 	amove usr/lib/python*
 }
 
+
 sha512sums="
-0e886021a3bbd668184b581248b9d89a8e909360a7f138237a2c03b41b477cb255bd6daf4932fdebf86c3410b4deccc4c5db93264ed0c6c9969076cdbae8a77b  libcamera-v0.7.1.tar.gz
+21ada092a1944c3476e0a254fe82d2775d2eb833d931dd051bd551a9f12ae596b3cd57f3792335d4ad86479e2247d23056d30e2631aa620897d067002c88e060  libcamera-v0.8.0.tar.gz
+e255545cdc1d3d0e68fd40c504d2c2a24ec9a89de9e26842e05cc6046cf79615be87b0b9f80a3637b1f130c0404ff5e0f7df5136334b05c1d4e24e3290738223  0001-libcamera-software_isp-Allow-limiting-output-sizes.patch
+7918e3e2eed6ea6413936c30c88b752ba7c2da568c75236b2f5740e311b7b16fc6b4cc21413f4751af252843d0b98ad45ca41033e65686a9e9cdfa8d05f467c2  0002-libcamera-Add-quad-Bayer-CFA-layout-support.patch
 aa24b1caab3d0e6bca413ff149aafa5233ba8141c2585b1b55c655759dd663612091222135ec5add402e60bf53d58c307f3f3127385efaa11b6cef866e03906e  0001-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
 cd1559a70dabe8711bb2cc1a8c6dca114e9f5b83088000935845ad90e5d109e2b215f0810f709f5bf00dd76be76e937bad4db49a1c6662135ec1704809a9a62b  0002-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
-6bca235e430e7392f68c94742d1bc1cd19cffe12ac03c8890ffa27b756972df67f5a408f4c806149a6b4f52827881a73d14d7f6a00bab9d4692f5eb9b06478a5  0003-RFC-egl-Implement-DMABuf-import-for-input-buffers.patch
-0d39e570c3f12e4962224550203f84ed3e4c4821149201d01c12d737ca631b052cfda5bfd61952287455667a48cf16997ea42692ac02e08f1f97be74d5eb6fcc  0004-libcamera-Add-MediaTek-CAMSV-and-OV8856.patch
-e8d138576af75cc1b66d9ff7bdd0ec95c382c24a00fbd158214a55b36d15e5f367e868dfeed3b5e7c457b506436d5b8b9d43d6c79de951c73c9b374584d2fcc3  0005-libcamera-Add-Samsung-S5K3T1.patch
-31892b39dde6104720208d318335b292cd433f50c69204bf6dd11ee7579667691c698db2b27ec4c8dd7e5bd76361b54d0d62985999ca313f27ba92cbfe229bc7  0006-libcamera-Add-GalaxyCore-GC2375.patch
-6e1a60d49f86489b85e1b38151f211a6ebaea2af93d9f92a01a0086e5eea183e9d3210fa1bb0cf31486f28387683db8512a911a8e61d9a16f7da46a0d9d11c7c  0007-libcamera-Add-Samsung-S5KGW1.patch
-b3f4b720862e5ed56cc8cd38030c0d52b500afca39538123654d870d1ddd052ff1148167365fe427636de6673b36881965d15e9e1ec07124b7bdb80bb3ac7aab  0008-libcamera-software-ISP-contrast-auto-focus.patch
+0d39e570c3f12e4962224550203f84ed3e4c4821149201d01c12d737ca631b052cfda5bfd61952287455667a48cf16997ea42692ac02e08f1f97be74d5eb6fcc  101-libcamera-Add-MediaTek-CAMSV-and-OV8856.patch
+e8d138576af75cc1b66d9ff7bdd0ec95c382c24a00fbd158214a55b36d15e5f367e868dfeed3b5e7c457b506436d5b8b9d43d6c79de951c73c9b374584d2fcc3  102-libcamera-Add-Samsung-S5K3T1.patch
+31892b39dde6104720208d318335b292cd433f50c69204bf6dd11ee7579667691c698db2b27ec4c8dd7e5bd76361b54d0d62985999ca313f27ba92cbfe229bc7  103-libcamera-Add-GalaxyCore-GC2375.patch
+6e1a60d49f86489b85e1b38151f211a6ebaea2af93d9f92a01a0086e5eea183e9d3210fa1bb0cf31486f28387683db8512a911a8e61d9a16f7da46a0d9d11c7c  104-libcamera-Add-Samsung-S5KGW1.patch
+cca4f0892035aecbbfd895b1c5dd65ee82d73e6cf6100dad544e16dda71f6f165d79bffb1ecd324f22983083029ba197ba3d16fc93dc6eaa0b8ccc55eb19c998  105-libcamera-software-ISP-contrast-auto-focus.patch
+265798976c9db6890f6602161bd189de1d6947687bbe30a6bd88b4d8b092e0a4a5a72c0b57671b9d4b7f07ba884b6dbce9cd7e584beade13d37f28d41fa8e311  106-ipa-softisp-af-keep-the-sweep-off-the-lens-end-stops.patch
+bf571dec28ce7d527b0e72ce4513c08617e0e8d26031490f3dab8c0ee85293876ee90a1f72ba0aa57a973fbeee0d6ee1c8dc3de13a1f9faf13afaa504c99d8f1  107-libcamera-Add-GalaxyCore-GC5035-sensor-helper-and-pr.patch
+550892fb5668e14796d9afa2ed14dd1fd84ae18935232ba938cae2a920b71a76156d0a7075dbbf024018cab4dda771331f84107c1abd32514ace7afcd106b0a6  108-ipa-softisp-af-stop-the-coarse-sweep-past-the-peak-p.patch
+9a2254fead6e27d3f07e7dd49d3085cd6ae69dad80b7ce5a9e00d5dbacc44c462e7bc75448b888e185a9ced4e1d3c626655d2fb019e953e54e0b2ed98c4db906  109-libcamera-software_isp-GPU-debayer-for-14-bit-unpacked.patch
 22167a4eceb6d1b40b0b7c45fdf116c71684f5340de7f767535cb8e160ad9d2ae0f00cb3d461f73a344520a48a4641cf46226841d78bee06bfbfd2a91337f754  qcam.desktop
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  hi846.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx355.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx363.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx371.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx376.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx858.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  s5k3l6xx.yaml
-2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  s5kjn1.yaml
+926933ed5aa6bc005471d8ddbbf49afaeb5034ac776c78bcba6655adc05b68be858923aac7887f8a8451a424113ed4d11c78856229a728abf031ebe747684e14  hi846.yaml
+4942edd551dcf51630246f71e600c17760d3574d5d45e5530d6cfeefe2c9ab1a812fbe220f8e89d92e19a499c592b2507c801ca4eb74cd15fcecb60bff5c650b  imx355.yaml
+285c6d0d712df341c0117c3762ddc139f53f44e6be36c3388d1a62696429175e2916f392163131e21f410c3676f02f5d125f375171f45f8d82ad278aa5076c62  imx363.yaml
+1b1f6d36311bee38006eaa1e380571fc9fbd5625fd72f63309426d3651483cef52a176d56cdebd2ce46cbb264684ede186740df169027d2bf27d0f3057da2f86  imx371.yaml
+1b1f6d36311bee38006eaa1e380571fc9fbd5625fd72f63309426d3651483cef52a176d56cdebd2ce46cbb264684ede186740df169027d2bf27d0f3057da2f86  imx376.yaml
+1b1f6d36311bee38006eaa1e380571fc9fbd5625fd72f63309426d3651483cef52a176d56cdebd2ce46cbb264684ede186740df169027d2bf27d0f3057da2f86  imx519.yaml
+2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx800.yaml
+55dab9dcb9b1982143b9d63e4e51138c5bffd7c8f4a8e4e122750b3ad9d475446956bc297d9f564819ade4be75a575d06633a064e14f8ba3ef77986783c5f067  imx858.yaml
+926933ed5aa6bc005471d8ddbbf49afaeb5034ac776c78bcba6655adc05b68be858923aac7887f8a8451a424113ed4d11c78856229a728abf031ebe747684e14  s5k3l6xx.yaml
+d59020e62520ee622282c85ce7bcdfe453c99becf48cc1005c5f8a4bb8b2511b19c89f38fb3c994e7c6a79d1f84e2ed5f5a09b4c5bdc1dc4a44b071dbccf0d44  s5kjn1.yaml
 "

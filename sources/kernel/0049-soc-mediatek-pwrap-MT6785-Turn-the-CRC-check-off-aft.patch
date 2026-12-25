@@ -10,7 +10,6 @@ interrupt fires about 10000 times per second.  The vendor driver handles
 this by turning the CRC check off: it masks the CRC interrupts, clears
 the wrapper CRC enable and its status update group and disables the CRC
 on the PMIC.  Do the same.
-
 ---
  drivers/soc/mediatek/mtk-pmic-wrap.c | 44 ++++++++++++++++++++++++++++
  1 file changed, 44 insertions(+)

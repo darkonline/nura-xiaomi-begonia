@@ -1,8 +1,8 @@
-# Based on upstream .github/APKBUILD.template; built against the private
-# libcamera 0.8 (libcamera08) with the begonia patches.
+# Based on upstream .github/APKBUILD.template; built against the system
+# libcamera 0.8 (temp/libcamera with the begonia patches).
 pkgname=cosmic-ext-camera
 pkgver=1.12.0
-pkgrel=4
+pkgrel=6
 pkgdesc="Modern camera app for Linux desktops and phones"
 url="https://github.com/cosmic-utils/cosmic-ext-camera"
 arch="aarch64"
@@ -14,7 +14,8 @@ depends="
 	gst-plugins-bad
 	gst-plugins-base
 	gst-plugins-good
-	libcamera08
+	libcamera>=99990.8.0
+	libcamera-ipa
 	libdav1d
 	pipewire-tools
 "
@@ -28,7 +29,7 @@ makedepends="
 	gst-plugins-base-dev
 	gstreamer-dev
 	just
-	libcamera08-dev
+	libcamera-dev
 	libjpeg-turbo-dev
 	libxkbcommon-dev
 	nasm
@@ -54,8 +55,6 @@ export CARGO_PROFILE_RELEASE_DEBUG=0
 export TURBOJPEG_SOURCE=explicit
 export TURBOJPEG_DYNAMIC=1
 export TURBOJPEG_LIB_DIR=/usr/lib
-export PKG_CONFIG_PATH=/usr/lib/libcamera08/lib/pkgconfig
-export RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,-rpath,/usr/lib/libcamera08/lib"
 
 prepare() {
 	default_prepare
@@ -90,5 +89,5 @@ package() {
 }
 sha512sums="
 683eb23188a54b7e4eecdc7e27fb76e5445421d2590ec4989628783182eb3a85bb4520bd917ef7781d691270971164461ea778af9b67576c650afe2569b266fd  cosmic-ext-camera-1.12.0.tar.gz
-02488fc7fbb61f62fd11cf378b5255089b341078b60e8e8b8ee256d84f09ab8de2c295a2002c309a1ced15d07d6093f9a24abf1a30aa4b6c6990b13ed020f69b  0001-lens-group.patch
+eed37c387630cf7ab99b8459187ac47055b375d921c9a1f89e1d9196966bb259680c3320e992bc70d02b8b9f6f9ddaa69d35922fee243b09b4c142dec83862ff  0001-lens-group.patch
 "

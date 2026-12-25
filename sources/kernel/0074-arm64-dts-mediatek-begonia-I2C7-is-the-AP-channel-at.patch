@@ -3,7 +3,6 @@ From: build <build@localhost>
 Date: Thu, 17 Dec 2026 06:04:33 +0400
 Subject: [PATCH 74/74] arm64: dts: mediatek: begonia: I2C7 is the AP channel
  at +0x100
-
 ---
  arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts | 6 ++++++
  1 file changed, 6 insertions(+)

@@ -1,0 +1,9 @@
+[Unit]
+Description=SD card as an MTP storage (begonia)
+BindsTo=umtprd.service
+After=umtprd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/begonia-mtp-sd.sh
+Restart=on-failure

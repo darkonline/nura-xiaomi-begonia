@@ -6,7 +6,6 @@ Subject: [PATCH] arm64: dts: mediatek: begonia: Cap the GPU at 806 MHz like
 
 The stock gpufreq driver picks the highest OPP by the eFuse segment;
 Helio G90T stops at 806 MHz, 821-900 MHz are for Helio G95.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 23 +++++++++++++++++++
  1 file changed, 23 insertions(+)

@@ -8,7 +8,6 @@ While discharging, ui_soc only follows soc in proportion, so a UI that
 fell behind never catches up before the next full charge (ui 53 % at
 soc 72 %, the OCV agreeing with soc). When the UI restored from the RTC
 is more than 5 % below the gauge, start it from the gauge.
-
 ---
  drivers/power/supply/mtk_battery_algo.c | 20 ++++++++++++++++++++
  1 file changed, 20 insertions(+)

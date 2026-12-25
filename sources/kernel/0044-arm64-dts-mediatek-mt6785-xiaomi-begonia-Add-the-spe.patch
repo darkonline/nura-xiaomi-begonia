@@ -7,7 +7,6 @@ Subject: [PATCH 44/44] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add the
 Describe the NXP TFA9874 at 0x34 on I2C6 (reset GPIO24, interrupt
 GPIO69, I2S3 pins 67/68/71), as in the stock tfa98xx node, and link it to
 the sound card.
-
 ---
  .../dts/mediatek/mt6785-xiaomi-begonia.dts    | 41 +++++++++++++++++++
  1 file changed, 41 insertions(+)

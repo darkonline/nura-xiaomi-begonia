@@ -7,7 +7,6 @@ The depth camera of the Redmi Note 8 Pro is on CSI port 1A alone (vendor
 HAL: port 5, SENINF3, one lane). Its analog and D-PHY set-up follows the
 vendor seninf driver: the same as for the B half except the D-PHY lane
 selection, and the trim comes from devinfo word 105.
-
 ---
  .../mediatek/camsv/mtk_camsv_mt6785.c         | 32 +++++++++++++------
  1 file changed, 23 insertions(+), 9 deletions(-)

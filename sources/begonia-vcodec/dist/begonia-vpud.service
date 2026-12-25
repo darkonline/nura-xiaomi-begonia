@@ -1,0 +1,13 @@
+[Unit]
+Description=MediaTek video decoder daemon vpud (begonia)
+After=systemd-modules-load.service
+ConditionPathExists=/var/lib/begonia-vpud/root/vendor/bin/vpud
+ConditionPathExists=/sys/firmware/devicetree/base/soc/vcu@16000000
+
+[Service]
+ExecStart=/usr/lib/begonia-vpud/begonia-vpud.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

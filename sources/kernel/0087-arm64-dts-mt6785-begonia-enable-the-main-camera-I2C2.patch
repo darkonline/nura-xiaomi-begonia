@@ -2,7 +2,6 @@ From ca43ca1ba9844dbb4bfd18db058c5a8e2445d73c Mon Sep 17 00:00:00 2001
 From: build <build@localhost>
 Date: Fri, 18 Dec 2026 01:41:59 +0400
 Subject: [PATCH] arm64: dts: mt6785-begonia: enable the main camera I2C2 bus
-
 ---
  .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts     | 13 +++++++++++++
  1 file changed, 13 insertions(+)
