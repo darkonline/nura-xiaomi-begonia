@@ -67,7 +67,7 @@ The first boot takes longer than usual, up to 2–3 minutes. During it the syste
 - User **`user`**, password (PIN) **`147147`**. **Change it right away:** run `passwd` in the terminal (QMLKonsole).
 - Language: Settings → Language & Region.
 - Over USB the phone shows up as a network card: `ssh user@172.16.42.1`.
-- To copy files from the PC, switch USB to the file mode (MTP); the phone then is not a network card. The SD card shows up as a second storage:
+- To copy files from the PC, switch USB to the file mode (MTP): the “USB mode” app or the quick settings tile → “File transfer”. The phone then is not a network card; the SD card shows up as a second storage. Back: “Network with a computer”. The same from a terminal:
 
    ```bash
    gdbus call --system --dest com.meego.usb_moded --object-path /com/meego/usb_moded --method com.meego.usb_moded.set_mode mtp_ffs_mode
@@ -81,7 +81,8 @@ The `begonia-import` service **only reads** the partitions MIUI left behind, and
 
 - the Wi-Fi and Bluetooth calibration and MAC addresses (`nvdata`);
 - the modem NVRAM (`nvdata`, `protect1`, `protect2`) and the modem configuration (`vendor`);
-- the GPS file (`nvdata`).
+- the GPS file (`nvdata`);
+- the program of the fingerprint reader (`vendor`; it belongs to the phone's firmware and is not shipped in the image).
 
 Nothing is written to those partitions. Your data (IMEI, MACs) is not in the image: every phone has its own. If the service cannot find a partition (for example because it was erased), the journal says so: `journalctl -u begonia-import`. To run it again: `sudo /usr/lib/begonia-import/begonia-import.sh --force`.
 
@@ -98,8 +99,8 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 ## Updates
 
 - **Never run `sudo apk upgrade -a`.** It replaces our kernel and packages with the versions from the postmarketOS repository, and you lose Wi-Fi, the modem, sleep and the cameras.
-- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r97`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
-- New beta versions come out here, as images and `.apk` packages. Install packages with `sudo apk add --allow-untrusted <file>.apk`.
+- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r105`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
+- New beta versions come out here, as images and `.apk` packages. Install packages with `sudo apk add --allow-untrusted <file>.apk`. The 0.105.124 packages are built for Nura v26.12: do not install them on 0.78 (v26.06) — moving from 0.78 needs a clean install from the images.
 
 ## Known issues
 
@@ -107,7 +108,7 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 - About 10 `mtk-iommu ... fault` lines appear in the boot log: the display is still reading the bootloader's picture. They are harmless.
 - Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Re-plug the cable.
 - If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s. There is no boot splash yet: for about 20 s after the bootloader logo the screen stays black with the backlight on. This is normal.
-- The USB mode panel disappears right after the cable is plugged in; to change the mode, re-plug the cable.
+- The system USB mode panel disappears right after the cable is plugged in; change the mode with the “USB mode” app or tile instead.
 - Discover: the “All catalog” page first shows only a few apps; the full list is under “All catalog → More”.
 - The display settings page does not fit the screen.
 - SSH is enabled and open on every network, Wi-Fi included, with the password `147147`. **Change the password before joining Wi-Fi**, or turn SSH off: `sudo systemctl disable --now sshd`.
