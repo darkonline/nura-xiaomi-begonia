@@ -1,4 +1,4 @@
-# Installing beta 0.78
+# Installing beta 0.99.115
 
 [Русский](INSTALL.ru.md)
 
@@ -10,7 +10,7 @@
 - **MIUI 12.5 (Android 11) on the phone before you install.** The system relies on what MIUI leaves behind: the bootloader, the modem firmware and the calibration partitions. Tested with V12.5.3.0.RGGRUXM.
 - A PC with Linux, macOS or Windows, and `fastboot` (Android platform-tools).
 - `vbmeta.img` from the **official MIUI fastboot ROM** for your region. It is in the `images` folder of the archive.
-- From the release: `boot.img`, `begonia-0.78-rootfs.img.zst` and `SHA256SUMS`.
+- From the release: `boot.img`, `begonia-0.99.115-rootfs.img.zst` and `SHA256SUMS`.
 - `zstd` to unpack (Linux: the `zstd` package; Windows: [zstd](https://github.com/facebook/zstd/releases) or 7-Zip-zstd).
 
 ## Before you start: back up (strongly recommended)
@@ -36,7 +36,7 @@ Keep the backup in two places.
    ```
 2. Unpack the system image:
    ```bash
-   zstd -d begonia-0.78-rootfs.img.zst
+   zstd -d begonia-0.99.115-rootfs.img.zst
    ```
 3. Put the phone into fastboot: power it off, then hold **Volume down + Power** until the FASTBOOT bunny appears. Connect the cable and check:
    ```bash
@@ -45,7 +45,7 @@ Keep the backup in two places.
    It must say `product: begonia`.
 4. Flash the system to `userdata`. This erases all Android data:
    ```bash
-   fastboot flash userdata begonia-0.78-rootfs.img
+   fastboot flash userdata begonia-0.99.115-rootfs.img
    ```
 5. Flash the kernel:
    ```bash
@@ -66,7 +66,14 @@ The first boot takes longer than usual, up to 2–3 minutes. During it the syste
 
 - User **`user`**, password (PIN) **`147147`**. **Change it right away:** run `passwd` in the terminal (QMLKonsole).
 - Language: Settings → Language & Region.
-- Over USB the phone shows up as a network card: `ssh user@172.16.42.1`. Files can be copied from the PC over MTP.
+- Over USB the phone shows up as a network card: `ssh user@172.16.42.1`.
+- To copy files from the PC, switch USB to the file mode (MTP); the phone then is not a network card. The SD card shows up as a second storage:
+
+   ```bash
+   gdbus call --system --dest com.meego.usb_moded --object-path /com/meego/usb_moded --method com.meego.usb_moded.set_mode mtp_ffs_mode
+   ```
+
+   Back to the network: the same command with `developer_mode`.
 
 ## What the first boot does
 
@@ -80,25 +87,29 @@ Nothing is written to those partitions. Your data (IMEI, MACs) is not in the ima
 
 ## Mobile network
 
-For LTE the modem needs your carrier's access point name (APN). Set it once after inserting the SIM:
+For LTE the modem needs your carrier's access point name (APN). By hand it is set like this:
 
 ```bash
 sudo mmcli -m any --3gpp-set-initial-eps-bearer-settings="apn=internet,ip-type=ipv4v6"
 ```
 
-Replace `internet` with your carrier's APN. Mobile data is set up in Settings → Mobile network → Access points.
+Usually you do not need this: once per SIM, the `begonia-apn` service looks up the APN of the SIM's carrier in the mobile-broadband-provider-info database and sets it. Set it by hand if the carrier is not in the database or the APN is wrong; replace `internet` with your carrier's APN. Mobile data is set up in Settings → Mobile network → Access points.
 
 ## Updates
 
 - **Never run `sudo apk upgrade -a`.** It replaces our kernel and packages with the versions from the postmarketOS repository, and you lose Wi-Fi, the modem, sleep and the cameras.
-- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r78`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
+- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r97`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
 - New beta versions come out here, as images and `.apk` packages. Install packages with `sudo apk add --allow-untrusted <file>.apk`.
 
 ## Known issues
 
 - A clean install from these images has not been tested end to end. The packages themselves (the kernel and the services) run on the developer's phone, and the image is built from the same packages.
 - About 10 `mtk-iommu ... fault` lines appear in the boot log: the display is still reading the bootloader's picture. They are harmless.
-- If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s.
+- Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Re-plug the cable.
+- If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s. There is no boot splash yet: for about 20 s after the bootloader logo the screen stays black with the backlight on. This is normal.
+- The USB mode panel disappears right after the cable is plugged in; to change the mode, re-plug the cable.
+- Discover: the “All catalog” page first shows only a few apps; the full list is under “All catalog → More”.
+- The display settings page does not fit the screen.
 - SSH is enabled and open on every network, Wi-Fi included, with the password `147147`. **Change the password before joining Wi-Fi**, or turn SSH off: `sudo systemctl disable --now sshd`.
 
 ## Back to Android

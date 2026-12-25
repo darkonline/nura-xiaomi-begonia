@@ -1,0 +1,166 @@
+# What our changes do and where they go
+
+[Русский](PATCHES.ru.md)
+
+This beta is postmarketOS (Nura) v26.12 with Plasma Mobile, plus our changes. They sit at different levels of the system. The level decides who would have to accept a change for it to reach everyone (the Linux kernel, Mesa, KDE, the distribution, an app author) and what has to be rebuilt when that project releases a new version.
+
+| Level | What it is | Upstream project |
+|---|---|---|
+| **Kernel** | Patches to Linux 6.16.4: drivers and the device tree (the hardware description) | Linux (mainline), postmarketOS MT6785 kernel |
+| **Kernel module** | Drivers built outside the kernel tree, mostly ported from MediaTek's Android sources | MediaTek (no mainline counterpart yet) |
+| **Library / system** | Changes to other projects' packages: Mesa, libcamera, ModemManager, iio-sensor-proxy | Each project |
+| **OS** | Our services, scripts and settings in the `begonia-support` package | postmarketOS device package |
+| **DE** | Plasma Mobile: settings, quick settings tiles, Discover, the on-screen keyboard | KDE |
+| **App** | Our own small apps, and a change to COSMIC Camera | Our own / the app's author |
+
+None of the changes has been submitted upstream yet.
+
+## At a glance
+
+| Area | Level | What the change does | Where |
+|---|---|---|---|
+| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113 |
+| Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049 |
+| CPU, GPU, thermal | Kernel | Temperature sensors and throttling, CPU idle, GPU capped at the stock 806 MHz | 0018, 0020, 0023, 0066 |
+| Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068 |
+| USB | Kernel | Device mode without a cable, USB after sleep, OTG host after sleep and on unplug | 0059–0062, 0065, 0069, 0103–0105 |
+| Wi-Fi, Bluetooth, FM, GPS | Kernel + kernel module | Memory and pins for the connectivity chip (device tree); MediaTek's Wi-Fi, Bluetooth, FM and GPS drivers ported to 6.16 | 0026, 0027, 0054, 0070, 0072; `sources/extmod` |
+| Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
+| Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
+| Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
+| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114; libcamera; COSMIC Camera |
+| Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
+| Fingerprint reader | Kernel | SPI bus for the reader (work in progress) | 0115 |
+| Compass | Library + app | iio-sensor-proxy reads the raw magnetometer; the “Compass” app | iio-sensor-proxy; `begonia-support` |
+| System services | OS | Starting Wi-Fi/BT/FM/GPS/modem, autosleep, the power-off charging screen, first-boot copy of the phone's own calibration data, mobile APN by carrier, crash log collection, USB tethering fixes | `begonia-support` |
+| Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode tile, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages | `begonia-support`, plasma-keyboard, Discover |
+| Apps | App | FM Radio, NFC, Torch, Level, Compass, USB mode | `begonia-support` |
+
+## Kernel patches by area
+
+The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a single change against Linux 6.16.4.
+
+### Battery and charging
+
+- **0001–0002** — fix the MT6359 auxiliary ADC readings.
+- **0003–0004, 0007–0013, 0015, 0017** — import MediaTek's fuel gauge and battery manager from the Android kernel and make them build and run on mainline.
+- **0014** — the MT6360 charger reports state changes.
+- **0021, 0113** — the initial battery level comes from the bootloader's voltage reading, not from the voltage under load; a stale saved level is corrected at boot.
+- **0025** — design capacity from the stock battery profile (4466 mAh).
+- **0028** — 100 % and “Full” at the end of charging.
+- **0029, 0030** — stock charging current by charger type, software JEITA (temperature) rules, USB PD chargers that the USB detection reports as non-standard.
+- **0035** — battery status “Charging” when a cable is plugged in.
+- **0039** — stock battery ID voltages, so the right battery profile is chosen.
+- **0064** — the shown level does not lag far behind the real one after boot.
+- **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
+- **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
+
+### Power, clock, reboot
+
+- **0016** — the real-time clock exposes its spare registers (used by the fuel gauge).
+- **0019** — the PMIC in the device tree.
+- **0022** — power off through the PMIC, as in stock.
+- **0024** — `reboot bootloader` and `reboot recovery` set the flags the bootloader reads.
+- **0049** — the PMIC bus turns its CRC check off after a CRC error, as in stock (otherwise an interrupt storm).
+
+### CPU, GPU, thermal, kernel core
+
+- **0005–0006** — export `irq_to_desc` again for the imported MediaTek drivers.
+- **0018** — the auxiliary ADC in the device tree.
+- **0020** — LVTS temperature sensors with calibration from eFuse.
+- **0023** — CPU idle state (core off).
+- **0066** — the GPU is capped at 806 MHz, as in stock for the G90T.
+
+### Deep sleep
+
+- **0034** — the watchdog is pinged in time and stopped during sleep.
+- **0055** — clocks of the multimedia power domains, so they can turn off.
+- **0056** — a clock that must never be turned off (the phone reset during sleep without it).
+- **0057** — system suspend through MediaTek's SPM, with the stock arguments and the SSPM command for turning the 26 MHz clock off.
+- **0058** — the connectivity and modem domains stay on in sleep so they can wake the phone.
+- **0068** — LED brightness changes wait until the I2C bus is awake.
+
+### USB
+
+- **0059, 0060** — the USB controller starts in device mode and stays stopped without a cable.
+- **0061, 0103** — set the USB block up again after sleep cut its power.
+- **0062** — report a cable unplug to the USB gadget.
+- **0065** — stop the device controller for sleep when no host is connected (sleep on a wall charger).
+- **0104, 0105** — the OTG host after a power loss, and on unplug.
+
+### Wi-Fi, Bluetooth, FM, GPS
+
+- **0026, 0027** — memory reserved for the connectivity chip and the Wi-Fi firmware; Wi-Fi/BT supply at 3.3 V.
+- **0054** — the FM radio audio path into the sound card.
+- **0070, 0072** — the GPS antenna amplifier pin.
+
+### Modem
+
+- **0048** — the modem in the device tree, stock supply voltages.
+- **0050** — the modem supplies stay on, as in stock.
+- **0051** — the modem's data path (DPMAIF).
+
+### Audio
+
+- **0031, 0032** — MT6785 audio front end and the MT6785 + MT6359 machine driver.
+- **0037** — the MT6359 volume controls were inverted.
+- **0038** — 44.1 kHz recording.
+- **0040–0042** — headset jack detection, stock threshold.
+- **0043–0045** — the loudspeaker amplifier on I2S3.
+- **0046** — DC-coupled microphones (the input saturated before).
+- **0063** — the stock headphone volume limit.
+- **0078** — mono mix for the single loudspeaker.
+- **0094** — no 32-bit memory mode (it gave distorted sound).
+
+### Sensors, IR, LEDs, NFC
+
+- **0033** — the IR blaster.
+- **0036, 0047, 0052, 0053** — the light sensor (TSL2591) with calibration against a lux meter; the proximity threshold.
+- **0067** — NFC: cards with several protocols (e.g. bank cards) could not be read.
+- **0079** — the flash LED name for the standard torch.
+- **0112** — accelerometer and compass mounting matrices.
+
+### Cameras
+
+- **0073, 0074, 0080, 0087** — the multi-channel I2C controllers the cameras sit on, also after sleep.
+- **0076, 0082, 0085, 0089, 0096, 0114** — a new MediaTek CAMSV raw capture driver: CSI ports, two sensors behind a switch, C-PHY, 2 pixels per clock, 16-bit output.
+- **0071, 0075, 0077** — ultra-wide OmniVision OV8856.
+- **0081, 0083** — front Samsung S5K3T1 (new driver).
+- **0084, 0086** — macro GalaxyCore GC2375 (new driver).
+- **0088, 0090** — main Samsung S5KGW1 (new driver).
+- **0091–0093, 0095, 0099** — the main camera's focus motor (DW9800): power, speed limit, quiet rest position.
+- **0097, 0098** — depth GalaxyCore GC5035 (new driver).
+
+### Video decoding
+
+- **0100–0102** — the video codec processor and decoder in the device tree, and the clock that keeps the decoder's power domain working.
+
+### Fingerprint reader
+
+- **0115** — the SPI bus of the reader. The reader driver itself is not done.
+
+## Kernel modules built outside the tree
+
+They are built together with the kernel package from [`sources/extmod/`](../sources/extmod): MediaTek Wi-Fi (gen4m), Bluetooth, FM radio, GPS and their common layer (WMT, BTIF); the CCCI modem driver; the NXP TFA98xx amplifier driver; the MediaTek video decoder with its helpers. They are ports of MediaTek's GPL Android drivers to Linux 6.16, with our fixes (power management, sleep, hotspot, regulatory domains, linear video output).
+
+## Other projects' packages we change
+
+| Package | Level | Our change |
+|---|---|---|
+| Mesa 26.3 | Library | Panfrost: MediaTek tiled video frames are converted correctly (no crash, right picture) |
+| libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors |
+| ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
+| iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918) |
+| Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
+| plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
+| hunspell-ru | OS | Russian dictionary for word suggestions |
+| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list |
+
+## Our own components
+
+- **`begonia-support`** (OS): system services for Wi-Fi/BT/FM, GNSS, the modem, the video daemon, autosleep, the charging screen, first-boot import of calibration data from the phone's own partitions (read-only), mobile APN by carrier, crash logs; configuration for NetworkManager, PipeWire, the firewall, udev and polkit. Sources: [`sources/begonia-config`](../sources/begonia-config).
+- **Plasma Mobile settings** (DE): the torch tile opens brightness on long press; a USB mode tile; power management uses our sleep, so Wi-Fi stays connected in sleep; Discover is the app store.
+- **Apps** (App): FM Radio, NFC, Torch (brightness), Level, Compass, USB mode.
+- **Open replacements for MediaTek daemons**: the Wi-Fi/BT launcher, the Bluetooth bridge, the FM tool ([`sources/begonia-wifi`](../sources/begonia-wifi)); the modem file and RPC daemons and init ([`sources/begonia-modem`](../sources/begonia-modem)).
+
+Stock binaries that still run: the video daemon `vpud` and the GNSS daemon `mnld` (32-bit Android, in a chroot), plus firmware. See [Proprietary components](../README.md#proprietary-components).

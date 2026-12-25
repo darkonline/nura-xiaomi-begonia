@@ -1,4 +1,4 @@
-# Hardware status — beta 0.78
+# Hardware status — beta 0.99.115
 
 [Русский](HARDWARE.ru.md)
 
@@ -14,10 +14,10 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | GPU — ARM Mali-G76 MC4 | ✅ | Panfrost. Clock capped at 806 MHz, like stock for the G90T |
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
-| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock |
+| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C |
 | Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
-| └ 18 W fast charging | ❌ | 5 V only. Higher-voltage PD/PE+ is not done |
+| └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules. The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
 | └ End-of-charge voltage | 🟡 | 4.35 V (stock uses 4.39 V for a new battery). Charges to ≈ 92 % of stock "full" |
 | Power-off charging screen | ✅ | Like stock: percentage and animation. Hold power 2 s to boot; unplugging the charger powers off |
 | Sleep | ✅ | Deep sleep ≈ 13–16 mA with Wi-Fi, Bluetooth and modem on. Autosleep 20 s after the screen turns off |
@@ -41,8 +41,11 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
 | GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
 | IR blaster — PWM-driven IR LED | ✅ | `/dev/lirc0`, e.g. with `ir-ctl` |
-| USB: network, MTP, charging — MediaTek MTU3 controller, MT6360 Type-C | ✅ | USB network to the PC (172.16.42.1) and files (MTP) at the same time |
-| └ OTG (flash drive, keyboard) | ⏳ | Not tested |
+| USB: network, MTP, charging — MediaTek MTU3 controller, MT6360 Type-C | ✅ | USB network to the PC (172.16.42.1) by default. Files (MTP) are a separate USB mode, see [INSTALL](INSTALL.md#first-login); the SD card shows up there as a second storage |
+| └ OTG: flash drive | ✅ | Through a USB-C → USB-A adapter. The phone does not sleep while a device is plugged in |
+| └ OTG: USB-C headset | ✅ | Audio, microphone, volume and play/pause buttons. Sound switches to it when it is plugged in |
+| └ OTG: keyboard, mouse | ✅ | |
+| └ OTG: USB Ethernet, USB serial adapters, NTFS disks, fast USB SSDs (UAS), Bluetooth and Wi-Fi dongles | ⏳ | Drivers are in the kernel, not tested with devices |
 | SD card — MediaTek MSDC | ✅ | |
 
 ## Modem
@@ -51,7 +54,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 |---|---|---|
 | MT6785 modem (integrated LTE Cat.12, CCCI): SIM, 2G/3G/4G registration | ✅ | ModemManager; network mode selection in Settings |
 | Incoming SMS | ✅ | |
-| Mobile data | 🟡 | The data path works both ways. Full internet access is not tested: our SIM is roaming. LTE APN: see [INSTALL](INSTALL.md#mobile-network) |
+| Mobile data | 🟡 | The data path works both ways. Full internet access is not tested: our SIM is roaming. The LTE APN is set automatically from the SIM, see [INSTALL](INSTALL.md#mobile-network) |
 | Calls | ⏳ | Not tested |
 | Outgoing SMS, USSD | ⏳ | Not tested |
 | SIM Toolkit (carrier menu) | ❌ | The modem sends no menu |
@@ -74,8 +77,8 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
 | Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
-| Magnetometer (compass) — AKM AK09918 | 🟡 | Data flows, but there is no system compass: iio-sensor-proxy does not support this sensor |
-| Fingerprint reader — Goodix | ❌ | Goodix with a closed driver; probably TEE-only |
+| Magnetometer (compass) — AKM AK09918 | ✅ | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Near metal and electronics it is off, like any compass |
+| Fingerprint reader — FPC (rear, capacitive) | ❌ | The sensor answers on SPI. The image capture protocol is not open (in stock it runs inside the TEE) and is being reconstructed. After that it still needs a matching driver for fprintd |
 
 ## Cameras
 
@@ -83,19 +86,19 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 
 | Camera | Status | Details |
 |---|---|---|
-| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus. Full 64 MP is not done |
-| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps. Colour correction not calibrated |
-| Macro 2 MP — GalaxyCore GC2375 | ✅ | |
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus, 8 bits per pixel. Full 64 MP and 10 bits are not done |
+| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated |
+| Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
 | Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
-| Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps |
+| Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps, 10 bits |
 | Flash / torch — MT6360 LEDs | ✅ | Torch in quick settings |
-| Video recording | ⏳ | Not tested |
+| Video recording | ✅ | In COSMIC Camera |
 
 ## Other
 
 | Item | Status | Details |
 |---|---|---|
-| Hardware video decoding — MediaTek VCODEC | ❌ | The MediaTek codec logic lives in a closed daemon. Video is decoded on the CPU |
+| Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. ffmpeg cannot use the decoder yet (a linear output mode is in progress) |
 | AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | No driver and no open firmware |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |
