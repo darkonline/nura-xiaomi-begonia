@@ -1,4 +1,4 @@
-# What's new in 0.99.115 since 0.78
+# What's new in 0.102.118 since 0.78
 
 [Русский](WHATS-NEW.ru.md) · [All versions](../CHANGELOG.md) · [What our changes touch](PATCHES.md)
 
@@ -19,12 +19,16 @@ The previous release is 0.78 (23 December 2026). The level in brackets tells you
 | **App store — Discover** with the Alpine 3.25 catalog, app categories and a faster package backend; **KDE Connect** for linking with other devices | DE |
 | **Keyboard**: the language key switches to the next language; word suggestions in Russian and English | DE |
 | **New apps**: Torch (flashlight brightness), Level | App |
+| **Fingerprint reader**: service and fprintd driver, lock screen (enrolling a finger is not tested yet) | Kernel, OS, library |
+| **FM RDS** tested with an antenna: the station name arrives when the station broadcasts RDS | Test |
 
 ## Fixed
 
 | What | Level |
 |---|---|
 | The battery level no longer stays too low after a boot | Kernel |
+| The modem takes voice calls on its own channels (27.010 multiplexer, as in stock): an outgoing call reaches the network | Kernel module, OS |
+| The depth camera can be configured after the main camera was used | Kernel |
 | The phone stays awake while the modem recovers from a crash | Kernel module, OS |
 | Accelerometer and compass axes come from the device tree | Kernel |
 | The video player no longer crashes on opening a video; OpenGL apps get the right picture from the hardware decoder | Mesa |
@@ -36,11 +40,11 @@ The previous release is 0.78 (23 December 2026). The level in brackets tells you
 
 ## Changed versions
 
-- Kernel `linux-postmarketos-mediatek-mt6785` 6.16.4-r78 → **6.16.4-r99** (patches 0001–0099 → 0001–0115).
+- Kernel `linux-postmarketos-mediatek-mt6785` 6.16.4-r78 → **6.16.4-r102** (patches 0001–0099 → 0001–0118).
 - System: Nura v26.06 → **v26.12** (Alpine 3.25, Plasma 6.8, systemd 262, PipeWire 1.6).
-- `begonia-support` 0.78 → **0.99.115**.
-- Our package changes on top of the distribution: Mesa, libcamera, ModemManager, iio-sensor-proxy, Discover, plasma-keyboard, COSMIC Camera — see [What our changes touch](PATCHES.md).
+- `begonia-support` 0.78 → **0.102.118**.
+- Our package changes on top of the distribution: Mesa, libcamera, libfprint, ModemManager, iio-sensor-proxy, Discover, plasma-keyboard, COSMIC Camera — see [What our changes touch](PATCHES.md).
 
 ## Still not working
 
-Fingerprint reader (the sensor answers, image capture is in progress), full 64 MP and 10 bits on the main camera, the AI processor (NPU). Calls are not tested. Details: [Hardware status](HARDWARE.md).
+Enrolling a fingerprint and unlocking with it (not tested), full 64 MP and 10 bits on the main camera, the AI processor (NPU). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).

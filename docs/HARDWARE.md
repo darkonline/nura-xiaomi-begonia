@@ -1,4 +1,4 @@
-# Hardware status — beta 0.99.115
+# Hardware status — beta 0.102.118
 
 [Русский](HARDWARE.ru.md)
 
@@ -36,7 +36,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Bluetooth — MediaTek MT6631 | ✅ | Scanning, pairing, A2DP headphones, AVRCP, mouse |
 | └ Headset (HFP), keyboard | ⏳ | No device to test with |
 | FM radio — MediaTek MT6631 | ✅ | "FM Radio" app. The headphone cable is the antenna |
-| └ RDS | 🟡 | Station name and text do not always arrive |
+| └ RDS | ✅ | The station name arrives when the station broadcasts RDS (plug in headphones — they are the antenna). Many stations send no RDS |
 | NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
 | GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
@@ -55,7 +55,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | MT6785 modem (integrated LTE Cat.12, CCCI): SIM, 2G/3G/4G registration | ✅ | ModemManager; network mode selection in Settings |
 | Incoming SMS | ✅ | |
 | Mobile data | 🟡 | The data path works both ways. Full internet access is not tested: our SIM is roaming. The LTE APN is set automatically from the SIM, see [INSTALL](INSTALL.md#mobile-network) |
-| Calls | ⏳ | Not tested |
+| Calls | ⏳ | A call reaches the network (modem channel multiplexer, as in stock); a conversation is not tested |
 | Outgoing SMS, USSD | ⏳ | Not tested |
 | SIM Toolkit (carrier menu) | ❌ | The modem sends no menu |
 | Modem restart after a crash | ✅ | Automatic, in seconds |
@@ -78,7 +78,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
 | Magnetometer (compass) — AKM AK09918 | ✅ | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Near metal and electronics it is off, like any compass |
-| Fingerprint reader — FPC (rear, capacitive) | ❌ | The sensor answers on SPI. The image capture protocol is not open (in stock it runs inside the TEE) and is being reconstructed. After that it still needs a matching driver for fprintd |
+| Fingerprint reader — FPC (rear, capacitive) | 🟡 | The service and the fprintd driver are done: touch, capture and the “no match” answer are tested, also after sleep. Enrolling a finger and unlocking are not tested yet. The stock reader program is taken from the phone's own vendor partition on first boot |
 
 ## Cameras
 

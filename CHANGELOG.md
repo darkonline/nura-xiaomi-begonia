@@ -2,9 +2,9 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
-## 0.99.115 — not released yet / ещё не выпущена
+## 0.102.118 — not released yet / ещё не выпущена
 
-- Kernel 6.16.4-r99:
+- Kernel 6.16.4-r102:
   - hardware video decoding (MediaTek VCODEC with the stock `vpud`): H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263 in GStreamer; faster frame copy for 1080p;
   - fast charging: USB PD 9 V / 3 A and the second charger Qualcomm SMB1351, with the stock current rules;
   - USB OTG after sleep (flash drives were not detected after the first sleep); unplugging a USB device no longer kills the USB host; USB audio (USB-C headsets);
@@ -12,7 +12,11 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
   - the modem crash handler keeps the phone awake until the modem is back;
   - accelerometer and compass axes come from the device tree;
   - drivers for more USB devices over OTG: UAS, NTFS3, USB serial, USB Ethernet, Bluetooth and Wi-Fi dongles;
-  - the SPI bus of the fingerprint reader (the reader itself is not done).
+  - the SPI bus of the fingerprint reader;
+  - the modem driver multiplexes the AT channel (3GPP 27.010, as the stock `gsm0710muxd`): the modem handles voice calls only on its multiplexer channels, an outgoing call now reaches the network;
+  - an optional second CAMSV capture block for the depth camera (module parameter `camsv1=1`, off by default, not tested yet); the depth camera can be configured again after the main camera was used.
+- Fingerprint reader: the `begonia-fpcd` service runs the stock FPC reader program (copied from the phone's own vendor partition on first boot, not shipped) and a libfprint driver for fprintd and the lock screen. Touch, capture, “no match” and work after sleep are tested; enrolling a finger and unlocking are not tested yet.
+- FM radio: RDS checked with headphones as the antenna — the station name arrives on stations that broadcast RDS; `fm_tool` shows RDS block counters (`blocks`).
 - Cameras: the ultra-wide, front, macro and depth cameras deliver 10 bits per pixel instead of 8 (libcamera, debayering on the GPU). The main camera stays at 8 bits.
 - System:
   - the mobile APN is set automatically from the SIM's carrier (once per SIM);
@@ -30,7 +34,7 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
 
 ---
 
-- Ядро 6.16.4-r99:
+- Ядро 6.16.4-r102:
   - аппаратное декодирование видео (MediaTek VCODEC со стоковым `vpud`): H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263 в GStreamer; быстрее копирование кадров 1080p;
   - быстрая зарядка: USB PD 9 В / 3 А и второй зарядник Qualcomm SMB1351, правила токов — стоковые;
   - USB OTG после сна (флешки не определялись после первого сна); отключение USB-устройства больше не роняет USB-хост; USB-звук (USB-C гарнитуры);
@@ -38,7 +42,11 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
   - при сбое модема телефон не засыпает, пока модем не поднимется;
   - оси акселерометра и компаса — из дерева устройств;
   - драйверы для большего числа USB-устройств через OTG: UAS, NTFS3, USB-COM, USB-Ethernet, Bluetooth- и Wi-Fi-донглы;
-  - шина SPI сканера отпечатков (сам сканер не сделан).
+  - шина SPI сканера отпечатков;
+  - драйвер модема мультиплексирует канал AT (3GPP 27.010, как стоковый `gsm0710muxd`): голосовые вызовы модем обрабатывает только на каналах мультиплексора, исходящий вызов теперь уходит в сеть;
+  - необязательный второй блок захвата CAMSV для камеры глубины (параметр модуля `camsv1=1`, по умолчанию выключен, пока не проверен); камера глубины снова настраивается после работы основной.
+- Сканер отпечатков: служба `begonia-fpcd` запускает стоковую программу сканера FPC (копируется с раздела vendor самого телефона при первой загрузке, в релиз не входит) и драйвер libfprint для fprintd и экрана блокировки. Проверены касание, захват, ответ «нет совпадений» и работа после сна; запись пальца и разблокировка пока не проверены.
+- FM-радио: RDS проверен с наушниками-антенной — название станции приходит на станциях, которые передают RDS; `fm_tool` показывает счётчики блоков RDS (`blocks`).
 - Камеры: сверхширокая, фронтальная, макро и камера глубины отдают 10 бит на пиксель вместо 8 (libcamera, дебайеризация на GPU). Основная остаётся в 8 битах.
 - Система:
   - APN мобильной сети задаётся сам по оператору SIM (один раз для каждой SIM);

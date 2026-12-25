@@ -11,7 +11,7 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 | **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal ✅ · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
 | **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio ✅ · IR ✅ |
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
-| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass ✅ · Fingerprint ❌ |
+| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass ✅ · Fingerprint 🟡 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
 | **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU ❌ |
 
