@@ -1,20 +1,22 @@
 # Maintainer: Begonia Beta <begonia@example.org>
 # System setup of the Xiaomi Redmi Note 8 Pro (begonia) beta: services for
 # Wi-Fi/Bluetooth/FM (MediaTek CONNSYS), modem (CCCI), GNSS, deep sleep and
-# autosleep, charging screen (power-off charging), MTP, audio UCM, NFC and FM
-# applications. The per-phone NVRAM (radio calibration, MAC, IMEI) is never
-# packaged: begonia-import reads it from the phone's own partitions on the
-# first boot. The kernel modules come with linux-postmarketos-mediatek-mt6785.
+# autosleep, charging screen (power-off charging), audio UCM, fingerprint
+# (fpcd), hardware video decoder (vpud), mobile APN, NFC, FM, Compass, Level,
+# Torch and USB mode applications. The per-phone NVRAM (radio calibration,
+# MAC, IMEI) and the FPC trusted application are never packaged:
+# begonia-import reads them from the phone's own partitions on the first
+# boot. The kernel modules come with linux-postmarketos-mediatek-mt6785.
 pkgname=begonia-support
-pkgver=0.90.111
+pkgver=0.105.124
 pkgrel=0
 pkgdesc="Xiaomi Redmi Note 8 Pro (begonia): services and tools for the beta"
 url="https://github.com/darkonline/nura-xiaomi-begonia"
 arch="aarch64"
 license="GPL-2.0-only AND MIT"
 depends="
-	$pkgname-firmware
-	linux-postmarketos-mediatek-mt6785>=6.16.4-r78
+	$pkgname-firmware=$pkgver-r$pkgrel
+	linux-postmarketos-mediatek-mt6785>=6.16.4-r105
 	modemmanager-plugin-mtk-ccci
 	e2fsprogs-extra
 	iw
@@ -33,6 +35,8 @@ depends="
 	wl-clipboard
 	kclock
 	postmarketos-base-ui-audio-backend-pipewire
+	fprintd
+	qt6-qtsensors
 	"
 install="$pkgname.post-install $pkgname.post-upgrade"
 subpackages="$pkgname-firmware:firmware"
@@ -47,12 +51,12 @@ package() {
 }
 
 firmware() {
-	pkgdesc="Xiaomi Redmi Note 8 Pro (begonia): stock firmware for Wi-Fi/BT/FM/GNSS and the speaker amplifier"
+	pkgdesc="Xiaomi Redmi Note 8 Pro (begonia): stock firmware for Wi-Fi/BT/FM/GNSS, the speaker amplifier and the video decoder daemon"
 	license="proprietary"
 	depends=""
 	mkdir -p "$subpkgdir"
 	cp -a "$srcdir/$pkgname-$pkgver/firmware/." "$subpkgdir/"
 }
 sha512sums="
-1468411dc5bfb958fb27c2f6ccf28c362ecb778253f84422610d0d25aff831df7e60c658c46ebc75807080b4b9914eae82124149e07560d1a0938bbf0471e459  begonia-support-0.90.111.tar.gz
+3a36568c9fc068fce4d60d8fb7151d8512c908c5e2123b225c18a3edd6546d8513be7dfa84295cd2ac7f3cdb339647a370100c812d7e8730929c6109bc352988  begonia-support-0.105.124.tar.gz
 "

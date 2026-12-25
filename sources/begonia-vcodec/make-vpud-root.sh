@@ -19,5 +19,10 @@ for f in $(grep -v MISSING "$W/closure.txt"); do
   esac
 done
 chmod 755 "$O/vendor/bin/vpud"
+# begonia-vpud.sh preloads the property shim (same one as the GNSS chroot;
+# built from begonia-gps/propshim/propshim.c)
+PS=${PROPSHIM:-$HOME/src/begonia-gps/propshim/libpropshim.so}
+[ -s "$PS" ] || { echo "no $PS" >&2; exit 1; }
+cp "$PS" "$O/system/lib/libpropshim.so"
 ln -s /vendor "$O/system/vendor"
 du -sh "$O"

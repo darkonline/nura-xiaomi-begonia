@@ -4,7 +4,7 @@
 |---|---|---|
 | `kernel/` | pmaports package `linux-postmarketos-mediatek-mt6785` (APKBUILD, config, patches against 6.16.4) | put into `pmaports/device/testing/`, add `../extmod/begonia-extmod-*.tar.xz` next to the APKBUILD, `pmbootstrap build linux-postmarketos-mediatek-mt6785` |
 | `extmod/` | out-of-tree modules built by the kernel package: MediaTek CONNSYS (btif, connadp, wmt, gen4m Wi-Fi, BT, FM, GPS), CCCI modem, TFA98xx amplifier | from the kernel APKBUILD |
-| `begonia-support/` | pmaports package with the system services; its source tarball is `begonia-config` staged with `deploy.sh --stage` plus the firmware | `pmbootstrap build begonia-support` |
+| `begonia-support/` | pmaports package with the system services; its source tarball is `begonia-config` staged with `deploy.sh --stage`: `rootfs/` without `/lib/firmware`, and `firmware/` with the stock firmware and the GNSS and video decoder chroot templates (`begonia-gps/make-root.sh`, `begonia-vcodec/make-vpud-root.sh`) | `pmbootstrap build begonia-support` |
 | `begonia-config/` | services, scripts, configs, NFC app, charging screen, NVRAM import | `deploy.sh --stage DIR` |
 | `begonia-wifi/` | `wmt_tool`, `bt_bridge`, `fm_tool` (static aarch64 C), services, FM app | `aarch64-linux-gnu-gcc -static -O2 -o X X.c` |
 | `begonia-modem/` | `md_fsd`, `md_rpcd`, `ccci_mdinit`, `at_chat` and the modem services | same |
