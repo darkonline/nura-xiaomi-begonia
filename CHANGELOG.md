@@ -2,7 +2,23 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
-## 0.105.124 — not released yet / ещё не выпущена
+## Next / следующая — not released yet / ещё не выпущена
+
+- “IR remote” app: a remote control for TVs and other devices through the IR blaster; remotes are ir-keytable TOML files (your own go to `~/.local/share/begonia-ir-remote/remotes`). Built in: LG TV (tested on an LG NANO896PC) and Toshiba CT-90405.
+- “Auto brightness” quick settings tile: KWin's automatic brightness on and off (the display settings page does not fit the phone screen, so there was no way to switch it on). The brightness slider teaches it the level you like for the current light.
+- Discover: the “no internet” warning closes by itself once the network is up.
+- AI processor (VPU): an experimental driver, not in the packages yet — on-demand power, firmware start on both cores, the sample algorithm runs correctly; no apps use it.
+- Known issue: the compass can be far off (up to 150°) — its self-calibration rejects the measurements; to be fixed.
+
+---
+
+- Программа «ИК-пульт»: пульт для телевизора и других устройств через ИК-передатчик; пульты — файлы TOML в формате ir-keytable (свои — в `~/.local/share/begonia-ir-remote/remotes`). Встроены: телевизор LG (проверено на LG NANO896PC) и Toshiba CT-90405.
+- Плитка быстрых настроек «Автояркость»: включает и выключает автоматическую яркость KWin (страница настроек экрана не помещается на экран телефона, включить было нечем). Ползунок яркости запоминает удобный уровень для текущего освещения.
+- Discover: предупреждение «нет интернета» закрывается само, когда сеть появилась.
+- Нейропроцессор (VPU): экспериментальный драйвер, в пакеты ещё не входит — питание по запросу, запуск прошивки на обоих ядрах, пробный алгоритм считает верно; программ, которые им пользуются, нет.
+- Известная проблема: компас может сильно ошибаться (до 150°) — автокалибровка отвергает измерения; будет исправлено.
+
+## 0.105.124 — second beta / вторая бета (2026-12-25)
 
 - Kernel 6.16.4-r105:
   - hardware video decoding (MediaTek VCODEC with the stock `vpud`): H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4, H.263 in GStreamer; faster frame copy for 1080p;

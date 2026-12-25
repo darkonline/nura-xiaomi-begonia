@@ -40,7 +40,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
 | GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
-| IR blaster — PWM-driven IR LED | ✅ | `/dev/lirc0`, e.g. with `ir-ctl` |
+| IR blaster — PWM-driven IR LED | ✅ | `/dev/lirc0`, e.g. with `ir-ctl`. Next version: the “IR remote” app (LG TV tested) |
 | USB: network, MTP, charging — MediaTek MTU3 controller, MT6360 Type-C | ✅ | USB network to the PC (172.16.42.1) by default. Files (MTP) are a separate USB mode, see [INSTALL](INSTALL.md#first-login); the SD card shows up there as a second storage |
 | └ OTG: flash drive | ✅ | Through a USB-C → USB-A adapter. The phone does not sleep while a device is plugged in |
 | └ OTG: USB-C headset | ✅ | Audio, microphone, volume and play/pause buttons. Sound switches to it when it is plugged in |
@@ -75,9 +75,9 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Sensor | Status | Details |
 |---|---|---|
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
-| Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter |
+| Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter. Next version: the “Auto brightness” quick settings tile (the display settings page does not fit the screen) |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
-| Magnetometer (compass) — AKM AK09918 | ✅ | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Near metal and electronics it is off, like any compass |
+| Magnetometer (compass) — AKM AK09918 | 🟡 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. The heading can be far off (up to 150°): the self-calibration rejects the measurements — to be fixed |
 | Fingerprint reader — FPC (rear, capacitive) | 🟡 | The service and the fprintd driver are done: touch, capture and the “no match” answer are tested, also after sleep. Enrolling a finger and unlocking are not tested yet. The stock reader program is taken from the phone's own vendor partition on first boot |
 
 ## Cameras
@@ -99,6 +99,6 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 | Item | Status | Details |
 |---|---|---|
 | Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. ffmpeg cannot use the decoder yet (a linear output mode is in progress) |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | Not usable yet. The device tree describes it (node and supply, MT6360 BUCK1) and the stock bootloader loads its firmware; a test power-up switches on the supply and the shared power domains, but the cores' memory does not answer yet. There is no driver and no open firmware |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | Not in this release. An experimental driver exists (not in the packages yet): power on demand, the stock firmware (loaded by the bootloader) starts on both cores, the sample algorithm gives correct results in ≈ 0.85 ms. No apps use it; neural networks need MediaTek's closed libraries |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |
