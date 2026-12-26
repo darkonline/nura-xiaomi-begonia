@@ -3,12 +3,13 @@
 # Wi-Fi/Bluetooth/FM (MediaTek CONNSYS), modem (CCCI), GNSS, deep sleep and
 # autosleep, charging screen (power-off charging), audio UCM, fingerprint
 # (fpcd), hardware video decoder (vpud), mobile APN, NFC, FM, Compass, Level,
-# Torch and USB mode applications. The per-phone NVRAM (radio calibration,
-# MAC, IMEI) and the FPC trusted application are never packaged:
-# begonia-import reads them from the phone's own partitions on the first
-# boot. The kernel modules come with linux-postmarketos-mediatek-mt6785.
+# Torch, USB mode and IR remote applications, an auto brightness tile.
+# The per-phone NVRAM (radio calibration, MAC, IMEI) and the FPC trusted
+# application are never packaged: begonia-import reads them from the
+# phone's own partitions on the first boot. The kernel modules come
+# with linux-postmarketos-mediatek-mt6785.
 pkgname=begonia-support
-pkgver=0.105.124
+pkgver=0.109.128
 pkgrel=0
 pkgdesc="Xiaomi Redmi Note 8 Pro (begonia): services and tools for the beta"
 url="https://github.com/darkonline/nura-xiaomi-begonia"
@@ -16,7 +17,7 @@ arch="aarch64"
 license="GPL-2.0-only AND MIT"
 depends="
 	$pkgname-firmware=$pkgver-r$pkgrel
-	linux-postmarketos-mediatek-mt6785>=6.16.4-r105
+	linux-postmarketos-mediatek-mt6785>=6.16.4-r109
 	modemmanager-plugin-mtk-ccci
 	e2fsprogs-extra
 	iw
@@ -37,6 +38,7 @@ depends="
 	postmarketos-base-ui-audio-backend-pipewire
 	fprintd
 	qt6-qtsensors
+	v4l-utils
 	"
 install="$pkgname.post-install $pkgname.post-upgrade"
 subpackages="$pkgname-firmware:firmware"
@@ -58,5 +60,5 @@ firmware() {
 	cp -a "$srcdir/$pkgname-$pkgver/firmware/." "$subpkgdir/"
 }
 sha512sums="
-3a36568c9fc068fce4d60d8fb7151d8512c908c5e2123b225c18a3edd6546d8513be7dfa84295cd2ac7f3cdb339647a370100c812d7e8730929c6109bc352988  begonia-support-0.105.124.tar.gz
+da057f47d19eb48503edff4578769204cda2062ebd3fcbc419b01ff7e7d194ed60f10a162a837144283bc6015a862fb40ce633511000c54ad8b35e6f2b636df5  begonia-support-0.109.128.tar.gz
 "

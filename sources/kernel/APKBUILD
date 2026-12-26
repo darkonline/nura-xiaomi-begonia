@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=105
+pkgrel=109
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -31,7 +31,7 @@ _config="config-$_flavor.$arch"
 # Out-of-tree modules (Wi-Fi/BT connectivity, CCCI modem, TFA98xx amplifier,
 # MediaTek video decoder for the stock vpud),
 # made by ~/src/begonia-extmod/assemble.sh
-_extmod="begonia-extmod-20261225"
+_extmod="begonia-extmod-20261226"
 source="
 	$url/-/archive/$_tag/linux-$_tag.tar.gz
 	$_config
@@ -159,6 +159,10 @@ source="
 	0122-power-supply-smb1351_charger-identify-on-start-float.patch
 	0123-power-supply-begonia-CV-4.33-V-stock-end-of-parallel.patch
 	0124-media-i2c-dw9719-one-motor-step-per-ringing-control-.patch
+	0125-media-mediatek-camsv-packed-10-bit-output-MTISP-form.patch
+	0126-media-mediatek-camsv-cacheable-buffers-64-byte-strid.patch
+	0127-media-mediatek-camsv-4640x3472-frames-error-storm-gu.patch
+	0128-media-i2c-s5kgw1-4640x3472-mode-vendor-preview-2x2-b.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -199,7 +203,7 @@ package() {
 
 sha512sums="
 d65e1b9fb3950b6535bbe8b901809f2ff790f52adadb3f0a6e1bb48c0b39949ef49e08bd9e5ba9f5f632a0ad1cd18abba5d8316d33ad1ebc887fce59a0a94489  linux-6.16.4-r0.tar.gz
-4ae5e9e226d7ab476a7d381f6aa342094b7346fc642eb9def7f6df9954268805a71ea028bd003fc082119da1796b76302182c70748cf458b23b8cbe0f3b1acab  config-postmarketos-mediatek-mt6785.aarch64
+746366129c366256350a512af6a2ce5dacf700bb56b74bf3ae03328a36d6ad44bd8938522e9490f78db9fc9bd2b334feb20d9cd55c6558b724d9841afdaae691  config-postmarketos-mediatek-mt6785.aarch64
 220ea9ce49e3ac063801fdad5733825bccc36c092993efbe07da4bbfd6ce74f54a94488b3718c1a0273e4ca677a6056f61759a419e9a5e0f6cd2db21ed2b2634  0001-iio-adc-mt6359-auxadc-Apply-realbits-mask-to-all.patch
 1cc17ea9303d2e7af54919976c54fe7147cfd9aac561560ce0d35ca19621c75365eef90e7dd558cb5d107016a4bf5450abc5c9fb7e78db2371ee0535e212ecaf  0002-iio-adc-mt6359-auxadc-Switch-to-IIO_CHAN_INFO_PROCES.patch
 ad24ddf829c3e5056e02e37be904a6d45c50720a2d2a796b9e7b093d8a525a9126c105edc8e2056929bcec09048a080aff7884483043ba1052f6090bb6fb86b7  0003-power-supply-mtk-battery-Import-from-downstream.patch
@@ -324,5 +328,9 @@ bc73b370ce8466427238e891b5c9d1ef227a7242663c1f2d81265eebaa176081ff2fde07f1642253
 fbf131f4ab23b5951cacc5b40f80930edfbf8489ab26483de645a89f4c68532b7cfac3aef3817b32b5f05a3ff919f7298c78dd66e8fa93d7b02c1ff748e91f9d  0122-power-supply-smb1351_charger-identify-on-start-float.patch
 429ed20e9a93ce5a0d5f5a0d9425e9650ce71979e7bdeaa1207a7295ef0d81a3dc1920eae71e4a3e142bb0be4234bbfadfa469c4ad14bd54dccb5496631feb7e  0123-power-supply-begonia-CV-4.33-V-stock-end-of-parallel.patch
 5419ce7ef7ec1ad0324d083c602e4dffb907ccfa0227f9cb1f57ea772eb2a5b609b7fbcfb7625ceb168d369fbcdf3c64bdef811548200aacdb657f933fa5a34c  0124-media-i2c-dw9719-one-motor-step-per-ringing-control-.patch
-606272a0c82f18ebc5e96a12277dda13a49583ba5fe7e4ebcf61ac1fecb8b441a33cf98445f75cc59fb6a10f04024795c4548966fa586e09397ef275eb877a48  begonia-extmod-20261225.tar.xz
+05638e6a79e455c65123f852f6582cfc148b87bfab0ad78345a6850b2e24a123907e1451bd5d9298300243848f4c10d38d2946edc9a85ec867772dd97b8d66fd  0125-media-mediatek-camsv-packed-10-bit-output-MTISP-form.patch
+adbf4fb475af9a253f41b1bfb7b9993fb42edfa02c9ecdac5ec9c9f56d507b51feb61ee69b524144636fc5f8312567edc0a1dece31dc4e62b6bf8129141d4ead  0126-media-mediatek-camsv-cacheable-buffers-64-byte-strid.patch
+e3e6169bf42d8a46646f6578ed8e977a3c63a7ff6c8e569eddae6e85e198a74d33782d0abe719cd2172d939c62fb61de95e4e9544845b2cb9f3c6f35b95708b1  0127-media-mediatek-camsv-4640x3472-frames-error-storm-gu.patch
+f83c32625fa2d39d1f5daa6d64b153060101563cce1ab269806a38999625f501e53f2f12331a39330601d1398f3b8824ce8fc0f4dba9d481b318bb907ad7e605  0128-media-i2c-s5kgw1-4640x3472-mode-vendor-preview-2x2-b.patch
+38c02a195bf49670a3e12c6e6c6bd80ea865e3d2d428ef878f68c8d682ef25c5eafa76e94532500ff32d5d7c9db798b89b6e2e8d242047e7e39f1a995c08492a  begonia-extmod-20261226.tar.xz
 "

@@ -863,11 +863,56 @@ index ccf381a..52f147c 100644
      /// Build the capture strip with progress above its portrait stack or side lanes.
      fn build_capture_controls<'a>(
          &self,
+diff --git a/src/backends/camera/libcamera/mod.rs b/src/backends/camera/libcamera/mod.rs
+index f78f5ce..a1c803c 100644
+--- a/src/backends/camera/libcamera/mod.rs
++++ b/src/backends/camera/libcamera/mod.rs
+@@ -315,7 +315,7 @@ fn query_camera_formats(
+     let mut formats = collect_stream_formats(&config, 0, framerate, true);
+ 
+     // Also probe raw stream formats if multistream is supported
+-    if supports_multistream && let Ok(raw_config) = stream_negotiation::prepare(cam, true, None) {
++    if supports_multistream && let Ok(raw_config) = stream_negotiation::prepare(cam, true, None, None) {
+         formats.extend(collect_stream_formats(&raw_config, 1, framerate, false));
+     }
+ 
+@@ -434,7 +434,7 @@ impl LibcameraBackend {
+ 
+             let pipeline_handler = detect_pipeline_handler(&camera_id).map(str::to_string);
+ 
+-            let supports_multistream = stream_negotiation::prepare(&cam, true, None).is_ok();
++            let supports_multistream = stream_negotiation::prepare(&cam, true, None, None).is_ok();
+ 
+             debug!(
+                 camera_id = %camera_id,
+@@ -597,7 +597,7 @@ impl CameraBackend for LibcameraBackend {
+             }
+         };
+ 
+-        let supports_multistream = stream_negotiation::prepare(&cam, true, None).is_ok();
++        let supports_multistream = stream_negotiation::prepare(&cam, true, None, None).is_ok();
+         let formats = query_camera_formats(&cam, supports_multistream, video_mode);
+ 
+         debug!(count = formats.len(), "Enumerated formats via libcamera-rs");
 diff --git a/src/backends/camera/libcamera/native/capture_thread.rs b/src/backends/camera/libcamera/native/capture_thread.rs
-index 16a55a5..5614484 100644
+index 16a55a5..b2af2a1 100644
 --- a/src/backends/camera/libcamera/native/capture_thread.rs
 +++ b/src/backends/camera/libcamera/native/capture_thread.rs
-@@ -1437,7 +1437,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
+@@ -898,7 +898,12 @@ fn configure_streams(
+             params.preview_height,
+             dual && params.limit_preview,
+         );
+-        let mut config = super::super::stream_negotiation::prepare(cam, dual, Some(size))?;
++        let mut config = super::super::stream_negotiation::prepare(
++            cam,
++            dual,
++            Some(size),
++            Some((params.preview_width, params.preview_height)),
++        )?;
+         active_cam
+             .configure(&mut config)
+             .map_err(|e| format!("Camera configure: {e}"))?;
+@@ -1437,7 +1442,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
              .get::<controls::SensorTimestamp>()
              .ok()
              .map(|v| v.0 as u64),
@@ -881,3 +926,47 @@ index 16a55a5..5614484 100644
          ae_state: None,
          awb_state: None,
          colour_gains: meta.get::<controls::ColourGains>().ok().map(|v| v.0),
+diff --git a/src/backends/camera/libcamera/stream_negotiation.rs b/src/backends/camera/libcamera/stream_negotiation.rs
+index f99bc1d..bb0a86e 100644
+--- a/src/backends/camera/libcamera/stream_negotiation.rs
++++ b/src/backends/camera/libcamera/stream_negotiation.rs
+@@ -53,10 +53,17 @@ pub(super) fn preview_size(width: u32, height: u32, dual: bool) -> (u32, u32) {
+ }
+ 
+ /// Probe roles without acquiring the camera, or prepare a capture-sized layout.
++///
++/// `raw_size` is the requested capture size: with two streams the raw (still)
++/// stream gets it when the raw stream offers it. libcamera's raw default is the
++/// mode the viewfinder needs, and a sensor with a separate still mode (S5KGW1:
++/// 2320x1736 viewfinder, 4640x3472 still) would otherwise never use the
++/// larger one.
+ pub(super) fn prepare(
+     cam: &libcamera::camera::Camera<'_>,
+     dual: bool,
+     size: Option<(u32, u32)>,
++    raw_size: Option<(u32, u32)>,
+ ) -> Result<libcamera::camera::CameraConfiguration, String> {
+     use libcamera::stream::StreamRole;
+     let roles = if dual {
+@@ -78,6 +85,21 @@ pub(super) fn prepare(
+     {
+         vf.set_size(libcamera::geometry::Size::new(width, height));
+     }
++    if dual
++        && let Some((width, height)) = raw_size
++        && let Some(mut raw) = config.get_mut(1)
++    {
++        let wanted = libcamera::geometry::Size::new(width, height);
++        let pixel_format = raw.get_pixel_format();
++        if raw
++            .formats()
++            .sizes(pixel_format)
++            .iter()
++            .any(|s| s.width == width && s.height == height)
++        {
++            raw.set_size(wanted);
++        }
++    }
+     let status = config.validate();
+     let raw = config
+         .get(1)

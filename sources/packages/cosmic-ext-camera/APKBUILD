@@ -2,7 +2,7 @@
 # libcamera 0.8 (temp/libcamera with the begonia patches).
 pkgname=cosmic-ext-camera
 pkgver=1.12.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Modern camera app for Linux desktops and phones"
 url="https://github.com/cosmic-utils/cosmic-ext-camera"
 arch="aarch64"
@@ -89,5 +89,5 @@ package() {
 }
 sha512sums="
 683eb23188a54b7e4eecdc7e27fb76e5445421d2590ec4989628783182eb3a85bb4520bd917ef7781d691270971164461ea778af9b67576c650afe2569b266fd  cosmic-ext-camera-1.12.0.tar.gz
-eed37c387630cf7ab99b8459187ac47055b375d921c9a1f89e1d9196966bb259680c3320e992bc70d02b8b9f6f9ddaa69d35922fee243b09b4c142dec83862ff  0001-lens-group.patch
+ec2a88677b07947c8ccd28d468d0a56e2211742ac4d18e4ae23bc64a82c0005a8553dabae87508332486a5f386a604a2a1cc7274f1a3ee85bf1b5d880909c236  0001-lens-group.patch
 "

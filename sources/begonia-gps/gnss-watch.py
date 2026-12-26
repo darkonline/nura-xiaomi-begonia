@@ -15,7 +15,7 @@ while time.time() - t0 < mins * 60:
         if l[3:6] == 'GSV':
             for i in range(4, len(f) - 3, 4):
                 if f[i] and f[i + 3]:
-                    seen[(l[1:3], f[i])] = max(int(f[i + 3]), seen.get((l[1:3], f[i]), 0))
+                    seen[(l[1:3], f[i])] = max(float(f[i + 3]), seen.get((l[1:3], f[i]), 0))
         elif l[3:6] == 'GGA':
             gga = l
             if f[6] not in ('', '0') and first is None:
@@ -25,7 +25,7 @@ while time.time() - t0 < mins * 60:
         nxt += 60; f = gga.split(',') if gga else []
         per = {}
         for (k, _), snr in seen.items(): per.setdefault(SYS.get(k, k), []).append(snr)
-        txt = ' '.join(f'{k}:{len(v)}(max {max(v)})' for k, v in sorted(per.items())) or 'none'
+        txt = ' '.join(f'{k}:{len(v)}(max {max(v):.0f})' for k, v in sorted(per.items())) or 'none'
         q = f[6] if len(f) > 7 else '?'; u = f[7] if len(f) > 7 else '?'
         print(f'{(time.time() - t0) / 60:4.1f} min fix={q} used={u} seen: {txt}', flush=True)
         seen = {}

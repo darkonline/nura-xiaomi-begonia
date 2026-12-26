@@ -1,4 +1,4 @@
-# Hardware status — beta 0.105.124
+# Hardware status — beta 0.109.128
 
 [Русский](HARDWARE.ru.md)
 
@@ -15,7 +15,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
 | Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C |
-| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile |
+| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue: under a very heavy load (about 2.5 A) the shown level can fall to 0 % within minutes while the battery is half full, and then rises only while charging; a reboot shows the right level (a fix is ready for the next kernel) |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
 | └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules; the second charger stops as in stock (when the main charger's current falls to 0.75 A; above 80 % only the main charger). The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
 | └ End-of-charge voltage | ✅ | 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V as the battery wears; the cycle count of a used battery is unknown, so the gentlest step is used). Higher only with your own build |
@@ -34,18 +34,21 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Wi-Fi 2.4/5 GHz — MediaTek MT6631 (CONNSYS) | ✅ | Connecting, power saving, recovery after a chip crash. Details: [Wi-Fi, Bluetooth, FM](WIFI-BT-FM.md) |
 | └ Hotspot | ✅ | The standard Plasma/NetworkManager hotspot. No client Wi-Fi while it is on |
 | Bluetooth — MediaTek MT6631 | ✅ | Scanning, pairing, A2DP headphones, AVRCP, mouse |
-| └ Headset (HFP), keyboard | ⏳ | No device to test with |
+| └ Headset microphone and calls (HFP) | ❌ | On this chip the Bluetooth voice goes through the connectivity chip's memory, not over HCI (MediaTek BT-CVSD); the driver and the codec are in progress |
+| └ Keyboard | ⏳ | No device to test with |
 | FM radio — MediaTek MT6631 | ✅ | "FM Radio" app. The headphone cable is the antenna |
 | └ RDS | ✅ | The station name arrives when the station broadcasts RDS (plug in headphones — they are the antenna). Many stations send no RDS |
 | NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
 | GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
-| IR blaster — PWM-driven IR LED | ✅ | `/dev/lirc0`, e.g. with `ir-ctl`. Next version: the “IR remote” app (LG TV tested) |
+| IR blaster — PWM-driven IR LED | ✅ | The “IR remote” app (LG TV tested on an LG NANO896PC, Toshiba CT-90405 built in; your own remotes as ir-keytable TOML files) and `ir-ctl` on `/dev/lirc0` |
 | USB: network, MTP, charging — MediaTek MTU3 controller, MT6360 Type-C | ✅ | USB network to the PC (172.16.42.1) by default. Files (MTP) are a separate USB mode, see [INSTALL](INSTALL.md#first-login); the SD card shows up there as a second storage |
 | └ OTG: flash drive | ✅ | Through a USB-C → USB-A adapter. The phone does not sleep while a device is plugged in |
 | └ OTG: USB-C headset | ✅ | Audio, microphone, volume and play/pause buttons. Sound switches to it when it is plugged in |
 | └ OTG: keyboard, mouse | ✅ | |
-| └ OTG: USB Ethernet, USB serial adapters, NTFS disks, fast USB SSDs (UAS), Bluetooth and Wi-Fi dongles | ⏳ | Drivers are in the kernel, not tested with devices |
+| └ OTG: Bluetooth dongle | ✅ | Tested with a CSR8510: a second adapter next to the built-in one |
+| └ OTG: Wi-Fi dongles | ⏳ | Drivers for Realtek, MediaTek, Ralink (e.g. RT5370) and Atheros (ath9k_htc, carl9170) USB chips are in the kernel. The firmware is not in the image: `sudo apk add linux-firmware-other linux-firmware-rtlwifi linux-firmware-rtw88 linux-firmware-ath9k_htc`. Not tested with a device yet |
+| └ OTG: USB Ethernet, USB serial adapters, NTFS disks, fast USB SSDs (UAS) | ⏳ | Drivers are in the kernel, not tested with devices |
 | SD card — MediaTek MSDC | ✅ | |
 
 ## Modem
@@ -75,7 +78,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Sensor | Status | Details |
 |---|---|---|
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
-| Ambient light — AMS TSL2591 | ✅ | Auto-brightness. Calibrated against a lux meter. Next version: the “Auto brightness” quick settings tile (the display settings page does not fit the screen) |
+| Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (the display settings page does not fit the screen). Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
 | Magnetometer (compass) — AKM AK09918 | 🟡 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. The heading can be far off (up to 150°): the self-calibration rejects the measurements — to be fixed |
 | Fingerprint reader — FPC (rear, capacitive) | 🟡 | The service and the fprintd driver are done: touch, capture and the “no match” answer are tested, also after sleep. Enrolling a finger and unlocking are not tested yet. The stock reader program is taken from the phone's own vendor partition on first boot |
@@ -86,7 +89,7 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 
 | Camera | Status | Details |
 |---|---|---|
-| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | 2320×1736 (4-in-1 mode), 30 fps, autofocus (quiet focus motor), 8 bits per pixel. Full 64 MP and 10 bits are not done |
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. A 16 MP photo from COSMIC Camera is not checked yet. Full 64 MP is not done |
 | Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated |
 | Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
 | Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
@@ -99,6 +102,6 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 | Item | Status | Details |
 |---|---|---|
 | Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. ffmpeg cannot use the decoder yet (a linear output mode is in progress) |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | ❌ | Not in this release. An experimental driver exists (not in the packages yet): power on demand, the stock firmware (loaded by the bootloader) starts on both cores, the sample algorithm gives correct results in ≈ 0.85 ms. No apps use it; neural networks need MediaTek's closed libraries |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |

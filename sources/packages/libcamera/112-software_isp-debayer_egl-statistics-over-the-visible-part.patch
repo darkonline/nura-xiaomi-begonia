@@ -1,0 +1,75 @@
+From 6fdd269510b331bfa6fb9edee220d96b8f5f6725 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 01:41:12 +0400
+Subject: [PATCH] software_isp: debayer_egl: statistics over the visible part
+ of the input
+
+The GPU debayer scales the whole input to the output (cropped to the output
+aspect ratio), but the statistics window was an output-sized rectangle and
+was passed without its position, so the statistics covered the top left
+corner of the input: for a 1440x1080 output of a 2320x1736 input 62 % of
+the width at the left, of a 4640x3472 input (S5KGW1 16 MP mode) 31 %.
+Gather them over the visible part, centred.
+---
+ src/libcamera/software_isp/debayer_egl.cpp | 32 +++++++++++++++++-----
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 86d87d6..b9b5a56 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -10,6 +10,7 @@
+ #include "debayer_egl.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <assert.h>
+ #include <memory>
+ #include <span>
+@@ -394,19 +395,36 @@ int DebayerEGL::configure(const StreamConfiguration &inputCfg,
+ 	if (quadBayer_) {
+ 		window_ = quadBayerStatsWindow(inputCfg.size, outputCfg.size);
+ 	} else {
+-		window_.x = ((inputCfg.size.width - outputCfg.size.width) / 2) &
++		/*
++		 * The output is the whole input scaled to it (see the projection
++		 * in setShaderVariableValues()), cropped to the output aspect
++		 * ratio: gather the statistics over that visible part, not over
++		 * an output-sized window in the centre (a third of the width
++		 * for a 1440 pixel output of a 4640 pixel input).
++		 */
++		double scale = std::max(static_cast<double>(outputCfg.size.width) /
++						nativeOutputSize_.width,
++					static_cast<double>(outputCfg.size.height) /
++						nativeOutputSize_.height);
++		Size visible(std::min<unsigned int>(inputCfg.size.width,
++						    std::lround(outputCfg.size.width / scale)),
++			     std::min<unsigned int>(inputCfg.size.height,
++						    std::lround(outputCfg.size.height / scale)));
++
++		window_.width = visible.width & ~(inputConfig_.patternSize.width - 1);
++		window_.height = visible.height & ~(inputConfig_.patternSize.height - 1);
++		window_.x = ((inputCfg.size.width - window_.width) / 2) &
+ 			    ~(inputConfig_.patternSize.width - 1);
+-		window_.y = ((inputCfg.size.height - outputCfg.size.height) / 2) &
++		window_.y = ((inputCfg.size.height - window_.height) / 2) &
+ 			    ~(inputConfig_.patternSize.height - 1);
+-		window_.width = outputCfg.size.width;
+-		window_.height = outputCfg.size.height;
+ 	}
+ 
+ 	/*
+-	 * Don't pass x,y from window_ since process() already adjusts for it.
+-	 * But crop the window to 2/3 of its width and height for speedup.
++	 * The statistics read the whole input buffer here (unlike the CPU
++	 * debayer, whose process() offsets the input to the window): pass the
++	 * window with its position, or they cover the top left corner.
+ 	 */
+-	stats_->setWindow(quadBayer_ ? window_ : Rectangle(window_.size()));
++	stats_->setWindow(window_);
+ 
+ 	inputBufferCount_ = inputCfg.bufferCount;
+ 	outputBufferCount_ = outputCfg.bufferCount;
+-- 
+2.53.0
+

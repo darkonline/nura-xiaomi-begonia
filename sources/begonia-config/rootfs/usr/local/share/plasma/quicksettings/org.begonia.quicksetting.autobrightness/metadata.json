@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "KPackage/GenericQML",
+    "KPlugin": {
+        "Description": "Turn automatic screen brightness on or off",
+        "Description[ru]": "Включение и выключение автоматической яркости экрана",
+        "Icon": "brightness-high",
+        "Id": "org.begonia.quicksetting.autobrightness",
+        "License": "GPL-2.0+",
+        "Name": "Auto brightness",
+        "Name[ru]": "Автояркость"
+    }
+}

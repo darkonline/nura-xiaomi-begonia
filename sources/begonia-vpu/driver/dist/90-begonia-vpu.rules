@@ -1,0 +1,2 @@
+# /dev/vpu (mt6785_vpu): VPU access for the video group
+KERNEL=="vpu", SUBSYSTEM=="misc", GROUP="video", MODE="0660"

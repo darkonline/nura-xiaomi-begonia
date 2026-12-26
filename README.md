@@ -13,11 +13,11 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
 | **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 · Fingerprint 🟡 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
-| **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU ❌ |
+| **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU 🟡 |
 
 ✅ works · 🟡 partly · ❌ not working · ⏳ not tested. What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-**[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.78](docs/WHATS-NEW.md)**
+**[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
 ## Installation
 

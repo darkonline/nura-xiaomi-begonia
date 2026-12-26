@@ -1,4 +1,4 @@
-# Installing beta 0.105.124
+# Installing beta 0.109.128
 
 [Русский](INSTALL.ru.md)
 
@@ -10,7 +10,7 @@
 - **MIUI 12.5 (Android 11) on the phone before you install.** The system relies on what MIUI leaves behind: the bootloader, the modem firmware and the calibration partitions. Tested with V12.5.3.0.RGGRUXM.
 - A PC with Linux, macOS or Windows, and `fastboot` (Android platform-tools).
 - `vbmeta.img` from the **official MIUI fastboot ROM** for your region. It is in the `images` folder of the archive.
-- From the release: `boot.img`, `begonia-0.105.124-rootfs.img.zst` and `SHA256SUMS`.
+- From the release: `boot.img`, `begonia-0.109.128-rootfs.img.zst` and `SHA256SUMS`.
 - `zstd` to unpack (Linux: the `zstd` package; Windows: [zstd](https://github.com/facebook/zstd/releases) or 7-Zip-zstd).
 
 ## Before you start: back up (strongly recommended)
@@ -36,7 +36,7 @@ Keep the backup in two places.
    ```
 2. Unpack the system image:
    ```bash
-   zstd -d begonia-0.105.124-rootfs.img.zst
+   zstd -d begonia-0.109.128-rootfs.img.zst
    ```
 3. Put the phone into fastboot: power it off, then hold **Volume down + Power** until the FASTBOOT bunny appears. Connect the cable and check:
    ```bash
@@ -45,7 +45,7 @@ Keep the backup in two places.
    It must say `product: begonia`.
 4. Flash the system to `userdata`. This erases all Android data:
    ```bash
-   fastboot flash userdata begonia-0.105.124-rootfs.img
+   fastboot flash userdata begonia-0.109.128-rootfs.img
    ```
 5. Flash the kernel:
    ```bash
@@ -99,8 +99,8 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 ## Updates
 
 - **Never run `sudo apk upgrade -a`.** It replaces our kernel and packages with the versions from the postmarketOS repository, and you lose Wi-Fi, the modem, sleep and the cameras.
-- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r105`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
-- New beta versions come out here, as images and `.apk` packages. Install packages with `sudo apk add --allow-untrusted <file>.apk`. The 0.105.124 packages are built for Nura v26.12: do not install them on 0.78 (v26.06) — moving from 0.78 needs a clean install from the images.
+- A plain `sudo apk upgrade` is safe as long as the postmarketOS repository has no `linux-postmarketos-mediatek-mt6785` package newer than `6.16.4-r109`. Check before you upgrade: `apk version linux-postmarketos-mediatek-mt6785`.
+- New beta versions come out here, as images and `.apk` packages. Install packages with `sudo apk add --allow-untrusted <file>.apk`. The 0.109.128 packages are built for Nura v26.12. From 0.105.124, download all `.apk` files of the release into one folder and install them together: `sudo apk add --allow-untrusted *.apk`, then reboot. Do not install them on 0.78 (v26.06) — moving from 0.78 needs a clean install from the images.
 
 ## Known issues
 
@@ -110,7 +110,8 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 - If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s. There is no boot splash yet: for about 20 s after the bootloader logo the screen stays black with the backlight on. This is normal.
 - The system USB mode panel disappears right after the cable is plugged in; change the mode with the “USB mode” app or tile instead.
 - Discover: the “All catalog” page first shows only a few apps; the full list is under “All catalog → More”.
-- The display settings page does not fit the screen.
+- The display settings page does not fit the screen; automatic brightness has its own quick settings tile.
+- Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full. The phone keeps running; the level comes back after a reboot.
 - SSH is enabled and open on every network, Wi-Fi included, with the password `147147`. **Change the password before joining Wi-Fi**, or turn SSH off: `sudo systemctl disable --now sshd`.
 
 ## Back to Android

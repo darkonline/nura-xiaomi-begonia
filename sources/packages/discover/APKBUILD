@@ -3,7 +3,7 @@
 maintainer="team/kde <bribbers@disroot.org>"
 pkgname=discover
 pkgver=6.8.4
-pkgrel=53
+pkgrel=54
 options="!check" # tests need a display
 pkgdesc="KDE Plasma resources management GUI"
 url="https://userbase.kde.org/Discover"
@@ -77,6 +77,7 @@ source="https://download.kde.org/$_rel/plasma/$pkgver/discover-$pkgver.tar.xz
 	alpine-linux-logo-icon.png
 	0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
 	0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
+	0003-DiscoverWindow-close-the-offline-warning-once-the-ne.patch
 	alpineapk-backend-categories.xml
 	"
 
@@ -159,5 +160,6 @@ sha512sums="
 0766668630cb14f58c840ebdda8b76bd1dec98b4dd61469677d4ad6eb4966809a25dbec2a846502cad0391df5b6ca9d692bb857a6fa203b61a52e6ac044cfbf4  alpine-linux-logo-icon.png
 c8dfa8a294cb108b530eb7644b560dc9439ddf48d8c789b051ca715b499be5530e8a0a294767949c5d4623061c2928629894f786b6fb7a0e8ed01851f349f146  0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
 01721bbd5cf997d2e61d63ed7bdd4eb5a1cfc5a911843477c450dd117dc32881f8c144d30345116a860109bc4d7750e402292dcee202c6712cf8d124b8bc25b5  0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
+155cd399ce3afad3e984196bcae9ac5891d05b11dd385e3342e3fd4b99214fbf9a2c0edfb526dc1c2ffbc9b43fd8b01855e3d7fc85af0ee1e183bed771cfb8ba  0003-DiscoverWindow-close-the-offline-warning-once-the-ne.patch
 cfdb6ebdf167ab5371e90ae46f1eb0378afa14b3e33696a59d854e205da5daeb5ae141454765011c54b2f90b3dda54287f5d188c4b4bca386889c20a6f27bb5b  alpineapk-backend-categories.xml
 "

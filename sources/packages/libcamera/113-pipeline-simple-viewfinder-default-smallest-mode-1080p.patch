@@ -1,0 +1,55 @@
+From dbe359afad63cd28cb7ccdd8799ce96a563a55e8 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 01:53:24 +0400
+Subject: [PATCH] pipeline: simple: viewfinder and video default to the
+ smallest mode >= 1080p
+
+The default stream size was the largest output of all sensor modes. With a
+second, large sensor mode (S5KGW1 4640x3472, for still capture) the
+viewfinder default became 16 MP output at 10 fps. Default viewfinder and
+video recording to the output of the smallest sensor mode that gives at
+least 1920x1080; still capture and raw keep the largest.
+---
+ src/libcamera/pipeline/simple/simple.cpp | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index bc80c84..250067f 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1576,11 +1576,32 @@ SimplePipelineHandler::generateConfiguration(Camera *camera, std::span<const Str
+ 	 *
+ 	 * \todo Implement a better way to pick the default format
+ 	 */
++	/*
++	 * Viewfinder and video default to the output of the smallest sensor
++	 * mode that gives at least 1920x1080, not to the largest mode: with
++	 * several sensor modes (e.g. a 16 MP one) the largest is for still
++	 * capture and too slow to process at the full frame rate.
++	 */
++	Size previewSize;
++	Size previewCapture;
++	for (const SimpleCameraData::Configuration &cfg : data->configs_) {
++		const Size &out = cfg.outputSizes.max;
++		if (out.width < 1920 || out.height < 1080)
++			continue;
++		if (previewCapture.isNull() || cfg.captureSize < previewCapture) {
++			previewCapture = cfg.captureSize;
++			previewSize = out;
++		}
++	}
++
+ 	for (StreamRole role : roles) {
+ 		const auto &formats = (role == StreamRole::Raw ? rawFormats : processedFormats);
+ 		StreamConfiguration cfg{ StreamFormats{ formats } };
+ 		cfg.pixelFormat = formats.begin()->first;
+ 		cfg.size = formats.begin()->second[0].max;
++		if ((role == StreamRole::Viewfinder || role == StreamRole::VideoRecording) &&
++		    !previewSize.isNull() && formats.begin()->second[0].contains(previewSize))
++			cfg.size = previewSize;
+ 
+ 		config->addConfiguration(cfg);
+ 	}
+-- 
+2.53.0
+

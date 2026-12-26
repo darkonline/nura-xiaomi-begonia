@@ -1,0 +1,22 @@
+#!/bin/sh
+# begonia: KWin automatic brightness of the built-in panel (DSI-1).
+#   begonia-autobrightness status|on|off|toggle   -> prints "on" or "off"
+# Runs in the user's Wayland session (the quick setting, or a terminal there).
+OUT=${BEGONIA_PANEL:-DSI-1}
+state() {
+	kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk -v o="$OUT" '
+		/^Output:/ && $3 == o { mine = 1; next }
+		/^Output:/ { mine = 0 }
+		mine && /Automatic brightness:/ { print ($NF == "enabled") ? "on" : "off"; exit }'
+}
+set_to() {
+	[ "$1" = on ] && a=enable || a=disable
+	kscreen-doctor "output.$OUT.autoBrightness.$a" >/dev/null 2>&1
+}
+case "$1" in
+status|"") ;;
+on|off) set_to "$1" ;;
+toggle) [ "$(state)" = on ] && set_to off || set_to on ;;
+*) echo "usage: $0 status|on|off|toggle" >&2; exit 2 ;;
+esac
+s=$(state); echo "${s:-off}"

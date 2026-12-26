@@ -28,13 +28,14 @@ None of the changes has been submitted upstream yet.
 | Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
 | Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
 | Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
-| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0124, 0114, 0116–0118; libcamera; COSMIC Camera |
+| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128; libcamera; COSMIC Camera |
 | Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
+| AI processor (VPU) | Kernel + kernel module | VPU node and supply in the device tree; a driver that powers the VPU on demand, starts the stock firmware and runs its algorithms through `/dev/vpu` | 0119; `sources/extmod` |
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
 | Compass | Library + app | iio-sensor-proxy reads the raw magnetometer; the “Compass” app | iio-sensor-proxy; `begonia-support` |
 | System services | OS | Starting Wi-Fi/BT/FM/GPS/modem, autosleep, the power-off charging screen, first-boot copy of the phone's own calibration data, mobile APN by carrier, crash log collection, USB tethering fixes | `begonia-support` |
-| Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode tile, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages | `begonia-support`, plasma-keyboard, Discover |
-| Apps | App | FM Radio, NFC, Torch, Level, Compass, USB mode | `begonia-support` |
+| Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode and auto brightness tiles, PIN unlock without “Next”, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages | `begonia-support`, plasma-mobile, plasma-keyboard, Discover |
+| Apps | App | FM Radio, NFC, Torch, Level, Compass, USB mode, IR remote | `begonia-support` |
 
 ## Kernel patches by area
 
@@ -55,7 +56,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
 - **0120–0123** — charging as stock: battery IR compensation and the main charger's own current (MT6360), the second charger's voltage limit above the main one, parallel charging ends at 0.75 A of the main charger; the SMB1351 is found when charging starts; end-of-charge voltage 4.33 V.
-- **0119** — device tree node of the VPU (AI accelerator) and its supply; no driver yet.
+- **0119** — device tree node of the VPU (AI accelerator) and its supply; the driver is a kernel module (`sources/extmod/vpu`).
 
 ### Power, clock, reboot
 
@@ -135,6 +136,8 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0088, 0090** — main Samsung S5KGW1 (new driver).
 - **0091–0093, 0095, 0099** — the main camera's focus motor (DW9800): power, speed limit, quiet rest position.
 - **0097, 0098** — depth GalaxyCore GC5035 (new driver).
+- **0125–0127** — CAMSV: MediaTek packed 10-bit output for the main camera (as stock), cacheable buffers with a 64-byte line step, frames up to 4640×3472, a guard against storms of capture errors.
+- **0128** — the 16 MP (4640×3472) mode of the S5KGW1, from the stock preview table.
 
 ### Video decoding
 
@@ -146,7 +149,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 
 ## Kernel modules built outside the tree
 
-They are built together with the kernel package from [`sources/extmod/`](../sources/extmod): MediaTek Wi-Fi (gen4m), Bluetooth, FM radio, GPS and their common layer (WMT, BTIF); the CCCI modem driver; the NXP TFA98xx amplifier driver; the MediaTek video decoder with its helpers. They are ports of MediaTek's GPL Android drivers to Linux 6.16, with our fixes (power management, sleep, hotspot, regulatory domains, linear video output).
+They are built together with the kernel package from [`sources/extmod/`](../sources/extmod): MediaTek Wi-Fi (gen4m), Bluetooth, FM radio, GPS and their common layer (WMT, BTIF); the CCCI modem driver; the NXP TFA98xx amplifier driver; the MediaTek video decoder with its helpers; the VPU (AI processor) driver. They are ports of MediaTek's GPL Android drivers to Linux 6.16, with our fixes (power management, sleep, hotspot, regulatory domains, linear video output).
 
 ## Other projects' packages we change
 
@@ -154,19 +157,20 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 |---|---|---|
 | Mesa 26.3 | Library | Panfrost: MediaTek tiled video frames are converted correctly (no crash, right picture) |
 | libfprint | Library | `begonia_fpc` driver: fingerprint enrolment and matching through the `begonia-fpcd` service |
-| libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors |
+| libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera |
 | ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
 | iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918) |
 | Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
+| plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |
-| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list |
+| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size |
 
 ## Our own components
 
 - **`begonia-support`** (OS): system services for Wi-Fi/BT/FM, GNSS, the modem, the video daemon, autosleep, the charging screen, first-boot import of calibration data from the phone's own partitions (read-only), mobile APN by carrier, crash logs; configuration for NetworkManager, PipeWire, the firewall, udev and polkit. Sources: [`sources/begonia-config`](../sources/begonia-config).
-- **Plasma Mobile settings** (DE): the torch tile opens brightness on long press; a USB mode tile; power management uses our sleep, so Wi-Fi stays connected in sleep; Discover is the app store.
-- **Apps** (App): FM Radio, NFC, Torch (brightness), Level, Compass, USB mode.
+- **Plasma Mobile settings** (DE): the torch tile opens brightness on long press; USB mode and auto brightness tiles; power management uses our sleep, so Wi-Fi stays connected in sleep; Discover is the app store.
+- **Apps** (App): FM Radio, NFC, Torch (brightness), Level, Compass, USB mode, IR remote.
 - **Open replacements for MediaTek daemons**: the Wi-Fi/BT launcher, the Bluetooth bridge, the FM tool ([`sources/begonia-wifi`](../sources/begonia-wifi)); the modem file and RPC daemons and init ([`sources/begonia-modem`](../sources/begonia-modem)).
 - **`begonia-fpcd`** (OS): the fingerprint service — runs the stock FPC reader program outside the TEE and gives libfprint a simple socket protocol; fingerprint templates stay on the phone, readable by root only ([`sources/begonia-fp`](../sources/begonia-fp)).
 

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=IR remote
+Name[ru]=ИК-пульт
+Comment=Control a TV or another device with the infrared LED
+Comment[ru]=Управление телевизором и другой техникой через ИК-светодиод
+Exec=begonia-ir-remote
+Icon=org.begonia.IrRemote
+Categories=Utility;
+Keywords=ir;infrared;remote;tv;пульт;ик;телевизор;
+StartupWMClass=org.begonia.IrRemote
+X-KDE-FormFactor=handset;tablet;desktop;

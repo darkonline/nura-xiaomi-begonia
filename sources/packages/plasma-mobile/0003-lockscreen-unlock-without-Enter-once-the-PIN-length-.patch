@@ -1,0 +1,85 @@
+From: begonia <build@localhost>
+Subject: [PATCH] lockscreen: unlock without Enter once the PIN length is known
+
+The length is learned from the last successful unlock with a digits-only
+password and kept in ~/.config/begonia-lockscreenrc ([pin] length). When
+that many digits are typed, the PIN is checked without Enter. A failed
+automatic attempt turns this off until the next unlock with Enter, which
+learns the length again.
+---
+--- a/shell/contents/lockscreen/LockScreenState.qml
++++ b/shell/contents/lockscreen/LockScreenState.qml
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: 2022-2024 Devin Lin <devin@kde.org>
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++import QtCore
+ import QtQml
+ import QtQuick
+ 
+@@ -37,6 +38,42 @@
+     readonly property string enterPinLabel: i18n("Enter PIN")
+     readonly property string wrongPinLabel: i18n("Wrong PIN")
+ 
++    // begonia: unlock without "Enter" once the PIN length is known. The
++    // length is learned from the last successful unlock (digits only, like
++    // iOS) and kept in ~/.config/begonia-lockscreenrc. An automatic attempt
++    // that fails turns this off until the next unlock with "Enter", which
++    // learns the length again (a changed PIN costs one wrong attempt at most).
++    property var pinSettings: Settings {
++        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/begonia-lockscreenrc"
++        category: "pin"
++        property int length: 0
++    }
++    property bool autoAttempt: false
++    property bool autoBlocked: false
++
++    function autoReady(): bool {
++        return !autoBlocked && !waitingForAuth && !canBeUnlocked
++            && pinSettings.length >= 4 && password.length === pinSettings.length
++            && /^[0-9]+$/.test(password);
++    }
++
++    // short pause so that the last dot is seen before the check
++    property var autoSubmitTimer: Timer {
++        interval: 150
++        onTriggered: {
++            if (root.autoReady()) {
++                root.autoAttempt = true;
++                root.tryPassword();
++            }
++        }
++    }
++
++    onPasswordChanged: {
++        if (autoReady()) {
++            autoSubmitTimer.restart();
++        }
++    }
++
+     signal reset()
+     signal unlockSucceeded()
+     signal unlockFailed()
+@@ -123,6 +160,11 @@
+             root.promptReady = false;
+             if (authenticator.hadPrompt) {
+                 console.log('login succeeded');
++                if (root.password.length >= 4 && /^[0-9]+$/.test(root.password)
++                        && root.pinSettings.length !== root.password.length) {
++                    root.pinSettings.length = root.password.length;
++                    root.pinSettings.sync();
++                }
+                 root.waitingForAuth = false;
+                 root.unlockSucceeded();
+                 Qt.quit();
+@@ -134,6 +176,10 @@
+                 return;
+             }
+             console.log('login failed');
++            if (root.autoAttempt) {
++                root.autoBlocked = true;
++            }
++            root.autoAttempt = false;
+             root.responsePending = false;
+             root.promptReady = false;
+             root.waitingForAuth = false;

@@ -1,0 +1,127 @@
+From 50579aa8870374db2cfdfc5297681fd96c3338e7 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 01:41:34 +0400
+Subject: [PATCH 127/128] media: mediatek: camsv: 4640x3472 frames, error storm
+ guard
+
+One CAMSV block takes the 4640x3472 frames of the S5KGW1 2x2 binned mode
+(5800 bytes a line, 823 Mpx/s at two pixels per clock): colour bars of the
+sensor are complete to the right edge, 30 fps, no errors. Parameters
+max_width/max_height raise the limit further for tests.
+
+More than 200 error interrupts in a second mask the block's interrupts
+(user space then stops the stream), so that a wrong setting cannot flood
+the system.
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 49 ++++++++++++++++---
+ 1 file changed, 42 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index f54ec8c9a..61af7c54c 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -108,8 +108,8 @@
+ 
+ #define CAMSV_MIN_W		64
+ #define CAMSV_MIN_H		64
+-#define CAMSV_MAX_W		4096
+-#define CAMSV_MAX_H		3072
++#define CAMSV_MAX_W		4640
++#define CAMSV_MAX_H		3472
+ #define CAMSV_DEF_SETTLE	30
+ #define CAMSV_MAX_SRC		5
+ 
+@@ -136,6 +136,20 @@ static const struct camsv_port camsv_ports[] = {
+ 	{ CAMSV_PORT_CSI1B, 3, 0x64, { ANA_CSI1B, 0 }, ANA_DPHY1, ANA_CPHY1, 2, false },
+ };
+ 
++/*
++ * The CAMSV size limit is not documented in the vendor sources. 4640x3472
++ * (S5KGW1 2x2 binned, 30 fps, packed 10 bit at two pixels per clock) was
++ * captured whole by one block (colour bars to the right edge). Larger only
++ * to test: 9280x6944 at 1.58 Gpx/s needs four pixels per clock (CAMSV
++ * clock 560 MHz).
++ */
++static unsigned int max_width = CAMSV_MAX_W;
++module_param(max_width, uint, 0644);
++MODULE_PARM_DESC(max_width, "largest image width (test)");
++static unsigned int max_height = CAMSV_MAX_H;
++module_param(max_height, uint, 0644);
++MODULE_PARM_DESC(max_height, "largest image height (test)");
++
+ static bool cached = true;
+ module_param(cached, bool, 0644);
+ MODULE_PARM_DESC(cached, "cacheable MMAP buffers (fast CPU statistics); takes effect at REQBUFS");
+@@ -214,6 +228,8 @@ struct camsv_ch {
+ 	bool streaming;
+ 	u32 sequence;
+ 	u64 sof_ns;
++	u64 err_ns;			/* start of the error count window */
++	unsigned int errs;
+ 
+ 	void *fh;
+ 	dma_addr_t fh_dma;
+@@ -684,9 +700,26 @@ static irqreturn_t camsv_irq(int irq, void *data)
+ 		h->sof_ns = ktime_get_ns();
+ 		h->sequence++;
+ 	}
+-	if (st & SV_INT_ERRORS)
++	if (st & SV_INT_ERRORS) {
++		u64 now = ktime_get_ns();
++
+ 		dev_warn_ratelimited(h->c->dev, "CAMSV%u error %#x (frame size %#x)\n", h->id, st,
+ 				     VR(h, SV_TG_FRMSIZE_ST));
++		/*
++		 * An error storm (wrong size, overrun every line) must not
++		 * starve the system: mask the block's interrupts, frames stop
++		 * and user space stops the stream (stop/start unmasks them).
++		 */
++		if (now - h->err_ns > NSEC_PER_SEC) {
++			h->err_ns = now;
++			h->errs = 0;
++		}
++		if (++h->errs > 200) {
++			VW(h, SV_INT_EN, 0);
++			dev_err(h->c->dev, "CAMSV%u: error storm (%#x), interrupts masked\n",
++				h->id, st);
++		}
++	}
+ out:
+ 	spin_unlock(&h->irqlock);
+ 	return IRQ_HANDLED;
+@@ -870,6 +903,8 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		goto err_power;
+ 
+ 	h->sequence = 0;
++	h->errs = 0;
++	h->err_ns = 0;
+ 	h->sof_ns = 0;
+ 	h->active->on = h;
+ 	camsv_rx_start(h, 0x2b, h->active);	/* RAW10 */
+@@ -977,8 +1012,8 @@ static void camsv_try_fmt(struct camsv_ch *h, struct v4l2_pix_format *pix)
+ 	cf = camsv_find_fourcc(pix->pixelformat);
+ 	/* packed 10 bit: whole 4-pixel groups, the line a multiple of 4 bytes */
+ 	pix->width = clamp_t(u32, ALIGN(pix->width, cf->pak10 ? 16 : 8),
+-			     CAMSV_MIN_W, CAMSV_MAX_W);
+-	pix->height = clamp_t(u32, pix->height, CAMSV_MIN_H, CAMSV_MAX_H);
++			     CAMSV_MIN_W, max_width);
++	pix->height = clamp_t(u32, pix->height, CAMSV_MIN_H, max_height);
+ 	pix->field = V4L2_FIELD_NONE;
+ 	/* 64-byte stride: the GPU (Panfrost) imports such dma-bufs directly */
+ 	pix->bytesperline = ALIGN(camsv_line_bytes(cf, pix->width), 64);
+@@ -1056,10 +1091,10 @@ static int camsv_enum_framesizes(struct file *file, void *fh, struct v4l2_frmsiz
+ 		return -EINVAL;
+ 	fs->type = V4L2_FRMSIZE_TYPE_STEPWISE;
+ 	fs->stepwise.min_width = CAMSV_MIN_W;
+-	fs->stepwise.max_width = CAMSV_MAX_W;
++	fs->stepwise.max_width = max_width;
+ 	fs->stepwise.step_width = 8;
+ 	fs->stepwise.min_height = CAMSV_MIN_H;
+-	fs->stepwise.max_height = CAMSV_MAX_H;
++	fs->stepwise.max_height = max_height;
+ 	fs->stepwise.step_height = 1;
+ 	return 0;
+ }
+-- 
+2.53.0
+

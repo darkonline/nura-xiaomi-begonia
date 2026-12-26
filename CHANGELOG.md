@@ -2,21 +2,37 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
-## Next / следующая — not released yet / ещё не выпущена
+## 0.109.128 — third beta / третья бета (2026-12-26)
 
+- Kernel 6.16.4-r109:
+  - main camera (Samsung S5KGW1): 10 bits per pixel in the MediaTek packed format, as in stock (unpacked on the GPU); a 16 MP mode (4640×3472, 30 fps) next to the 4 MP one — the viewfinder runs at 4 MP, a photo or RAW is taken at 16 MP; module option `s5kgw1 modes_16m=0` leaves only 4 MP;
+  - cameras: cacheable capture buffers with a 64-byte line step — 3A statistics of the main camera 10× cheaper for the CPU, the GPU takes frames without a copy; a storm of capture errors no longer floods the system (the block's interrupts are muted);
+  - AI processor (VPU): the driver `mt6785_vpu` is in the kernel package — on-demand power, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm runs correctly; no apps use it yet;
+  - USB Wi-Fi dongles on Ralink (RT2500/RT73/RT2800 USB, e.g. RT5370) and Atheros (ath9k_htc, carl9170) chips; their firmware is in the Alpine packages `linux-firmware-other`, `-ath9k_htc`, `-rtlwifi`, `-rtw88` (not in the image).
+- Cameras (libcamera): stock colour matrices, white balance and lens shading tables for the main camera; autofocus twice as fast (statistics every second frame, local refocus first); statistics over the visible part of the frame; the viewfinder and video start at the smallest mode of at least 1080p.
+- COSMIC Camera: the RAW stream is requested at the photo size, so photos of the main camera are 16 MP (checked with libcamera; a photo from the app is not checked yet).
 - “IR remote” app: a remote control for TVs and other devices through the IR blaster; remotes are ir-keytable TOML files (your own go to `~/.local/share/begonia-ir-remote/remotes`). Built in: LG TV (tested on an LG NANO896PC) and Toshiba CT-90405.
 - “Auto brightness” quick settings tile: KWin's automatic brightness on and off (the display settings page does not fit the phone screen, so there was no way to switch it on). The brightness slider teaches it the level you like for the current light.
+- Lock screen: after one unlock with the button the PIN is checked as soon as its last digit is typed — no “Next” tap (only the PIN length is remembered, never the PIN).
 - Discover: the “no internet” warning closes by itself once the network is up.
-- AI processor (VPU): an experimental driver, not in the packages yet — on-demand power, firmware start on both cores, the sample algorithm runs correctly; no apps use it.
-- Known issue: the compass can be far off (up to 150°) — its self-calibration rejects the measurements; to be fixed.
+- Tested: a Bluetooth USB dongle (CSR8510) works over OTG as a second adapter.
+- Known issues: the battery level can drop to 0 % within minutes under a very heavy load (about 2.5 A, e.g. two camera apps at once) while the battery is half full: the stock low-voltage rule takes the level down and it then rises only while charging; a reboot shows the right level. A fix is ready for the next kernel. The compass can be far off (up to 150°) — its self-calibration rejects the measurements.
 
 ---
 
+- Ядро 6.16.4-r109:
+  - основная камера (Samsung S5KGW1): 10 бит на пиксель в упакованном формате MediaTek, как в стоке (распаковка на видеоядре); режим 16 Мп (4640×3472, 30 к/с) рядом с 4 Мп — видоискатель идёт в 4 Мп, снимок или RAW — в 16 Мп; параметр модуля `s5kgw1 modes_16m=0` оставляет только 4 Мп;
+  - камеры: кэшируемые буферы захвата и шаг строки, кратный 64 байтам, — статистика 3А основной камеры в 10 раз дешевле для процессора, видеоядро берёт кадры без копирования; шторм ошибок захвата больше не заваливает систему (прерывания блока глушатся);
+  - нейропроцессор (VPU): драйвер `mt6785_vpu` в пакете ядра — питание по запросу, стоковая прошивка (её загружает загрузчик) запускается на обоих ядрах, `/dev/vpu` для группы video; пробный алгоритм считает верно; программ, которые им пользуются, пока нет;
+  - USB Wi-Fi-донглы на чипах Ralink (RT2500/RT73/RT2800 USB, например RT5370) и Atheros (ath9k_htc, carl9170); прошивки — в пакетах Alpine `linux-firmware-other`, `-ath9k_htc`, `-rtlwifi`, `-rtw88` (в образ не входят).
+- Камеры (libcamera): стоковые цветовые матрицы, баланс белого и таблицы затенения объектива основной камеры; автофокус вдвое быстрее (статистика каждый второй кадр, сначала перенаводка вокруг текущего положения); статистика по видимой части кадра; видоискатель и видео начинают с наименьшего режима не меньше 1080p.
+- COSMIC Camera: поток RAW запрашивается в размере снимка — снимки основной камеры 16 Мп (проверено через libcamera; снимок из программы ещё не проверен).
 - Программа «ИК-пульт»: пульт для телевизора и других устройств через ИК-передатчик; пульты — файлы TOML в формате ir-keytable (свои — в `~/.local/share/begonia-ir-remote/remotes`). Встроены: телевизор LG (проверено на LG NANO896PC) и Toshiba CT-90405.
 - Плитка быстрых настроек «Автояркость»: включает и выключает автоматическую яркость KWin (страница настроек экрана не помещается на экран телефона, включить было нечем). Ползунок яркости запоминает удобный уровень для текущего освещения.
+- Экран блокировки: после одной разблокировки кнопкой PIN проверяется сразу после последней цифры — без «Далее» (запоминается только длина PIN, сам PIN — никогда).
 - Discover: предупреждение «нет интернета» закрывается само, когда сеть появилась.
-- Нейропроцессор (VPU): экспериментальный драйвер, в пакеты ещё не входит — питание по запросу, запуск прошивки на обоих ядрах, пробный алгоритм считает верно; программ, которые им пользуются, нет.
-- Известная проблема: компас может сильно ошибаться (до 150°) — автокалибровка отвергает измерения; будет исправлено.
+- Проверено: Bluetooth-донгл USB (CSR8510) работает через OTG как второй адаптер.
+- Известные проблемы: при очень большой нагрузке (около 2,5 А, например две программы камеры сразу) уровень заряда может за несколько минут упасть до 0 % при наполовину заряженной батарее: стоковое правило низкого напряжения уводит показ вниз, а растёт он потом только при зарядке; после перезагрузки уровень верный. Исправление готово для следующего ядра. Компас может сильно ошибаться (до 150°) — автокалибровка отвергает измерения.
 
 ## 0.105.124 — second beta / вторая бета (2026-12-25)
 

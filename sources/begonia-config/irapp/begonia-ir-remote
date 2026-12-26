@@ -1,0 +1,268 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0
+"""IR remote for the Xiaomi Redmi Note 8 Pro (begonia) on postmarketOS.
+
+The phone has an IR LED (pwm-ir-tx, /dev/lirc0, send only). Remotes are
+ir-keytable TOML keymaps (the format of /usr/lib/udev/rc_keymaps):
+
+    [[protocols]]
+    name = "My TV"
+    protocol = "nec"          # or variant = "necx", rc5, rc6_0, sony12 …
+    [protocols.scancodes]
+    0x4012 = "KEY_POWER"
+
+read from /usr/share/begonia-ir-remote/remotes and
+~/.local/share/begonia-ir-remote/remotes. A button sends its scancode with
+`ir-ctl -S <protocol>:<scancode>` (the kernel encodes it). Access to
+/dev/lirc0: udev rule 70-begonia-ir.rules (uaccess).
+"""
+import glob
+import os
+import subprocess
+import tomllib
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+
+APP_ID = "org.begonia.IrRemote"
+DEV = "/dev/lirc0"
+DIRS = ["/usr/share/begonia-ir-remote/remotes",
+        os.path.expanduser("~/.local/share/begonia-ir-remote/remotes")]
+CONF = os.path.expanduser("~/.config/begonia-ir-remote.conf")
+RU = os.environ.get("LANG", "").startswith("ru") or os.environ.get("LC_MESSAGES", "").startswith("ru")
+
+
+def t(ru, en):
+    return ru if RU else en
+
+
+# key -> (label, icon); icons from the Adwaita/Breeze themes
+KEYS = {
+    "KEY_POWER": (t("Питание", "Power"), "system-shutdown-symbolic"),
+    "KEY_MUTE": ("", "audio-volume-muted-symbolic"),
+    "KEY_VOLUMEUP": (t("Громче", "Volume +"), "audio-volume-high-symbolic"),
+    "KEY_VOLUMEDOWN": (t("Тише", "Volume −"), "audio-volume-low-symbolic"),
+    "KEY_CHANNELUP": (t("Канал +", "Channel +"), "go-up-symbolic"),
+    "KEY_CHANNELDOWN": (t("Канал −", "Channel −"), "go-down-symbolic"),
+    "KEY_UP": ("", "go-up-symbolic"),
+    "KEY_DOWN": ("", "go-down-symbolic"),
+    "KEY_LEFT": ("", "go-previous-symbolic"),
+    "KEY_RIGHT": ("", "go-next-symbolic"),
+    "KEY_OK": ("OK", None),
+    "KEY_MENU": (t("Меню", "Menu"), None),
+    "KEY_BACK": (t("Назад", "Back"), None),
+    "KEY_EXIT": (t("Выход", "Exit"), None),
+    "KEY_INFO": (t("Инфо", "Info"), None),
+    "KEY_SWITCHVIDEOMODE": (t("Источник", "Input"), None),
+    "KEY_TV": (t("ТВ", "TV"), None),
+    "KEY_PLAY": ("", "media-playback-start-symbolic"),
+    "KEY_PAUSE": ("", "media-playback-pause-symbolic"),
+    "KEY_STOP": ("", "media-playback-stop-symbolic"),
+    "KEY_REWIND": ("", "media-seek-backward-symbolic"),
+    "KEY_FASTFORWARD": ("", "media-seek-forward-symbolic"),
+    "KEY_PREVIOUS": ("", "media-skip-backward-symbolic"),
+    "KEY_NEXT": ("", "media-skip-forward-symbolic"),
+    "KEY_RECORD": ("", "media-record-symbolic"),
+    "KEY_RED": (t("Красная", "Red"), None),
+    "KEY_GREEN": (t("Зелёная", "Green"), None),
+    "KEY_YELLOW": (t("Жёлтая", "Yellow"), None),
+    "KEY_BLUE": (t("Синяя", "Blue"), None),
+    "KEY_SUBTITLE": (t("Субтитры", "Subtitles"), None),
+    "KEY_TEXT": (t("Телетекст", "Teletext"), None),
+    "KEY_AUDIO_DESC": (t("Тифлокомментарий", "Audio description"), None),
+    "KEY_3D_MODE": ("3D", None),
+    "KEY_LIST": (t("Список", "List"), None),
+    "KEY_PROGRAM": (t("Телегид", "Guide"), None),
+    "KEY_PAGEUP": (t("Страница ↑", "Page ↑"), None),
+    "KEY_PAGEDOWN": (t("Страница ↓", "Page ↓"), None),
+    "KEY_PLAYER": (t("Плеер", "Player"), None),
+    "KEY_VENDOR": (t("Сервис", "Vendor"), None),
+    "KEY_EPG": (t("Телегид", "Guide"), None),
+    "KEY_HOME": ("", "go-home-symbolic"),
+}
+for n in range(10):
+    KEYS[f"KEY_NUMERIC_{n}"] = (str(n), None)
+    KEYS[f"KEY_{n}"] = (str(n), None)
+
+# rows of the remote face; a key appears if the remote has it
+LAYOUT = [
+    ["KEY_POWER", "KEY_SWITCHVIDEOMODE", "KEY_TV", "KEY_MUTE"],
+    ["KEY_VOLUMEUP", "KEY_UP", "KEY_CHANNELUP"],
+    ["KEY_LEFT", "KEY_OK", "KEY_RIGHT"],
+    ["KEY_VOLUMEDOWN", "KEY_DOWN", "KEY_CHANNELDOWN"],
+    ["KEY_HOME", "KEY_MENU", "KEY_BACK"],
+    ["KEY_EXIT", "KEY_INFO", "KEY_EPG", "KEY_PROGRAM"],
+    ["KEY_REWIND", "KEY_PLAY", "KEY_PAUSE", "KEY_STOP", "KEY_FASTFORWARD"],
+    ["KEY_RED", "KEY_GREEN", "KEY_YELLOW", "KEY_BLUE"],
+]
+COLORS = {"KEY_RED": "red", "KEY_GREEN": "green", "KEY_YELLOW": "yellow", "KEY_BLUE": "blue"}
+CSS = b"""
+button.ir-red { background: #c01c28; }
+button.ir-green { background: #26a269; }
+button.ir-yellow { background: #e5a50a; }
+button.ir-blue { background: #1c71d8; }
+"""
+DIGITS = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["0"]]
+
+
+def load_remotes():
+    """[(name, {key: (protocol, scancode)}, path)] sorted by name"""
+    out = []
+    for d in DIRS:
+        for path in sorted(glob.glob(os.path.join(d, "*.toml"))):
+            try:
+                with open(path, "rb") as f:
+                    data = tomllib.load(f)
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+            for p in data.get("protocols", []):
+                proto = p.get("variant") or p.get("protocol")
+                if not proto:
+                    continue
+                keys = {}
+                for code, key in p.get("scancodes", {}).items():
+                    try:
+                        sc = int(code, 0)
+                    except ValueError:
+                        continue
+                    pr = proto
+                    # a 24-bit NEC code is extended NEC
+                    if pr == "nec" and sc > 0xffff:
+                        pr = "necx" if sc <= 0xffffff else "nec32"
+                    keys.setdefault(key, (pr, sc))
+                if keys:
+                    out.append((p.get("name") or os.path.basename(path), keys, path))
+    return sorted(out, key=lambda r: r[0].lower())
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title=t("ИК-пульт", "IR remote"),
+                         default_width=360, default_height=720)
+        self.remotes = load_remotes()
+        self.toast = Adw.ToastOverlay()
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(Adw.HeaderBar())
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                        margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+        names = [r[0] for r in self.remotes]
+        self.choose = Gtk.DropDown.new_from_strings(names or [t("нет пультов", "no remotes")])
+        self.choose.set_hexpand(True)
+        self.choose.connect("notify::selected", lambda *a: self.show_remote())
+        outer.append(self.choose)
+        self.face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_child(self.face)
+        outer.append(scroll)
+        hint = Gtk.Label(wrap=True, css_classes=["dim-label", "caption"], label=t(
+            "Направьте верх телефона на устройство. Свои пульты: файлы .toml "
+            "(формат ir-keytable) в ~/.local/share/begonia-ir-remote/remotes.",
+            "Point the top of the phone at the device. Your own remotes: .toml "
+            "files (ir-keytable format) in ~/.local/share/begonia-ir-remote/remotes."))
+        outer.append(hint)
+        tv.set_content(outer)
+        self.toast.set_child(tv)
+        self.set_content(self.toast)
+        try:
+            last = open(CONF).read().strip()
+            if last in names:
+                self.choose.set_selected(names.index(last))
+        except OSError:
+            pass
+        self.show_remote()
+
+    def button(self, key, code):
+        label, icon = KEYS.get(key, (key.removeprefix("KEY_").replace("_", " ").title(), None))
+        # labels may shrink (ellipsize): a homogeneous row is as wide as its
+        # widest button times the count, wider than the phone otherwise
+        b = Gtk.Button(hexpand=True, height_request=56, can_shrink=True)
+        if icon and not label:
+            b.set_icon_name(icon)
+        elif icon:
+            c = Adw.ButtonContent(icon_name=icon, label=label, can_shrink=True)
+            b.set_child(c)
+        else:
+            b.set_label(label)
+        if key == "KEY_POWER":
+            b.add_css_class("destructive-action")
+        if key in COLORS:
+            # the colour keys: the colour itself, the name for screen readers
+            b.set_label("")
+            b.add_css_class("ir-" + COLORS[key])
+            b.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        b.set_tooltip_text(f"{code[0]}:{code[1]:#x}")
+        b.connect("clicked", lambda *_: self.send(code))
+        return b
+
+    def row(self, items):
+        box = Gtk.Box(spacing=8, homogeneous=True)
+        for w in items:
+            box.append(w)
+        return box
+
+    def show_remote(self):
+        while (c := self.face.get_first_child()):
+            self.face.remove(c)
+        if not self.remotes:
+            self.face.append(Gtk.Label(label=t("Пультов не найдено.", "No remotes found.")))
+            return
+        name, keys, _ = self.remotes[self.choose.get_selected()]
+        try:
+            os.makedirs(os.path.dirname(CONF), exist_ok=True)
+            open(CONF, "w").write(name)
+        except OSError:
+            pass
+        used = set()
+        for r in LAYOUT:
+            items = [self.button(k, keys[k]) for k in r if k in keys]
+            used.update(k for k in r if k in keys)
+            if items:
+                self.face.append(self.row(items))
+        for r in DIGITS:
+            items = []
+            for d in r:
+                k = next((k for k in (f"KEY_NUMERIC_{d}", f"KEY_{d}") if k in keys), None)
+                if k:
+                    used.add(k)
+                    items.append(self.button(k, keys[k]))
+            if items:
+                self.face.append(self.row(items))
+        rest = [k for k in keys if k not in used]
+        if rest:
+            self.face.append(Gtk.Label(label=t("Другие кнопки", "Other keys"),
+                                       css_classes=["heading"], margin_top=6))
+            for i in range(0, len(rest), 3):
+                self.face.append(self.row([self.button(k, keys[k]) for k in rest[i:i + 3]]))
+
+    def send(self, code):
+        proto, sc = code
+        try:
+            r = subprocess.run(["ir-ctl", "-d", DEV, "-S", f"{proto}:{sc:#x}"],
+                               capture_output=True, text=True, timeout=5)
+            err = r.returncode and (r.stderr.strip() or f"ir-ctl {r.returncode}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            err = str(e)
+        if err:
+            self.toast.add_toast(Adw.Toast(title=t("Не отправлено: ", "Not sent: ") + err, timeout=4))
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def do_activate(self):
+        (self.props.active_window or Window(self)).present()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname(APP_ID)
+    App().run(None)

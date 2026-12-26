@@ -71,6 +71,12 @@ put 755 "$HERE/tools/nfc-poll" /usr/bin
 put 755 "$HERE/nfcapp/begonia-nfc" /usr/bin
 put 644 "$HERE/nfcapp/org.begonia.Nfc.desktop" /usr/share/applications
 put 644 "$HERE/nfcapp/org.begonia.Nfc.svg" /usr/share/icons/hicolor/scalable/apps
+# IR remote: ir-keytable TOML remotes sent with ir-ctl (v4l-utils)
+put 755 "$HERE/irapp/begonia-ir-remote" /usr/bin
+put 644 "$HERE/irapp/org.begonia.IrRemote.desktop" /usr/share/applications
+put 644 "$HERE/irapp/org.begonia.IrRemote.svg" /usr/share/icons/hicolor/scalable/apps
+put 644 "$HERE/irapp/70-begonia-ir.rules" /etc/udev/rules.d
+for f in "$HERE"/irapp/remotes/*.toml; do put 644 "$f" /usr/share/begonia-ir-remote/remotes; done
 # MTP (files over USB): since Nura v26.12 the standard usb-signaller + umtprd
 # (postmarketos-usb-moded) do it; our begonia-mtp services are gone.
 # FM radio (MT6631): tuner tool, fm-radio command, /dev/fm for the audio group,
@@ -94,6 +100,9 @@ if [ -z "$STAGE" ]; then
 	put 600 "$S/wifi-fw/nvram-WIFI" /var/lib/begonia-wifi
 	put 600 "$S/wifi-fw/nvram-BT_Addr" /var/lib/begonia-wifi
 fi
+
+# VPU (mt6785_vpu in the kernel package's extra/): /dev/vpu for the video group
+put 644 "$S/begonia-vpu/driver/dist/90-begonia-vpu.rules" /etc/udev/rules.d
 
 # Modem (CCCI); its NVRAM copy (/var/lib/begonia-modem) is private and is
 # not deployed from here: restore it by hand from the backup if missing
@@ -121,6 +130,7 @@ printf "%s\n" iw wl-clipboard > "$T/packages"	# iw: Wi-Fi power-save dispatcher;
 printf "%s\n" postmarketos-ui-plasma-mobile postmarketos-ui-plasma-mobile-systemd kclock postmarketos-base-ui-audio-backend-pipewire >> "$T/packages"
 # QML apps here (Compass, Level) use Qt Sensors; Torch needs only Kirigami
 printf "%s\n" qt6-qtsensors >> "$T/packages"
+printf "%s\n" v4l-utils >> "$T/packages"	# ir-ctl for the IR remote
 echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service begonia-vpud.service begonia-apn.timer begonia-fpcd.service" > "$T/units"
 printf "%s\n" begonia-waydroid-mpris.service > "$T/user-units"
 cp "$HERE/apply.sh" "$T/"

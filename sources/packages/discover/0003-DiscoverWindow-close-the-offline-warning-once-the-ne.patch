@@ -1,0 +1,38 @@
+From 5df825eebc3ec2554d66d4a4b1e303f093e96719 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 18:43:22 +0400
+Subject: [PATCH] DiscoverWindow: close the offline warning once the network is
+ online
+
+The reachability is checked once when the window opens. Right after a
+resume NetworkManager may still report limited connectivity, and the
+modal warning stayed up although the network came back a moment later.
+---
+ discover/qml/DiscoverWindow.qml | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/discover/qml/DiscoverWindow.qml b/discover/qml/DiscoverWindow.qml
+index ee97689..30db1e6 100644
+--- a/discover/qml/DiscoverWindow.qml
++++ b/discover/qml/DiscoverWindow.qml
+@@ -353,6 +353,17 @@ Kirigami.ApplicationWindow {
+ 
+         standardButtons: Kirigami.Dialog.Ok
+ 
++        // The reachability is often not final yet when the window opens
++        // (just after a resume NetworkManager re-checks its connectivity):
++        // do not leave the warning up once the network is there.
++        Connections {
++            target: NetworkInformation
++            function onReachabilityChanged() {
++                if (NetworkInformation.reachability === NetworkInformation.Reachability.Online) {
++                    connectionDialog.close();
++                }
++            }
++        }
+     }
+ 
+     Kirigami.Dialog {
+-- 
+2.53.0
+

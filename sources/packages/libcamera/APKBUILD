@@ -4,7 +4,7 @@ maintainer="Robert Mader <robert.mader@collabora.com>"
 pkgname=libcamera
 _pkgver=0.8.0
 pkgver=9999$_pkgver
-pkgrel=53
+pkgrel=59
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="all"
@@ -57,6 +57,7 @@ _tuning_files="
 	imx800.yaml
 	imx858.yaml
 	s5k3l6xx.yaml
+	s5kgw1.yaml
 	s5kjn1.yaml
 	"
 source="https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$_pkgver/libcamera-v$_pkgver.tar.gz
@@ -73,6 +74,10 @@ source="https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$_pkgver/libc
 	107-libcamera-Add-GalaxyCore-GC5035-sensor-helper-and-pr.patch
 	108-ipa-softisp-af-stop-the-coarse-sweep-past-the-peak-p.patch
 	109-libcamera-software_isp-GPU-debayer-for-14-bit-unpacked.patch
+	110-libcamera-MediaTek-packed-10-bit-Bayer-MTISP.patch
+	111-ipa-softisp-af-statistics-every-second-frame-local-refocus.patch
+	112-software_isp-debayer_egl-statistics-over-the-visible-part.patch
+	113-pipeline-simple-viewfinder-default-smallest-mode-1080p.patch
 	qcam.desktop
 	$_tuning_files
 	"
@@ -192,6 +197,10 @@ cca4f0892035aecbbfd895b1c5dd65ee82d73e6cf6100dad544e16dda71f6f165d79bffb1ecd324f
 bf571dec28ce7d527b0e72ce4513c08617e0e8d26031490f3dab8c0ee85293876ee90a1f72ba0aa57a973fbeee0d6ee1c8dc3de13a1f9faf13afaa504c99d8f1  107-libcamera-Add-GalaxyCore-GC5035-sensor-helper-and-pr.patch
 550892fb5668e14796d9afa2ed14dd1fd84ae18935232ba938cae2a920b71a76156d0a7075dbbf024018cab4dda771331f84107c1abd32514ace7afcd106b0a6  108-ipa-softisp-af-stop-the-coarse-sweep-past-the-peak-p.patch
 9a2254fead6e27d3f07e7dd49d3085cd6ae69dad80b7ce5a9e00d5dbacc44c462e7bc75448b888e185a9ced4e1d3c626655d2fb019e953e54e0b2ed98c4db906  109-libcamera-software_isp-GPU-debayer-for-14-bit-unpacked.patch
+5a98786526fc04650e825f86cacc41ec353b18f3096f3e9db06ac8494cf5b72980254f577331d757ed0d03f970b510cd65ea608fcc2fb3a9af8a49c0c8bc0dd1  110-libcamera-MediaTek-packed-10-bit-Bayer-MTISP.patch
+8ebf2e2d110cb78a9333611a6553beeca37cfdee30102e355c23612e5d054fdc66ac3421c6187241d59864e19fefe2ed5156557a2eac324408211e58eca1a034  111-ipa-softisp-af-statistics-every-second-frame-local-refocus.patch
+cfecf681a4f9937b3d6afb72548621aa38abcbdcde45eeebbc802c8c2eb7ab540b719255da18f689dbdb343b5beccb954e1832f8a99854cc5de4164802640a2c  112-software_isp-debayer_egl-statistics-over-the-visible-part.patch
+94054fbbf5d0d22f8607c8d61281a4b64ce9a50f9af95149299cb083c8c04ce5308eaf46fa09ae8fc2d3a1c5c3f71e01b81199c9f138f75fa4186059066e9dd7  113-pipeline-simple-viewfinder-default-smallest-mode-1080p.patch
 22167a4eceb6d1b40b0b7c45fdf116c71684f5340de7f767535cb8e160ad9d2ae0f00cb3d461f73a344520a48a4641cf46226841d78bee06bfbfd2a91337f754  qcam.desktop
 926933ed5aa6bc005471d8ddbbf49afaeb5034ac776c78bcba6655adc05b68be858923aac7887f8a8451a424113ed4d11c78856229a728abf031ebe747684e14  hi846.yaml
 4942edd551dcf51630246f71e600c17760d3574d5d45e5530d6cfeefe2c9ab1a812fbe220f8e89d92e19a499c592b2507c801ca4eb74cd15fcecb60bff5c650b  imx355.yaml
@@ -202,5 +211,6 @@ bf571dec28ce7d527b0e72ce4513c08617e0e8d26031490f3dab8c0ee85293876ee90a1f72ba0aa5
 2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx800.yaml
 55dab9dcb9b1982143b9d63e4e51138c5bffd7c8f4a8e4e122750b3ad9d475446956bc297d9f564819ade4be75a575d06633a064e14f8ba3ef77986783c5f067  imx858.yaml
 926933ed5aa6bc005471d8ddbbf49afaeb5034ac776c78bcba6655adc05b68be858923aac7887f8a8451a424113ed4d11c78856229a728abf031ebe747684e14  s5k3l6xx.yaml
+05b1e5f609dbaa120b818605a2e32a3e228fda65e5d8ebd77fc6101f30aedd6064539d5e1fde98c117c0c2d704a95c6f5a39772e6aa4d77951af1ae791b1c50b  s5kgw1.yaml
 d59020e62520ee622282c85ce7bcdfe453c99becf48cc1005c5f8a4bb8b2511b19c89f38fb3c994e7c6a79d1f84e2ed5f5a09b4c5bdc1dc4a44b071dbccf0d44  s5kjn1.yaml
 "

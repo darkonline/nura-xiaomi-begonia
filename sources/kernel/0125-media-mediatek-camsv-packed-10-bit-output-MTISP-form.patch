@@ -1,0 +1,137 @@
+From 86b90954d10dd548b886de091c9324b331d3c994 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 25 Dec 2026 22:23:24 +0400
+Subject: [PATCH] media: mediatek: camsv: packed 10-bit output (MTISP formats)
+
+The vendor captures RAW10 sensors with the CAMSV packer in RAW10 mode
+(MODULE_EN bit 2, PAK mode 1): a continuous little-endian bit stream, pixel
+n at bits 10n..10n+9, 4 pixels in 5 bytes. Unlike the unpacked 16-bit
+output it works at two and four pixels per clock, so the main camera
+(S5KGW1, C-PHY) gets 10 bits too. Offer it as V4L2_PIX_FMT_MTISP_S*10
+('MBBA', 'MBGA', 'MBgA', 'MBRA', the fourccs of the MediaTek ISP series)
+with the DMA bus size the vendor uses for RAW10.
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 32 +++++++++++++++----
+ drivers/media/v4l2-core/v4l2-ioctl.c          |  4 +++
+ include/uapi/linux/videodev2.h                |  6 ++++
+ 3 files changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 3d0aefe3a..c835b99d7 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -145,14 +145,16 @@ MODULE_PARM_DESC(settle, "D-PHY HS settle count");
+  *  - "pak" 8 bit: the 8 most significant bits of each pixel, one byte each;
+  *  - unpacked: one 16-bit little-endian word per pixel, the 10 bits in bits
+  *    13..4 (MODULE_EN bit 3), i.e. a 14-bit Bayer format with 4 zero LSBs.
+- * The hardware's packed 10-bit mode is a continuous little-endian bit
+- * stream (pixel n at bits 10n..10n+9), which is not the MIPI CSI-2 packing
+- * of V4L2_PIX_FMT_S*10P, so it is not offered.
++ *  - packed 10 bit (PAK RAW10, the vendor's output for RAW10 sensors): a
++ *    continuous little-endian bit stream, pixel n at bits 10n..10n+9 (not the
++ *    MIPI CSI-2 packing of V4L2_PIX_FMT_S*10P), V4L2_PIX_FMT_MTISP_S*10.
++ *    Unlike the 16-bit output it works in every pixel mode.
+  */
+ struct camsv_fmt {
+ 	u32 code;
+ 	u32 fourcc;
+-	u8 bpp;		/* bytes per pixel in memory */
++	u8 bpp;		/* bytes per pixel in memory (1 for packed 10 bit) */
++	bool pak10;	/* packed 10 bit, 4 pixels in 5 bytes */
+ };
+ 
+ static const struct camsv_fmt camsv_fmts[] = {
+@@ -164,6 +166,10 @@ static const struct camsv_fmt camsv_fmts[] = {
+ 	{ MEDIA_BUS_FMT_SGBRG10_1X10, V4L2_PIX_FMT_SGBRG14, 2 },
+ 	{ MEDIA_BUS_FMT_SGRBG10_1X10, V4L2_PIX_FMT_SGRBG14, 2 },
+ 	{ MEDIA_BUS_FMT_SRGGB10_1X10, V4L2_PIX_FMT_SRGGB14, 2 },
++	{ MEDIA_BUS_FMT_SBGGR10_1X10, V4L2_PIX_FMT_MTISP_SBGGR10, 1, true },
++	{ MEDIA_BUS_FMT_SGBRG10_1X10, V4L2_PIX_FMT_MTISP_SGBRG10, 1, true },
++	{ MEDIA_BUS_FMT_SGRBG10_1X10, V4L2_PIX_FMT_MTISP_SGRBG10, 1, true },
++	{ MEDIA_BUS_FMT_SRGGB10_1X10, V4L2_PIX_FMT_MTISP_SRGGB10, 1, true },
+ };
+ 
+ struct camsv_buffer {
+@@ -562,7 +568,7 @@ static void camsv_dma_start(struct camsv_ch *h)
+ 	VM(h, SV_MODULE_EN, 8, 4);
+ 	if (h->cfmt->bpp == 2)
+ 		VM(h, SV_MODULE_EN, 0, 8);		/* unpacked, 16 bit/pixel */
+-	VM(h, 0x54c, 7, 0);				/* PAK: 8 bit unless unpacked */
++	VM(h, 0x54c, 7, h->cfmt->pak10 ? 1 : 0);	/* PAK: 8 or 10 bit unless unpacked */
+ 	VM(h, 0x54c, 0x30, h->active->pixmode << 4);	/* PAK pixel mode */
+ 	VW(h, 0x400, 0);
+ 	VM(h, 0x3b0, 0x80000000, 0);
+@@ -811,6 +817,11 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		ret = -EPIPE;
+ 		goto err_ret;
+ 	}
++	if (h->cfmt->pak10 && h->active->pixmode == 2 && h->fmt.bytesperline % 8) {
++		dev_err(c->dev, "packed 10 bit at four pixels per clock needs a line of 8n bytes\n");
++		ret = -EINVAL;
++		goto err_ret;
++	}
+ 	if (h->cfmt->bpp == 2 && h->active->pixmode) {
+ 		dev_err(c->dev, "16-bit output needs one pixel per clock\n");
+ 		ret = -EINVAL;
+@@ -942,10 +953,13 @@ static void camsv_try_fmt(struct camsv_ch *h, struct v4l2_pix_format *pix)
+ 
+ 	if (!cf || (cf->bpp == 2 && !camsv_wide_ok(h)))
+ 		pix->pixelformat = camsv_fmts[0].fourcc;
+-	pix->width = clamp_t(u32, ALIGN(pix->width, 8), CAMSV_MIN_W, CAMSV_MAX_W);
++	cf = camsv_find_fourcc(pix->pixelformat);
++	/* packed 10 bit: whole 4-pixel groups, the line a multiple of 4 bytes */
++	pix->width = clamp_t(u32, ALIGN(pix->width, cf->pak10 ? 16 : 8),
++			     CAMSV_MIN_W, CAMSV_MAX_W);
+ 	pix->height = clamp_t(u32, pix->height, CAMSV_MIN_H, CAMSV_MAX_H);
+ 	pix->field = V4L2_FIELD_NONE;
+-	pix->bytesperline = pix->width * camsv_find_fourcc(pix->pixelformat)->bpp;
++	pix->bytesperline = cf->pak10 ? pix->width * 10 / 8 : pix->width * cf->bpp;
+ 	pix->sizeimage = pix->bytesperline * pix->height;
+ 	pix->colorspace = V4L2_COLORSPACE_RAW;
+ 	pix->ycbcr_enc = V4L2_YCBCR_ENC_DEFAULT;
+@@ -978,6 +992,10 @@ static int camsv_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
+ 			continue;
+ 		if (n++ == f->index) {
+ 			f->pixelformat = camsv_fmts[i].fourcc;
++			/* kept by the V4L2 core only if it has no name for it */
++			if (camsv_fmts[i].pak10)
++				strscpy(f->description, "10-bit Bayer MediaTek Packed",
++					sizeof(f->description));
+ 			return 0;
+ 		}
+ 	}
+diff --git a/drivers/media/v4l2-core/v4l2-ioctl.c b/drivers/media/v4l2-core/v4l2-ioctl.c
+index 650dc1956..877efd454 100644
+--- a/drivers/media/v4l2-core/v4l2-ioctl.c
++++ b/drivers/media/v4l2-core/v4l2-ioctl.c
+@@ -1405,6 +1405,10 @@ static void v4l_fill_fmtdesc(struct v4l2_fmtdesc *fmt)
+ 	case V4L2_PIX_FMT_IPU3_SGBRG10: descr = "10-bit bayer GBRG IPU3 Packed"; break;
+ 	case V4L2_PIX_FMT_IPU3_SGRBG10: descr = "10-bit bayer GRBG IPU3 Packed"; break;
+ 	case V4L2_PIX_FMT_IPU3_SRGGB10: descr = "10-bit bayer RGGB IPU3 Packed"; break;
++	case V4L2_PIX_FMT_MTISP_SBGGR10: descr = "10-bit Bayer BGGR MediaTek Packed"; break;
++	case V4L2_PIX_FMT_MTISP_SGBRG10: descr = "10-bit Bayer GBRG MediaTek Packed"; break;
++	case V4L2_PIX_FMT_MTISP_SGRBG10: descr = "10-bit Bayer GRBG MediaTek Packed"; break;
++	case V4L2_PIX_FMT_MTISP_SRGGB10: descr = "10-bit Bayer RGGB MediaTek Packed"; break;
+ 	case V4L2_PIX_FMT_SBGGR10ALAW8:	descr = "8-bit Bayer BGBG/GRGR (A-law)"; break;
+ 	case V4L2_PIX_FMT_SGBRG10ALAW8:	descr = "8-bit Bayer GBGB/RGRG (A-law)"; break;
+ 	case V4L2_PIX_FMT_SGRBG10ALAW8:	descr = "8-bit Bayer GRGR/BGBG (A-law)"; break;
+diff --git a/include/uapi/linux/videodev2.h b/include/uapi/linux/videodev2.h
+index 9e3b366d5..bb2c8c655 100644
+--- a/include/uapi/linux/videodev2.h
++++ b/include/uapi/linux/videodev2.h
+@@ -828,6 +828,12 @@ struct v4l2_pix_format {
+ #define V4L2_PIX_FMT_IPU3_SGRBG10	v4l2_fourcc('i', 'p', '3', 'G') /* IPU3 packed 10-bit GRBG bayer */
+ #define V4L2_PIX_FMT_IPU3_SRGGB10	v4l2_fourcc('i', 'p', '3', 'r') /* IPU3 packed 10-bit RGGB bayer */
+ 
++/* MediaTek CAMSV/ISP packed 10-bit Bayer: little-endian bit stream, pixel n at bits 10n..10n+9 */
++#define V4L2_PIX_FMT_MTISP_SBGGR10	v4l2_fourcc('M', 'B', 'B', 'A')
++#define V4L2_PIX_FMT_MTISP_SGBRG10	v4l2_fourcc('M', 'B', 'G', 'A')
++#define V4L2_PIX_FMT_MTISP_SGRBG10	v4l2_fourcc('M', 'B', 'g', 'A')
++#define V4L2_PIX_FMT_MTISP_SRGGB10	v4l2_fourcc('M', 'B', 'R', 'A')
++
+ /* Raspberry Pi PiSP compressed formats. */
+ #define V4L2_PIX_FMT_PISP_COMP1_RGGB	v4l2_fourcc('P', 'C', '1', 'R') /* PiSP 8-bit mode 1 compressed RGGB bayer */
+ #define V4L2_PIX_FMT_PISP_COMP1_GRBG	v4l2_fourcc('P', 'C', '1', 'G') /* PiSP 8-bit mode 1 compressed GRBG bayer */
+-- 
+2.53.0
+

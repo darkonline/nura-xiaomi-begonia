@@ -1,0 +1,2 @@
+# IR transmitter (pwm-ir-tx, /dev/lirc0): the user at the seat may send
+SUBSYSTEM=="lirc", TAG+="uaccess"
