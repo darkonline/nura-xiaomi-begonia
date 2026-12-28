@@ -21,7 +21,7 @@ Comments and notes inside are partly in Russian. / Комментарии и з�
 
 Other systems built on postmarketOS (for example the Cheip OS port of begonia) can use this tree as their base instead of copying it:
 
-- **Pin a tag.** Every kernel revision is tagged `v0.<kernel pkgrel>.<last kernel patch>`, also when there are no images for it. Download `https://github.com/darkonline/nura-xiaomi-begonia/archive/refs/tags/<tag>.tar.gz`, check its sha512, and take `sources/` from it. A newer base is a one-line change of the tag and the sum.
+- **Pin a tag.** Every kernel revision gets a tag, also when there are no images for it. Download `https://github.com/darkonline/nura-xiaomi-begonia/archive/refs/tags/<tag>.tar.gz`, check its sha512, and take `sources/` from it. A newer base is a one-line change of the tag and the sum.
 - **Licenses.** The kernel patches, `kernel/` and the modules in `extmod/` are **GPL-2.0-only** (like Linux) and stay so; they cannot be relicensed GPL-3.0. Everything else of ours is MIT: keep `LICENSE` (Copyright (c) 2026 Kreata Media) with any copy. Code by others keeps its own authors and licenses (see the file headers and the `From:` lines of the patches).
 - **Fixes to the common part** (kernel, modules, services, packages) — please send them here as pull requests or patches, so that both systems get them. Only what is specific to your system stays in your tree.
 
@@ -29,6 +29,6 @@ Other systems built on postmarketOS (for example the Cheip OS port of begonia) c
 
 Другие системы на основе postmarketOS (например, порт begonia для Cheip OS) могут брать это дерево как основу, а не копировать его:
 
-- **Ссылайтесь на тег.** Каждая ревизия ядра получает тег `v0.<pkgrel ядра>.<последний патч ядра>`, даже без образов. Скачайте `https://github.com/darkonline/nura-xiaomi-begonia/archive/refs/tags/<тег>.tar.gz`, сверьте sha512 и возьмите из архива `sources/`. Новая основа — замена одной строки: тега и суммы.
+- **Ссылайтесь на тег.** Каждая ревизия ядра получает тег, даже без образов. Скачайте `https://github.com/darkonline/nura-xiaomi-begonia/archive/refs/tags/<тег>.tar.gz`, сверьте sha512 и возьмите из архива `sources/`. Новая основа — замена одной строки: тега и суммы.
 - **Лицензии.** Патчи ядра, `kernel/` и модули из `extmod/` — **GPL-2.0-only** (как Linux) и такими остаются; перелицензировать их под GPL-3.0 нельзя. Остальное наше — MIT: храните `LICENSE` (Copyright (c) 2026 Kreata Media) вместе с любой копией. Чужой код сохраняет своих авторов и лицензии (заголовки файлов и строки `From:` в патчах).
 - **Исправления общей части** (ядро, модули, службы, пакеты) присылайте сюда — pull request или патчем, чтобы они попали в обе системы. У себя оставляйте только то, что относится к вашей системе.
