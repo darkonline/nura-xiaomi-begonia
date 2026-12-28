@@ -1,5 +1,5 @@
 From e61619e7f9a65bd14b3bf5fcc766c265611c7d7a Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 01:12:26 +0400
 Subject: [PATCH 100/102] arm64: dts: mediatek: mt6785-xiaomi-begonia: add the
  VCU (video decoder interface)

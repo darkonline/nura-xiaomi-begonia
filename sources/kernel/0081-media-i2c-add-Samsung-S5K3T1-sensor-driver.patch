@@ -1,5 +1,5 @@
 From a9883f4c96fbb2a438dce1b39b93049a9b41a146 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 00:30:34 +0400
 Subject: [PATCH 81/83] media: i2c: add Samsung S5K3T1 sensor driver
 

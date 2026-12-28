@@ -1,5 +1,5 @@
 From ffdec3fe29efe4524f27a5c7989ade55712d2907 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 22:32:47 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Set the stock
  ACCDET EINT threshold

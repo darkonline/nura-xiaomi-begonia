@@ -1,5 +1,5 @@
 From 67f70ed0481095cc03c7f155c71e1b788866729e Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 03:30:47 +0400
 Subject: [PATCH 92/93] arm64: dts: mt6785-begonia: add the main camera focus
  motor

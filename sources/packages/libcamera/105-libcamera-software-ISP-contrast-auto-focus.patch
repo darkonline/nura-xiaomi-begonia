@@ -1,4 +1,4 @@
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Subject: [PATCH] libcamera: software ISP contrast auto focus
 
 Port of the 0.7.1 patch to libcamera 0.8 (soft IPA now in src/ipa/softisp).

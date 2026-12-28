@@ -1,5 +1,5 @@
 From c7b1a076b265e4a34cfe78d98667d81f1d38ca11 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 01:13:18 +0400
 Subject: [PATCH 52/53] iio: light: tsl2591: Optional board calibration of lux
  and gain

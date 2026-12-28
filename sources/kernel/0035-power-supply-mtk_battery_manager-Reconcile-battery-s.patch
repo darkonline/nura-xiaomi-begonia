@@ -1,5 +1,5 @@
 From 34408cb3ce46d94f6030a69746108e00f14a7ceb Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 20:31:34 +0400
 Subject: [PATCH 35/35] power: supply: mtk_battery_manager: Reconcile battery
  status in the poll

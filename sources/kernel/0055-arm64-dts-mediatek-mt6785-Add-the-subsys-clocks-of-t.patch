@@ -1,5 +1,5 @@
 From 4750246fc11aaa83e45f286eb5e9b758e5b45007 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:46:14 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785: Add the subsys clocks of the
  MM, ISP and VENC power domains

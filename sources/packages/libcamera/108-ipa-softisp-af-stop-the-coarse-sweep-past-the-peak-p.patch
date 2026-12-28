@@ -1,5 +1,5 @@
 From 8e10f5d7055f69abd0b6dba3ce3780e556c0ec1e Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:38:54 +0400
 Subject: [PATCH] ipa: softisp: af: stop the coarse sweep past the peak,
  parabolic peak

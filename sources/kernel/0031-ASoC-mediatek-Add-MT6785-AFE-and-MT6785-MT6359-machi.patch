@@ -1,5 +1,5 @@
 From 058a55353a863586811e810bc959d20f84afa3fd Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 17:07:20 +0400
 Subject: [PATCH 31/35] ASoC: mediatek: Add MT6785 AFE and MT6785-MT6359
  machine driver

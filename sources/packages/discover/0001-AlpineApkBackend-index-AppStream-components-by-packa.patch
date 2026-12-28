@@ -1,5 +1,5 @@
 From d5df05a751e1bd198a6f36b94cb981db54f4259d Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 22:38:07 +0400
 Subject: [PATCH] AlpineApkBackend: index AppStream components by package name
 

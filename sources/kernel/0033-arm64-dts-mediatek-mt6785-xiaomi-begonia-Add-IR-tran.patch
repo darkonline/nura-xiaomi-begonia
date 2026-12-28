@@ -1,5 +1,5 @@
 From b17f834353dcc74c2fc0185e8d974894277854e6 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 20:25:02 +0400
 Subject: [PATCH 33/35] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add IR
  transmitter

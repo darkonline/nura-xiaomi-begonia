@@ -1,5 +1,5 @@
 From 21bc35b31d4378a06233b0c9b3f7ff5bc4dfcedc Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 05:11:08 +0400
 Subject: [PATCH] arm64: dts: mediatek: begonia: GPS LNA pin states for the
  consys node

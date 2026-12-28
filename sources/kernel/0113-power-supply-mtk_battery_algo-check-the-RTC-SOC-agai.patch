@@ -1,5 +1,5 @@
 From 1618bc8c850da8f3f95244608457cc9a9adb2a95 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 22:59:48 +0400
 Subject: [PATCH] power: supply: mtk_battery_algo: check the RTC SOC against
  LK's OCV at boot

@@ -1,5 +1,5 @@
 From 4967a09a7d2f9695c614829c646b05f6ab1ceabc Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 19:03:40 +0400
 Subject: [PATCH 98/98] arm64: dts: mt6785-begonia: add the GC5035 depth camera
 

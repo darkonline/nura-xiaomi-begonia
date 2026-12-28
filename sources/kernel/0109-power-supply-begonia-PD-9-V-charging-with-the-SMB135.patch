@@ -1,5 +1,5 @@
 From c326854707d45976fbd642aa871dbeb1f7f5421d Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 15:31:08 +0400
 Subject: [PATCH 109/110] power: supply: begonia: PD 9 V charging with the
  SMB1351 in parallel

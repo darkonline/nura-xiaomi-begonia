@@ -1,5 +1,5 @@
 From 7ac56f9ab113f00bd1201e5519934eb21e02ff09 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 03:30:47 +0400
 Subject: [PATCH 91/93] media: i2c: dw9719: support the DW9800 and device tree
  matching

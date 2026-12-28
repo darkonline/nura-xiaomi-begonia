@@ -1,5 +1,5 @@
 From 4a0e5508c14c730a2ba3415f41f1ce3f5b3e0f81 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 18:01:28 +0400
 Subject: [PATCH] usb: mtu3: Report the disconnect when the cable goes
 

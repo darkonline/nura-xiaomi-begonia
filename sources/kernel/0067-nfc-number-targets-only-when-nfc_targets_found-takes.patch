@@ -1,5 +1,5 @@
 From a27d43d866509f4ef24e39d0c2af765afe212872 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 00:32:09 +0400
 Subject: [PATCH] nfc: number targets only when nfc_targets_found() takes the
  list

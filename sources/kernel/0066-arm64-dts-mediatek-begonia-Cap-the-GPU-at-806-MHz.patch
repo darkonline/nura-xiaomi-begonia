@@ -1,5 +1,5 @@
 From 393de70086de18c9e77486aacfc2a030961b289f Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 04:03:22 +0400
 Subject: [PATCH] arm64: dts: mediatek: begonia: Cap the GPU at 806 MHz like
  the stock kernel for MT6785T

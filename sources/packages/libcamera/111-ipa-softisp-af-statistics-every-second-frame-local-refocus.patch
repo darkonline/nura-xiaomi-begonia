@@ -1,5 +1,5 @@
 From 245121b94e40136ee3d450450e6003a39904dad4 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 01:14:46 +0400
 Subject: [PATCH] ipa: softisp: af: statistics every second frame, local
  refocus sweep

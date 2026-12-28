@@ -1,5 +1,5 @@
 From 2ba5f45191176b0f11881ae8a803ca45b9702ea1 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 15:00:09 +0400
 Subject: [PATCH 107/108] power: supply: Add SMB1351 parallel charger driver
  for begonia

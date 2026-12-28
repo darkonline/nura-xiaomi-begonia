@@ -1,5 +1,5 @@
 From 3cf7ae905cef944e401823b0e151e537fc4f817c Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 14:57:58 +0400
 Subject: [PATCH] power: supply: mtk_battery: show 100% at end of charge
 

@@ -1,5 +1,5 @@
 From 1349f6fe2478a13fcf1b3464d1be5d60aeb80980 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 21:59:21 +0400
 Subject: [PATCH] ASoC: mt6359-accdet: Add OF and platform device match tables
 

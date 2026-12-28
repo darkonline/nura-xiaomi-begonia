@@ -1,5 +1,5 @@
 From 5a4f3835b91239663ecc8274c482a6e1ec503ae1 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 01:12:38 +0400
 Subject: [PATCH 84/86] media: i2c: add GalaxyCore GC2375 sensor driver
 ---

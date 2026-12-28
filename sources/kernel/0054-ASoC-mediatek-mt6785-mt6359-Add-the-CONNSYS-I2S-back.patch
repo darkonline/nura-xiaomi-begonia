@@ -1,5 +1,5 @@
 From 8316d29814c05c69fa844473a48436b47a86877a Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 03:36:37 +0400
 Subject: [PATCH] ASoC: mediatek: mt6785-mt6359: Add the CONNSYS I2S back end
  (FM radio)

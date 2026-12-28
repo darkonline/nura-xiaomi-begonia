@@ -1,5 +1,5 @@
 From 1b7bd9569ce88b2ec194c7fb5a9eaf987b39b417 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 23:55:23 +0400
 Subject: [PATCH] i2c: mt65xx: restore a multi-channel controller after system
  suspend

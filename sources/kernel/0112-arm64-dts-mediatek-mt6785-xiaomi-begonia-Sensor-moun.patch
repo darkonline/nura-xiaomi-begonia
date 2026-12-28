@@ -1,5 +1,5 @@
 From 63640f0059772c159adddb7372c7df3fa6f9d148 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 21:24:19 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Sensor mount
  matrices

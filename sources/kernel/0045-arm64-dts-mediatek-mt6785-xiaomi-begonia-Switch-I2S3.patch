@@ -1,5 +1,5 @@
 From 78c0501ee4cf8a612548f94734cfdb6ddce668e2 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 23:04:33 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Switch I2S3 pins
  from the AFE

@@ -1,5 +1,5 @@
 From 264b252ca1db94ae5f72d30a90e7076ad75188c3 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 04:07:08 +0400
 Subject: [PATCH] rtc: mt6397: Add MT6359 power-off via PWRHOLD
 

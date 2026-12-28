@@ -1,5 +1,5 @@
 From 849a7a1d0ae208eb001149c0d27fc400214e81ab Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 01:47:09 +0400
 Subject: [PATCH] leds: core: make the brightness workqueue freezable
 

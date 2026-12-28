@@ -1,5 +1,5 @@
 From 22544e1ef9bf3652a553bcc8e8cfe2e576ea8bf1 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 00:11:47 +0400
 Subject: [PATCH] Add a compass from a raw IIO magnetometer and the
  accelerometer

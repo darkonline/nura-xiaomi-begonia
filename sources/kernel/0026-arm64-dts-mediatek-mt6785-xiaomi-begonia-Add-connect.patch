@@ -1,5 +1,5 @@
 From 1532321e7b84facc84389d5048caf7f6ffc4e01d Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 06:16:25 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add connectivity
  nodes

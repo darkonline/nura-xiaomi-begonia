@@ -1,5 +1,5 @@
 From 438b15c8b4ba6b10a20c261529aa8dd884bd99cb Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 22:57:28 +0400
 Subject: [PATCH] arm64: dts: mediatek: begonia: name the first flash LED
  white:flash

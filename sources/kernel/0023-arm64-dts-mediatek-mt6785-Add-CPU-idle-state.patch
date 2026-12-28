@@ -1,5 +1,5 @@
 From 04d3c23cf6fb5762371bccc090008a7765f8c725 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 04:38:31 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785: Add CPU idle state
 

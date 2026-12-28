@@ -1,5 +1,5 @@
 From fd979659d5457058404897b559d23f26d5ff8faf Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 15:54:59 +0400
 Subject: [PATCH 116/117] media: mediatek: camsv: optional second CAMSV block
  with its own video node

@@ -1,5 +1,5 @@
 From 576d5ae49366e37a54c4bc6d86f9758d74a49af6 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 04:24:58 +0400
 Subject: [PATCH] power: supply: mt6360: turn the BC1.2 detector off when
  detection is done

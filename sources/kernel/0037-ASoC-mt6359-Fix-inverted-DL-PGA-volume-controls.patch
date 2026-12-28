@@ -1,5 +1,5 @@
 From 39b0da8dffcc1a7d5f4fa4a67c04dcc807a9a753 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 21:14:03 +0400
 Subject: [PATCH] ASoC: mt6359: Fix inverted DL PGA volume controls
 

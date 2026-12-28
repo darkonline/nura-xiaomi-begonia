@@ -1,5 +1,5 @@
 From e86b95855aefa9b0f947e0fac3b609fcdb9cd071 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 12:38:32 +0400
 Subject: [PATCH] panfrost: bind MTK tiled detile sources with their linearized
  height

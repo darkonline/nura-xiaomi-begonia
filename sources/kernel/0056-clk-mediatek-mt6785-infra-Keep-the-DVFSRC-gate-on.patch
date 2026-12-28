@@ -1,5 +1,5 @@
 From 5d8231cb3a351960956530e1d576ce3227429672 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:00:02 +0400
 Subject: [PATCH] clk: mediatek: mt6785-infra: Keep the DVFSRC gate on
 

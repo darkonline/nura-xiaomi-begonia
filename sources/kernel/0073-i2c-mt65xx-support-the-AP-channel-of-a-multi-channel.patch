@@ -1,5 +1,5 @@
 From b3c3029a19baad4f568a909b3ef07129448b9d62 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 06:04:33 +0400
 Subject: [PATCH 73/74] i2c: mt65xx: support the AP channel of a multi-channel
  controller

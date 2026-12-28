@@ -1,5 +1,5 @@
 From f93485ba5f3389b7299c3202a1ecdcf88f91817d Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:17:25 +0400
 Subject: [PATCH 57/59] soc: mediatek: Add MT6785 system suspend through the
  SPM

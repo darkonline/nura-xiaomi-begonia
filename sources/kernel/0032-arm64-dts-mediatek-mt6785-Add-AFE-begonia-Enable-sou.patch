@@ -1,5 +1,5 @@
 From cebf1d747381ae93cc13009c1a2c0152c6fd7f0b Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 17:07:21 +0400
 Subject: [PATCH 32/35] arm64: dts: mediatek: mt6785: Add AFE; begonia: Enable
  sound

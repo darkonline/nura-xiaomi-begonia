@@ -1,5 +1,5 @@
 From 0f7d4543bb2c5b8400078cbf92b84f00a5fdaf04 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:49:33 +0400
 Subject: [PATCH 59/59] arm64: dts: mediatek: mt6785-xiaomi-begonia: USB device
  role without a cable

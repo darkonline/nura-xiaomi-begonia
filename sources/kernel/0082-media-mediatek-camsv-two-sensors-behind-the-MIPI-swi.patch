@@ -1,5 +1,5 @@
 From 74b37005dff3d19932dc2fc7d5779d10b104d5b1 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 00:30:34 +0400
 Subject: [PATCH 82/83] media: mediatek: camsv: two sensors behind the MIPI
  switch

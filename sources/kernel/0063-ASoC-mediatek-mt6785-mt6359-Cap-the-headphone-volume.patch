@@ -1,5 +1,5 @@
 From d61a49a6d5375e571db0f98d2a9d93999e6a458e Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 20:06:09 +0400
 Subject: [PATCH 63/64] ASoC: mediatek: mt6785-mt6359: Cap the headphone volume
  at the stock +2 dB

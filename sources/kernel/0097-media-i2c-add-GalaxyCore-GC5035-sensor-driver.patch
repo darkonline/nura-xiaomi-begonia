@@ -1,5 +1,5 @@
 From 35bd234144d76b989821b17c5fe0bb9371a6dcaa Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 19:03:40 +0400
 Subject: [PATCH 97/98] media: i2c: add GalaxyCore GC5035 sensor driver
 

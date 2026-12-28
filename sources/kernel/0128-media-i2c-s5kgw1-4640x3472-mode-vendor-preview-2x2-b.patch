@@ -1,5 +1,5 @@
 From df29c56f4168193e49069e9f680afb0c1f1b3ad2 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 01:41:35 +0400
 Subject: [PATCH 128/128] media: i2c: s5kgw1: 4640x3472 mode (vendor preview,
  2x2 binned)

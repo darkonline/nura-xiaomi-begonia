@@ -1,5 +1,5 @@
 From 568053716cc7d14ea4be8a72b1c23d1b8b31d323 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 01:56:55 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Raise the
  proximity near level

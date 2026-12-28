@@ -1,5 +1,5 @@
 From f9f79f6c7b802b132cd9297e07323de46d7fb623 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 13:39:48 +0400
 Subject: [PATCH] usb: xhci-mtk: Reinitialise the xHC after a power loss in
  suspend on MT6785

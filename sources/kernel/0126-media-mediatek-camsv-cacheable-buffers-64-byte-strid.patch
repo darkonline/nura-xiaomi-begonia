@@ -1,5 +1,5 @@
 From 14c5bafa8e646c81563e5984d4faab94d6bb04e4 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 01:13:39 +0400
 Subject: [PATCH] media: mediatek: camsv: cacheable buffers, 64-byte stride;
  shorter MTISP names

@@ -1,5 +1,5 @@
 From 0a083226775f5c424112faa0fb4a496a132a9275 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 05:42:16 +0400
 Subject: [PATCH 71/72] arm64: dts: mediatek: begonia: ultra-wide camera OV8856
  on I2C7

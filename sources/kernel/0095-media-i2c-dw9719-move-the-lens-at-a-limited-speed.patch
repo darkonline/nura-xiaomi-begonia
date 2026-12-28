@@ -1,5 +1,5 @@
 From bbd595b35691676972aebc793edd5ce8c4851c1a Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:00:20 +0400
 Subject: [PATCH] media: i2c: dw9719: move the lens at a limited speed
 

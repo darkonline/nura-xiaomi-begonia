@@ -1,5 +1,5 @@
 From cef884157aece629f69435bfe92067cb228505e4 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 21:54:50 +0400
 Subject: [PATCH 40/40] ASoC: mediatek: mt6785-mt6359: Add headset jack
  detection

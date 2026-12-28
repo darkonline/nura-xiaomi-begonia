@@ -1,5 +1,5 @@
 From 9a5338c5bf9f490bc528d8c16faa529cbd7b3673 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 14:49:55 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Enable I2C8
 

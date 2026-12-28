@@ -1,5 +1,5 @@
 From 19ea43e180b5fbf0872221bd9756628d57ac35f0 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 21:47:46 +0400
 Subject: [PATCH] ASoC: mediatek: mt6785: mix both DL1 channels into I2S3_CH1
 

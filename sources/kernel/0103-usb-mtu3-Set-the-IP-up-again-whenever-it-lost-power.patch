@@ -1,5 +1,5 @@
 From 386a610bf8f0ba507a8d2c9de8d828fe7f15b639 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 12:52:39 +0400
 Subject: [PATCH] usb: mtu3: Set the IP up again whenever it lost power
 

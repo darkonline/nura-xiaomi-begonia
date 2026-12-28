@@ -1,5 +1,5 @@
 From 1f4b71daf04d6e64537a90351a0b1aee5bb01d20 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 01:28:21 +0400
 Subject: [PATCH] usb: mtu3: Stop the device controller for a system suspend
  without a host

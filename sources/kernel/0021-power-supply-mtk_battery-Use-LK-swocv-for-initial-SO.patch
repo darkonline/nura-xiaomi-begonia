@@ -1,5 +1,5 @@
 From 95c5c566f1d72dc7e1a31df2b477ef25ac37c8c0 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 03:46:48 +0400
 Subject: [PATCH] power: supply: mtk_battery: Use LK swocv for initial SOC
  after power-off

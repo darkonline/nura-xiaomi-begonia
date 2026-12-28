@@ -1,5 +1,5 @@
 From 0b505ef168c0054f40bb758d084585bbdf38dc24 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 21:26:06 +0400
 Subject: [PATCH] ASoC: mediatek: mt6785-mt6359: Merge BE constraints into FE
  links

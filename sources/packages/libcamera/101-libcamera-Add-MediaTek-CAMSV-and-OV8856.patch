@@ -1,4 +1,4 @@
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Subject: [PATCH] libcamera: Add MediaTek MT6785 CAMSV and OmniVision OV8856
 
 The CAMSV block of the MT6785 dumps the raw Bayer stream of a SENINF

@@ -1,5 +1,5 @@
 From d1a98c3de8b14385c0071ab43c4bf8558eb25f4a Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 05:42:16 +0400
 Subject: [PATCH 72/72] arm64: dts: mediatek: begonia: drop slew-rate from the
  GPS LNA pin states

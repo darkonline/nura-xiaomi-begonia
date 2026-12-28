@@ -1,5 +1,5 @@
 From 02f6ce1bc38915c55ff05e5bcd94822bc762c4f2 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 00:16:49 +0400
 Subject: [PATCH] media: mediatek: camsv: offer 16-bit output only at one pixel
  per clock

@@ -1,5 +1,5 @@
 From f97216a3ce80af8187e0d105417106404832f048 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 01:12:38 +0400
 Subject: [PATCH 85/86] media: mediatek: camsv: support CSI port 1B (one or two
  lanes)

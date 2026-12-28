@@ -1,5 +1,5 @@
 From 75f8c2877a81d88b7a5d5851a6e8578318346126 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 21:51:07 +0400
 Subject: [PATCH 39/40] power: supply: mtk_battery: Use the stock battery ID
  voltage bounds

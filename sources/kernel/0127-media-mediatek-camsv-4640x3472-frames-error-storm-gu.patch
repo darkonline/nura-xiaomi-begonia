@@ -1,5 +1,5 @@
 From 50579aa8870374db2cfdfc5297681fd96c3338e7 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 01:41:34 +0400
 Subject: [PATCH 127/128] media: mediatek: camsv: 4640x3472 frames, error storm
  guard

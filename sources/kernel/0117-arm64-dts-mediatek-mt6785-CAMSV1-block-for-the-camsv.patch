@@ -1,5 +1,5 @@
 From 7b1dd2c851ee76bf3ec8d41ba54734ddc9a72384 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 15:54:59 +0400
 Subject: [PATCH 117/117] arm64: dts: mediatek: mt6785: CAMSV1 block for the
  camsv node, depth sensor may use it

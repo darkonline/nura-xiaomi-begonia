@@ -1,5 +1,5 @@
 From 94285510553633f769a62edd5ff2deef15334ead Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 01:32:06 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: Use DC-coupled
  microphones

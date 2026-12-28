@@ -1,5 +1,5 @@
 From 5a0d4b0c05ba7abaed8c355a9421cb30bb3ac3f5 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 07:42:13 +0400
 Subject: [PATCH 76/77] media: mediatek: add MT6785 SENINF/CAMSV raw capture
  driver

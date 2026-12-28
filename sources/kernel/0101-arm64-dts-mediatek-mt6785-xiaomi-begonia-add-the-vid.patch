@@ -1,5 +1,5 @@
 From da0e1389fd8cb6650e7a252b022f15a02fabcfc4 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 01:29:57 +0400
 Subject: [PATCH 101/102] arm64: dts: mediatek: mt6785-xiaomi-begonia: add the
  video decoder

@@ -1,5 +1,5 @@
 From 6da93fe00378ab3c6c3e75d00c2d0dcf3349fa94 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 15:41:52 +0400
 Subject: [PATCH] power: supply: begonia: End parallel charging on battery
  current, as stock

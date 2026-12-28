@@ -1,5 +1,5 @@
 From a690e97e7a81d09798320ddf1917567cc4a5f977 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 15:00:09 +0400
 Subject: [PATCH 108/108] arm64: dts: mediatek: mt6785-xiaomi-begonia: Add the
  SMB1351 charger

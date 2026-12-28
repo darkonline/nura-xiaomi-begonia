@@ -1,5 +1,5 @@
 From 94a672fb2b61a8279b7e6489528b46f8d6ad4823 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 13:13:43 +0400
 Subject: [PATCH] arm64: dts: mediatek: mt6785-xiaomi-begonia: enable SPI0 for
  the fingerprint sensor

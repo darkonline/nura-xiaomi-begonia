@@ -1,5 +1,5 @@
 From dbe359afad63cd28cb7ccdd8799ce96a563a55e8 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 01:53:24 +0400
 Subject: [PATCH] pipeline: simple: viewfinder and video default to the
  smallest mode >= 1080p

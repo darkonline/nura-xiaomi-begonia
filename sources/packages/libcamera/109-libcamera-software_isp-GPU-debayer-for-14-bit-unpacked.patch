@@ -1,5 +1,5 @@
 From 520a0b704e9d321685707de13d8f72ed1b66c00c Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 00:05:47 +0400
 Subject: [PATCH] libcamera: software_isp: GPU debayer for 14-bit unpacked
  Bayer

@@ -1,5 +1,5 @@
 From 643289aa75743ccac64b14c1bf27bf9416199f97 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 17:28:07 +0400
 Subject: [PATCH] media: i2c: dw9719: one motor step per ringing-control period
 

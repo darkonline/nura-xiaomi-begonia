@@ -1,5 +1,5 @@
 From 2a4f42b2f8c93587cbc0af48b8d32b741bd88c9f Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 19:03:40 +0400
 Subject: [PATCH 96/98] media: mediatek: camsv: support CSI port 1A
 

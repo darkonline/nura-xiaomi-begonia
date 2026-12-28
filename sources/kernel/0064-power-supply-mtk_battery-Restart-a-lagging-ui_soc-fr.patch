@@ -1,5 +1,5 @@
 From d586db50f5053614b4e5250526ac0f4898f0e804 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 20:35:31 +0400
 Subject: [PATCH 64/64] power: supply: mtk_battery: Restart a lagging ui_soc
  from soc at boot

@@ -1,5 +1,5 @@
 From d0d84ad13e95c49c2744b9f0654442e05a07ae65 Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 14:11:35 +0400
 Subject: [PATCH] usb: mtu3: Let the host devices go before giving the port to
  the device MAC

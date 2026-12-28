@@ -1,5 +1,5 @@
 From 6f1710f36782da380cb6495c2af928dcb5e84aff Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 00:30:34 +0400
 Subject: [PATCH] arm64: dts: mediatek: begonia: front camera S5K3T1 on I2C4
 

@@ -1,5 +1,5 @@
 From f67788674556860cce826c5815a764e4dcf03cee Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 22:48:28 +0400
 Subject: [PATCH 43/44] ASoC: mediatek: mt6785-mt6359: Add the I2S3 speaker
  amplifier link

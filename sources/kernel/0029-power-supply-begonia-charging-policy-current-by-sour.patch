@@ -1,5 +1,5 @@
 From dab2cca68db4dfc9d6895c5fda572745f8f9a32b Mon Sep 17 00:00:00 2001
-From: build <build@localhost>
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 15:15:11 +0400
 Subject: [PATCH] power: supply: begonia charging policy (current by source
  type, sw JEITA)
