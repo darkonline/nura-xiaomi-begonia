@@ -53,6 +53,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0035** — battery status “Charging” when a cable is plugged in.
 - **0039** — stock battery ID voltages, so the right battery profile is chosen.
 - **0064** — the shown level does not lag far behind the real one after boot.
+- **0131** — the shown level returns to the real one after a voltage dip under heavy load (next version).
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
 - **0120–0123** — charging as stock: battery IR compensation and the main charger's own current (MT6360), the second charger's voltage limit above the main one, parallel charging ends at 0.75 A of the main charger; the SMB1351 is found when charging starts; end-of-charge voltage 4.33 V.
@@ -73,6 +74,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0020** — LVTS temperature sensors with calibration from eFuse.
 - **0023** — CPU idle state (core off).
 - **0066** — the GPU is capped at 806 MHz, as in stock for the G90T.
+- **0132** — low battery voltage throttling with the MT6359 LBAT comparator: the CPU below 3.25 V and the GPU below 3.1 V are slowed down, as in stock (next version).
 
 ### Deep sleep
 
@@ -82,6 +84,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0057** — system suspend through MediaTek's SPM, with the stock arguments and the SSPM command for turning the 26 MHz clock off.
 - **0058** — the connectivity and modem domains stay on in sleep so they can wake the phone.
 - **0068** — LED brightness changes wait until the I2C bus is awake.
+- **0133** — the SPM watchdog latches are written to the kernel log at boot, to find the cause of a sleep hang (next version).
 
 ### USB
 
@@ -95,6 +98,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 
 - **0026, 0027** — memory reserved for the connectivity chip and the Wi-Fi firmware; Wi-Fi/BT supply at 3.3 V.
 - **0054** — the FM radio audio path into the sound card.
+- **0129, 0130** — Bluetooth voice (SCO) through BTCVSD: the device tree node and the sound card front end "BTCVSD" (next version).
 - **0070, 0072** — the GPS antenna amplifier pin.
 
 ### Modem

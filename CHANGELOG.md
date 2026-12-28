@@ -2,6 +2,34 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
+## Next / следующая — not released yet / ещё не выпущена
+
+- Kernel 6.16.4-r117:
+  - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
+  - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
+  - low battery: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, back above 3.4 V — as in stock;
+  - Wi-Fi: a Wi-Fi Direct search no longer cuts off the Wi-Fi connection;
+  - video decoder: plain NV12 output by default, so ffmpeg (`h264_v4l2m2m` and others) decodes correctly too, not only GStreamer; Xvid in MP4/AVI is decoded as MPEG-4;
+  - modem: all channels of the call multiplexer are available as `wwan0at3`–`wwan0at5` (for diagnostics);
+  - quieter kernel log from the Wi-Fi, modem and video drivers.
+- Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps).
+- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays).
+- Known issues: in COSMIC Camera the main camera runs as one 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (also in 0.109.128; the app does not know MediaTek's packed 10-bit RAW yet). FM radio under PipeWire: after a while the sound slows down and turns into noise (also in 0.109.128); a new audio path for the FM app is in progress.
+
+---
+
+- Ядро 6.16.4-r117:
+  - голос Bluetooth-гарнитур (HFP): звуковое устройство «BTCVSD» для голоса через память чипа связи; вместе с новым `bt_bridge` CVSD и mSBC работают в обе стороны (проверено на слух с Bluetooth-гарнитурой);
+  - батарея: после просадки напряжения под большой нагрузкой показ возвращается к измеренному заряду (раньше мог упасть до 0 % и остаться так до зарядки);
+  - низкий заряд: ниже 3,25 В замедляется процессор, ниже 3,1 В — видеоядро, выше 3,4 В ограничение снимается — как в стоке;
+  - Wi-Fi: поиск Wi-Fi Direct больше не обрывает подключение Wi-Fi;
+  - видеодекодер: по умолчанию обычный NV12 — верно декодирует и ffmpeg (`h264_v4l2m2m` и др.), а не только GStreamer; Xvid в MP4/AVI декодируется как MPEG-4;
+  - модем: все каналы мультиплексора вызовов доступны как `wwan0at3`–`wwan0at5` (для диагностики);
+  - тише журнал ядра от драйверов Wi-Fi, модема и видео.
+- Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с).
+- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось).
+- Известные проблемы: в COSMIC Camera основная камера идёт одним потоком 2048×1536 — видоискатель подтормаживает, снимки всего 3 Мп (так и в 0.109.128; программа пока не знает упакованный 10-битный RAW MediaTek). FM-радио под PipeWire: через некоторое время звук замедляется и переходит в шум (так и в 0.109.128); новый путь звука для программы FM в работе.
+
 ## 0.109.128 — third beta / третья бета (2026-12-26)
 
 - Kernel 6.16.4-r109:
