@@ -1,0 +1,48 @@
+From b93dbf31c6819c45da7bb4d7799ee5bf36230f52 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:03:10 +0400
+Subject: [PATCH] power: supply: mtk_battery: show the real SOC again after a
+ load dip
+
+The low battery voltage condition (average below 3.4 V) starts the
+shutdown tracking, which takes the UI SOC down 1 % per step to 0. Under
+a 2.5 A load at 48 % the average fell to 3.32 V and the UI reached 0 %
+in 7 minutes; when the load stopped the voltage went back to 3.7 V and
+the condition was cleared, but the UI stayed at 0 and only crept up
+while charging. On the high voltage event stop the tracking and, if the
+UI fell more than 5 % behind the SOC, set it to the SOC.
+---
+ drivers/power/supply/mtk_battery_algo.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index f74569347..b26436c86 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -1735,6 +1735,23 @@ void fgr_vbat2_h_int_handler(struct mtk_battery *gm)
+ 	bm_debug(gm, "[%s]fg_vbat2_lt=%d %d\n",
+ 		__func__,
+ 		algo->fg_vbat2_lt, algo->fg_vbat2_ht);
++
++	/*
++	 * The voltage is back above the low battery threshold, so the
++	 * shutdown tracking was a load dip and not an empty battery (a 2.5 A
++	 * camera load at 48 % pulled the average to 3.32 V and the tracking
++	 * took the UI to 0 % within 7 minutes). Stop the tracking and show the
++	 * real SOC again if the UI fell more than 5 % behind it.
++	 */
++	algo->low_tracking_enable = 0;
++	if (algo->ui_soc + 500 < algo->soc) {
++		bm_err(gm, "[%s] ui_soc %d -> soc %d, voltage recovered\n",
++		       __func__, algo->ui_soc, algo->soc);
++		algo->ui_soc = algo->soc;
++		battery_set_property(gm, BAT_PROP_UISOC, algo->ui_soc);
++		gauge_set_property(gm, GAUGE_PROP_RTC_UI_SOC,
++				   (algo->ui_soc + 50) / 100);
++	}
+ }
+ 
+ void fgr_vbat2_l_int_handler(struct mtk_battery *gm)
+-- 
+2.53.0
+

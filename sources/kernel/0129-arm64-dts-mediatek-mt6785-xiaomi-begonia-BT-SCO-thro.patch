@@ -1,0 +1,48 @@
+From e4cf6e1e8ee0ec9651222b0f7bc9fb5f7186df30 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 12:30:18 +0400
+Subject: [PATCH 129/130] arm64: dts: mediatek: mt6785-xiaomi-begonia: BT SCO
+ through CONNSYS SRAM (btcvsd)
+
+The stock mtk-btcvsd-snd node: BT voice (SCO) is exchanged with the
+CONNSYS BT firmware through SRAM bank 2, air-coded (CVSD or mSBC), with
+an interrupt per packet group. Values from the stock device tree.
+---
+ .../boot/dts/mediatek/mt6785-xiaomi-begonia.dts    | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+index df99ff04b..51bfe13c5 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6785-xiaomi-begonia.dts
+@@ -50,6 +50,7 @@ sound: sound {
+ 		pinctrl-11 = <&aud_gpio_i2s3_on>;
+ 		mediatek,accdet = <&accdet>;
+ 		mediatek,speaker-codec = <&speaker_amp>;
++		mediatek,btcvsd = <&btcvsd>;
+ 	};
+ 
+ 	battery_manager: battery-manager {
+@@ -217,6 +218,19 @@ wifi@18000000 {
+ 		memory-region = <&wifi_mem>;
+ 	};
+ 
++	/*
++	 * BT SCO audio through CONNSYS SRAM (stock mtk-btcvsd-snd): the BT
++	 * firmware puts the air-coded SCO packets (CVSD/mSBC) into SRAM bank 2,
++	 * the AP codes them; registers and SRAM exist only while CONNSYS is on.
++	 */
++	btcvsd: btcvsd@18050000 {
++		compatible = "mediatek,mtk-btcvsd-snd";
++		reg = <0 0x18050000 0 0x1000>, <0 0x18080000 0 0x10000>;
++		interrupts = <GIC_SPI 320 IRQ_TYPE_LEVEL_LOW>;
++		mediatek,infracfg = <&infracfg>;
++		mediatek,offset = <0xf00 0x800 0x140 0x144 0x148>;
++	};
++
+ 	/* needed by Little Kernel */
+ 	scp {
+ 		compatible = "mediatek,scp";
+-- 
+2.53.0
+

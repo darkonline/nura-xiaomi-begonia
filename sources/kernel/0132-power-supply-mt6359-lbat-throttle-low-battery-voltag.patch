@@ -1,0 +1,507 @@
+From 4a1480ce3ed8d306a178bbdc1e680b090d6de8b1 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:25:47 +0400
+Subject: [PATCH] power: supply: mt6359-lbat-throttle: low battery voltage
+ throttling
+
+The MediaTek kernel for MT6785 uses the LBAT comparator of the MT6359
+AUXADC to limit the CPUs (600 mW budget) below 3.25 V and also the GPU
+(485 MHz) below 3.1 V, until the battery is back above 3.4 V.  Without
+it a heavy load on a half charged battery pulls the voltage far below
+3.4 V and the gauge tracks the shown charge to zero.
+
+Add an mfd cell with the BAT_H/BAT_L interrupts and a driver that keeps
+the stock thresholds and debounce (15 ms period, 1 sample below the
+minimum, 8 above the maximum) and maps the CPU budget through the
+energy model: little cores 1275 MHz, big cores 774 MHz.  The comparator
+is off while the system sleeps, as in the stock lbat_suspend().
+---
+ drivers/mfd/mt6397-core.c                   |  10 +
+ drivers/power/supply/Kconfig                |   9 +
+ drivers/power/supply/Makefile               |   1 +
+ drivers/power/supply/mt6359-lbat-throttle.c | 418 ++++++++++++++++++++
+ 4 files changed, 438 insertions(+)
+ create mode 100644 drivers/power/supply/mt6359-lbat-throttle.c
+
+diff --git a/drivers/mfd/mt6397-core.c b/drivers/mfd/mt6397-core.c
+index 3a6c37282..2d508ef24 100755
+--- a/drivers/mfd/mt6397-core.c
++++ b/drivers/mfd/mt6397-core.c
+@@ -138,6 +138,11 @@ static const struct resource mt6359_gauge_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_BAT_TEMP_L, "BAT_TMP_L"),
+ };
+ 
++static const struct resource mt6359_lbat_resources[] = {
++	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_BAT_H, "BAT_H"),
++	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_BAT_L, "BAT_L"),
++};
++
+ static const struct mfd_cell mt6323_devs[] = {
+ 	{
+ 		.name = "mt6323-rtc",
+@@ -272,6 +277,11 @@ static const struct mfd_cell mt6359_devs[] = {
+ 		.resources = mt6359_gauge_resources,
+ 		.of_compatible = "mediatek,mt6359-gauge",
+ 	},
++	{
++		.name = "mt6359-lbat",
++		.num_resources = ARRAY_SIZE(mt6359_lbat_resources),
++		.resources = mt6359_lbat_resources,
++	},
+ };
+ 
+ static const struct mfd_cell mt6397_devs[] = {
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index dfa231781..6b2f22751 100755
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1093,4 +1093,13 @@ config BATTERY_MT6359
+ 	  battery information. It issues interrupt when trigger
+ 	  threshold is met.
+ 
++config MT6359_LBAT_THROTTLE
++	tristate "MT6359 low battery voltage throttling"
++	depends on MFD_MT6397 && CPU_FREQ
++	help
++	  Use the battery voltage comparator (LBAT) of the MT6359 PMIC to
++	  limit the CPU and GPU frequencies when a heavy load pulls the
++	  battery voltage down, as the MediaTek kernel does (3.25 V and
++	  3.1 V, released above 3.4 V).
++
+ endif # POWER_SUPPLY
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index a3ccde302..8968fab88 100755
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -127,3 +127,4 @@ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ mtk-battery-manager-objs := mtk_battery_manager.o mtk_battery_interface.o
+ mt6359_battery-objs := mt6359-gauge.o mtk_battery.o mtk_battery_algo.o mtk_battery_coulomb_service.o mtk_battery_daemon.o mtk_battery_interface.o
+ obj-$(CONFIG_BATTERY_MT6359) += mtk-battery-manager.o mt6359_battery.o
++obj-$(CONFIG_MT6359_LBAT_THROTTLE) += mt6359-lbat-throttle.o
+diff --git a/drivers/power/supply/mt6359-lbat-throttle.c b/drivers/power/supply/mt6359-lbat-throttle.c
+new file mode 100644
+index 000000000..3d611f17b
+--- /dev/null
++++ b/drivers/power/supply/mt6359-lbat-throttle.c
+@@ -0,0 +1,418 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MT6359 low battery voltage throttling (LBAT).
++ *
++ * The AUXADC of the MT6359 PMIC has a hardware comparator on the battery
++ * voltage (LBAT) that raises BAT_L when the voltage falls below a minimum
++ * and BAT_H when it rises above a maximum.  The MediaTek kernel for MT6785
++ * uses it for "low battery protect" (pmic_throttling_dlpt.c,
++ * upmu_lbat_service_v2.c, mtk_pmic.h):
++ *
++ *   level 1: below 3250 mV - CPU power budget 600 mW (PPM)
++ *   level 2: below 3100 mV - CPU 600 mW and GPU at most 485 MHz
++ *   level 0: back above 3400 mV - no limit
++ *
++ * with a 15 ms sampling period, one sample for the minimum and eight
++ * samples for the maximum.  Without it, a heavy load on a half charged,
++ * aged battery pulls the voltage far below 3.4 V (internal resistance
++ * ~0.17 ohm) and the gauge tracks the shown charge to zero.
++ *
++ * The 600 mW budget is mapped through the energy model of the CPUs:
++ * six little cores at 1275 MHz and two big cores at 774 MHz draw about
++ * 605 mW of dynamic power when all are busy.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/cpufreq.h>
++#include <linux/delay.h>
++#include <linux/interrupt.h>
++#include <linux/mfd/mt6397/core.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <linux/pm_qos.h>
++#include <linux/regmap.h>
++
++#define LBAT0			0x1214
++#define  LBAT_EN		BIT(0)
++#define LBAT1			0x1216
++#define  LBAT_DET_PRD_SEL	GENMASK(1, 0)
++#define  LBAT_DEBT_MAX_SEL	GENMASK(3, 2)
++#define  LBAT_DEBT_MIN_SEL	GENMASK(5, 4)
++#define LBAT2			0x1218	/* maximum (BAT_H) */
++#define LBAT3			0x121a	/* minimum (BAT_L) */
++#define  LBAT_VOLT		GENMASK(11, 0)
++#define  LBAT_IRQ_EN		BIT(12)
++#define  LBAT_DET		BIT(13)
++
++/* stock mtk_pmic.h for MT6785 */
++#define LBAT_HV_MV		3400
++#define LBAT_LV1_MV		3250
++#define LBAT_LV2_MV		3100
++
++/* stock DT: batadc resistance-ratio = <7 2>, 12 bit ADC, 1.8 V reference */
++#define LBAT_MV_TO_RAW(mv)	(((mv) << 12) / (1800 * 7 / 2))
++
++static unsigned int hv_mv = LBAT_HV_MV;
++module_param(hv_mv, uint, 0644);
++MODULE_PARM_DESC(hv_mv, "Release threshold (mV), applied at the next re-arm");
++
++static unsigned int lv1_mv = LBAT_LV1_MV;
++module_param(lv1_mv, uint, 0644);
++MODULE_PARM_DESC(lv1_mv, "Level 1 threshold (mV), applied at the next re-arm");
++
++static unsigned int lv2_mv = LBAT_LV2_MV;
++module_param(lv2_mv, uint, 0644);
++MODULE_PARM_DESC(lv2_mv, "Level 2 threshold (mV), applied at the next re-arm");
++
++static unsigned int little_khz = 1275000;
++module_param(little_khz, uint, 0644);
++MODULE_PARM_DESC(little_khz, "CPU limit of the cluster with CPU0 at levels 1-2 (kHz)");
++
++static unsigned int big_khz = 774000;
++module_param(big_khz, uint, 0644);
++MODULE_PARM_DESC(big_khz, "CPU limit of the other clusters at levels 1-2 (kHz)");
++
++static unsigned int gpu_khz = 485000;
++module_param(gpu_khz, uint, 0644);
++MODULE_PARM_DESC(gpu_khz, "GPU limit at level 2 (kHz)");
++
++struct lbat_policy {
++	struct cpufreq_policy *policy;
++	struct freq_qos_request req;
++};
++
++struct mt6359_lbat {
++	struct device *dev;
++	struct regmap *regmap;
++	struct mutex lock;
++	int hw_level;		/* level seen by the comparator */
++	int force_level;	/* -1: follow the comparator */
++	int level;		/* level applied */
++	struct lbat_policy cpu[4];	/* one per cluster */
++	int nr_cpu;
++	struct device *gpu;
++	struct dev_pm_qos_request gpu_req;
++	unsigned long transitions;
++};
++
++static void lbat_arm(struct mt6359_lbat *lb)
++{
++	unsigned int max = 0, min = 0;
++
++	switch (lb->hw_level) {
++	case 0:
++		min = lv1_mv;
++		break;
++	case 1:
++		min = lv2_mv;
++		max = hv_mv;
++		break;
++	default:
++		max = hv_mv;
++		break;
++	}
++	min = min_t(unsigned int, min, 5000);
++	max = min_t(unsigned int, max, 5000);
++
++	regmap_update_bits(lb->regmap, LBAT0, LBAT_EN, 0);
++	regmap_write(lb->regmap, LBAT2, max ?
++		     LBAT_MV_TO_RAW(max) | LBAT_IRQ_EN | LBAT_DET : 0);
++	regmap_write(lb->regmap, LBAT3, min ?
++		     LBAT_MV_TO_RAW(min) | LBAT_IRQ_EN | LBAT_DET : 0);
++	udelay(200);
++	regmap_update_bits(lb->regmap, LBAT0, LBAT_EN, LBAT_EN);
++}
++
++static void lbat_disarm(struct mt6359_lbat *lb)
++{
++	regmap_update_bits(lb->regmap, LBAT0, LBAT_EN, 0);
++	regmap_update_bits(lb->regmap, LBAT2, LBAT_IRQ_EN | LBAT_DET, 0);
++	regmap_update_bits(lb->regmap, LBAT3, LBAT_IRQ_EN | LBAT_DET, 0);
++}
++
++static void lbat_cpu_limit(struct mt6359_lbat *lb, bool on)
++{
++	unsigned int cpu;
++	int i;
++
++	if (!on) {
++		for (i = 0; i < lb->nr_cpu; i++) {
++			freq_qos_remove_request(&lb->cpu[i].req);
++			cpufreq_cpu_put(lb->cpu[i].policy);
++		}
++		lb->nr_cpu = 0;
++		return;
++	}
++
++	for_each_possible_cpu(cpu) {
++		struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
++		unsigned int khz;
++
++		if (!policy)
++			continue;
++		if (lb->nr_cpu == ARRAY_SIZE(lb->cpu)) {
++			cpufreq_cpu_put(policy);
++			break;
++		}
++		if (policy->cpu != cpu) {	/* one request per policy */
++			cpufreq_cpu_put(policy);
++			continue;
++		}
++		khz = cpumask_test_cpu(0, policy->related_cpus) ?
++		      little_khz : big_khz;
++		if (freq_qos_add_request(&policy->constraints,
++					 &lb->cpu[lb->nr_cpu].req,
++					 FREQ_QOS_MAX, khz) < 0) {
++			cpufreq_cpu_put(policy);
++			continue;
++		}
++		lb->cpu[lb->nr_cpu++].policy = policy;
++	}
++}
++
++static void lbat_gpu_limit(struct mt6359_lbat *lb, bool on)
++{
++	struct device_node *np;
++	struct platform_device *pdev;
++
++	if (!on) {
++		if (dev_pm_qos_request_active(&lb->gpu_req))
++			dev_pm_qos_remove_request(&lb->gpu_req);
++		return;
++	}
++
++	if (!lb->gpu) {
++		np = of_find_compatible_node(NULL, NULL, "arm,mali-bifrost");
++		if (!np)
++			return;
++		pdev = of_find_device_by_node(np);
++		of_node_put(np);
++		if (!pdev)
++			return;
++		lb->gpu = &pdev->dev;	/* reference dropped in remove */
++	}
++	dev_pm_qos_add_request(lb->gpu, &lb->gpu_req,
++			       DEV_PM_QOS_MAX_FREQUENCY, gpu_khz);
++}
++
++static void lbat_apply(struct mt6359_lbat *lb)
++{
++	int level = lb->force_level >= 0 ? lb->force_level : lb->hw_level;
++
++	if (level == lb->level)
++		return;
++
++	if (level >= 1 && lb->level < 1)
++		lbat_cpu_limit(lb, true);
++	else if (level < 1 && lb->level >= 1)
++		lbat_cpu_limit(lb, false);
++
++	if (level >= 2 && lb->level < 2)
++		lbat_gpu_limit(lb, true);
++	else if (level < 2 && lb->level >= 2)
++		lbat_gpu_limit(lb, false);
++
++	dev_notice(lb->dev, "low battery level %d -> %d%s\n", lb->level, level,
++		   lb->force_level >= 0 ? " (forced)" : "");
++	lb->level = level;
++	lb->transitions++;
++}
++
++static irqreturn_t lbat_l_irq(int irq, void *data)
++{
++	struct mt6359_lbat *lb = data;
++
++	mutex_lock(&lb->lock);
++	if (lb->hw_level < 2)
++		lb->hw_level++;
++	lbat_arm(lb);
++	lbat_apply(lb);
++	mutex_unlock(&lb->lock);
++
++	return IRQ_HANDLED;
++}
++
++static irqreturn_t lbat_h_irq(int irq, void *data)
++{
++	struct mt6359_lbat *lb = data;
++
++	mutex_lock(&lb->lock);
++	lb->hw_level = 0;
++	lbat_arm(lb);
++	lbat_apply(lb);
++	mutex_unlock(&lb->lock);
++
++	return IRQ_HANDLED;
++}
++
++static ssize_t level_show(struct device *dev, struct device_attribute *attr,
++			  char *buf)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", lb->level);
++}
++static DEVICE_ATTR_RO(level);
++
++static ssize_t hw_level_show(struct device *dev,
++			     struct device_attribute *attr, char *buf)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", lb->hw_level);
++}
++static DEVICE_ATTR_RO(hw_level);
++
++static ssize_t transitions_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%lu\n", lb->transitions);
++}
++static DEVICE_ATTR_RO(transitions);
++
++static ssize_t force_level_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", lb->force_level);
++}
++
++static ssize_t force_level_store(struct device *dev,
++				 struct device_attribute *attr,
++				 const char *buf, size_t count)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++	int val, ret;
++
++	ret = kstrtoint(buf, 0, &val);
++	if (ret)
++		return ret;
++	if (val < -1 || val > 2)
++		return -EINVAL;
++
++	mutex_lock(&lb->lock);
++	lb->force_level = val;
++	lbat_arm(lb);		/* also picks up new thresholds */
++	lbat_apply(lb);
++	mutex_unlock(&lb->lock);
++
++	return count;
++}
++static DEVICE_ATTR_RW(force_level);
++
++static struct attribute *lbat_attrs[] = {
++	&dev_attr_level.attr,
++	&dev_attr_hw_level.attr,
++	&dev_attr_transitions.attr,
++	&dev_attr_force_level.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(lbat);
++
++static int mt6359_lbat_probe(struct platform_device *pdev)
++{
++	struct mt6397_chip *chip = dev_get_drvdata(pdev->dev.parent);
++	struct device *dev = &pdev->dev;
++	struct mt6359_lbat *lb;
++	int irq_l, irq_h, ret;
++
++	lb = devm_kzalloc(dev, sizeof(*lb), GFP_KERNEL);
++	if (!lb)
++		return -ENOMEM;
++
++	lb->dev = dev;
++	lb->regmap = chip->regmap;
++	lb->force_level = -1;
++	mutex_init(&lb->lock);
++	platform_set_drvdata(pdev, lb);
++
++	irq_l = platform_get_irq_byname(pdev, "BAT_L");
++	if (irq_l < 0)
++		return irq_l;
++	irq_h = platform_get_irq_byname(pdev, "BAT_H");
++	if (irq_h < 0)
++		return irq_h;
++
++	/* stock: 15 ms period, 8 samples above the maximum, 1 below the minimum */
++	lbat_disarm(lb);
++	regmap_update_bits(lb->regmap, LBAT1,
++			   LBAT_DET_PRD_SEL | LBAT_DEBT_MAX_SEL | LBAT_DEBT_MIN_SEL,
++			   FIELD_PREP(LBAT_DET_PRD_SEL, 0) |
++			   FIELD_PREP(LBAT_DEBT_MAX_SEL, 3) |
++			   FIELD_PREP(LBAT_DEBT_MIN_SEL, 0));
++
++	ret = devm_request_threaded_irq(dev, irq_l, NULL, lbat_l_irq,
++					IRQF_ONESHOT, "lbat_l", lb);
++	if (ret)
++		return ret;
++	ret = devm_request_threaded_irq(dev, irq_h, NULL, lbat_h_irq,
++					IRQF_ONESHOT, "lbat_h", lb);
++	if (ret)
++		return ret;
++
++	mutex_lock(&lb->lock);
++	lbat_arm(lb);
++	mutex_unlock(&lb->lock);
++
++	dev_info(dev, "low battery throttling at %u/%u mV, release at %u mV\n",
++		 lv1_mv, lv2_mv, hv_mv);
++	return 0;
++}
++
++static void mt6359_lbat_remove(struct platform_device *pdev)
++{
++	struct mt6359_lbat *lb = platform_get_drvdata(pdev);
++
++	mutex_lock(&lb->lock);
++	lbat_disarm(lb);
++	lb->force_level = 0;
++	lbat_apply(lb);
++	mutex_unlock(&lb->lock);
++	if (lb->gpu)
++		put_device(lb->gpu);
++}
++
++static int mt6359_lbat_suspend(struct device *dev)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	/* stock lbat_suspend(): no sampling while asleep */
++	mutex_lock(&lb->lock);
++	lbat_disarm(lb);
++	mutex_unlock(&lb->lock);
++	return 0;
++}
++
++static int mt6359_lbat_resume(struct device *dev)
++{
++	struct mt6359_lbat *lb = dev_get_drvdata(dev);
++
++	mutex_lock(&lb->lock);
++	lbat_arm(lb);
++	mutex_unlock(&lb->lock);
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(mt6359_lbat_pm, mt6359_lbat_suspend,
++				mt6359_lbat_resume);
++
++static struct platform_driver mt6359_lbat_driver = {
++	.driver = {
++		.name = "mt6359-lbat",
++		.dev_groups = lbat_groups,
++		.pm = pm_sleep_ptr(&mt6359_lbat_pm),
++	},
++	.probe = mt6359_lbat_probe,
++	.remove = mt6359_lbat_remove,
++};
++module_platform_driver(mt6359_lbat_driver);
++
++MODULE_DESCRIPTION("MT6359 low battery voltage throttling");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS("platform:mt6359-lbat");
+-- 
+2.53.0
+

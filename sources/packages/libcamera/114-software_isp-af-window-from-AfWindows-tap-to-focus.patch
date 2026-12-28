@@ -1,0 +1,327 @@
+From 02669068c1699a22fde75bb3161093fe645853a7 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 22:30:44 +0400
+Subject: [PATCH] software_isp: AF window from AfWindows, rescan on AfTrigger
+ in continuous mode
+
+The contrast AF measured the central half of the frame only. AfWindows
+(one rectangle, in ScalerCropMaximum = sensor analogue crop coordinates)
+now sets the window of the AF statistics; AfMetering=Auto restores the
+default. SoftwareIsp maps the window to the input frame and hands it to
+SwStatsCpu (applied at the next frame), so the IPA interface is
+unchanged. AfTrigger=Start rescans in continuous mode too, so a tap to
+focus starts a scan at once.
+---
+ .../internal/software_isp/software_isp.h      |  9 +++
+ .../internal/software_isp/swstats_cpu.h       | 19 ++++--
+ src/ipa/softisp/algorithms/af.cpp             | 13 ++++-
+ src/libcamera/software_isp/software_isp.cpp   | 58 +++++++++++++++++++
+ src/libcamera/software_isp/swstats_cpu.cpp    | 56 +++++++++++++++++-
+ 5 files changed, 149 insertions(+), 6 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/software_isp.h b/include/libcamera/internal/software_isp/software_isp.h
+index 12e70ec..7757688 100644
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -36,6 +36,8 @@
+ 
+ namespace libcamera {
+ 
++class SwStatsCpu;
++
+ class Debayer;
+ class FrameBuffer;
+ class PixelFormat;
+@@ -104,6 +106,13 @@ private:
+ 	bool lscEnabled_;
+ 	SizeRange outputSizeLimits_;
+ 
++	/* Focus window: AfWindows are in sensor analogue crop coordinates */
++	void applyAfWindow(const ControlList &controls);
++	const CameraSensor *sensor_;
++	SwStatsCpu *stats_ = nullptr;
++	Size inputSize_;
++	Rectangle analogCrop_;
++
+ 	std::unique_ptr<ipa::softisp::IPAProxySoftIsp> ipa_;
+ 	std::deque<FrameBuffer *> queuedInputBuffers_;
+ 	std::deque<FrameBuffer *> queuedOutputBuffers_;
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 938aa74..3580f78 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -11,6 +11,7 @@
+ 
+ #pragma once
+ 
++#include <mutex>
+ #include <stdint.h>
+ #include <vector>
+ 
+@@ -54,6 +55,7 @@ public:
+ 
+ 	int configure(const StreamConfiguration &inputCfg, unsigned int statsBufferCount = 1);
+ 	void setWindow(const Rectangle &window);
++	void setAfWindow(const Rectangle &window);
+ 	void startFrame(uint32_t frame);
+ 	void finishFrame(uint32_t frame, uint32_t bufferId);
+ 	void processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input);
+@@ -91,14 +93,23 @@ private:
+ 	using processFrameFn = void (SwStatsCpu::*)(MappedFrameBuffer &in);
+ 
+ 	int setupStandardBayerOrder(BayerFormat::Order order);
+-	/* AF window: the central half of the stats window */
++	/*
++	 * AF window, in input frame lines (y) and stats window columns (x):
++	 * the central half of the stats window unless setAfWindow() gave one.
++	 */
+ 	bool inAfWindow(unsigned int y) const
+ 	{
+-		unsigned int top = window_.y + window_.height / 4;
+-
+-		return y >= top && y < top + window_.height / 2;
++		return y >= afY0_ && y < afY1_;
+ 	}
++	void updateAfWindow();
+ 	bool afLine_ = false;
++	unsigned int afX0_ = 0;
++	unsigned int afX1_ = 0;
++	unsigned int afY0_ = 0;
++	unsigned int afY1_ = 0;
++	std::mutex afMutex_;
++	Rectangle afRequest_;
++	bool afRequestChanged_ = false;
+ 	/* Bayer 8 bpp unpacked */
+ 	void statsBGGR8Line0(const uint8_t *src[], SwIspStats &stats);
+ 	/* Bayer 10 bpp unpacked */
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+index 79d9c68..ce0f69f 100644
+--- a/src/ipa/softisp/algorithms/af.cpp
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -51,6 +51,13 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 	context.ctrlMap[&controls::AfTrigger] = ControlInfo(controls::AfTriggerValues);
+ 	context.ctrlMap[&controls::LensPosition] =
+ 		ControlInfo(0.0f, maxDioptres_, 1.0f);
++	/*
++	 * The focus window is applied by the software ISP statistics (see
++	 * SoftwareIsp::queueRequest()); the algorithm only rescans on it.
++	 */
++	context.ctrlMap[&controls::AfMetering] = ControlInfo(controls::AfMeteringValues);
++	context.ctrlMap[&controls::AfWindows] =
++		ControlInfo(Rectangle{}, Rectangle(65535, 65535, 65535, 65535), Rectangle{});
+ 
+ 	return 0;
+ }
+@@ -183,7 +190,11 @@ void Af::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame
+ 	}
+ 
+ 	const auto &trigger = controls.get(controls::AfTrigger);
+-	if (trigger && mode_ == controls::AfModeAuto) {
++	/* In continuous mode a trigger rescans now (e.g. a new AfWindows). */
++	if (trigger && mode_ == controls::AfModeContinuous &&
++	    *trigger == controls::AfTriggerStart) {
++		startScan(context);
++	} else if (trigger && mode_ == controls::AfModeAuto) {
+ 		if (*trigger == controls::AfTriggerStart)
+ 			startScan(context);
+ 		else if (*trigger == controls::AfTriggerCancel)
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index 71b95a1..f4e2689 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -7,8 +7,10 @@
+ 
+ #include "libcamera/internal/software_isp/software_isp.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
++#include <span>
+ #include <stdint.h>
+ #include <string>
+ #include <sys/mman.h>
+@@ -19,6 +21,7 @@
+ #include <libcamera/base/thread.h>
+ #include <libcamera/base/utils.h>
+ 
++#include <libcamera/control_ids.h>
+ #include <libcamera/controls.h>
+ #include <libcamera/formats.h>
+ #include <libcamera/stream.h>
+@@ -82,6 +85,7 @@ LOG_DEFINE_CATEGORY(SoftwareIsp)
+ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
+ 			 ControlInfoMap *ipaControls)
+ 	: ispWorkerThread_("SWIspWorker"),
++	  sensor_(sensor),
+ 	  dmaHeap_(DmaBufAllocator::DmaBufAllocatorFlag::CmaHeap |
+ 		   DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap |
+ 		   DmaBufAllocator::DmaBufAllocatorFlag::UDmaBuf)
+@@ -106,6 +110,8 @@ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
+ 		return;
+ 	}
+ 	stats->statsReady.connect(this, &SoftwareIsp::statsReady);
++	/* Owned by the debayer below, which lives as long as this object. */
++	stats_ = stats.get();
+ 
+ #if HAVE_DEBAYER_EGL
+ 	const GlobalConfiguration &configuration = cm._d()->configuration();
+@@ -311,6 +317,13 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
+ 	if (ret < 0)
+ 		return ret;
+ 
++	inputSize_ = inputCfg.size;
++	analogCrop_ = Rectangle(inputCfg.size);
++	IPACameraSensorInfo sensorInfo;
++	if (sensor_ && !sensor_->sensorInfo(&sensorInfo))
++		analogCrop_ = sensorInfo.analogCrop;
++	stats_->setAfWindow(Rectangle{});
++
+ 	LOG(SoftwareIsp, Info)
+ 		<< "Input " << inputCfg.size
+ 		<< "-" << BayerFormat::fromPixelFormat(inputCfg.pixelFormat)
+@@ -346,9 +359,54 @@ int SoftwareIsp::exportBuffers(const Stream *stream, unsigned int count,
+  */
+ void SoftwareIsp::queueRequest(const uint32_t frame, const ControlList &controls)
+ {
++	applyAfWindow(controls);
+ 	ipa_->queueRequest(frame, controls);
+ }
+ 
++void SoftwareIsp::applyAfWindow(const ControlList &controls)
++{
++	if (!stats_)
++		return;
++
++	const auto &metering = controls.get(controls::AfMetering);
++	if (metering && *metering == controls::AfMeteringAuto) {
++		stats_->setAfWindow(Rectangle{});
++		return;
++	}
++
++	if (analogCrop_.isNull())
++		return;
++
++	/*
++	 * One window is supported: map it from the analogue crop to the input.
++	 * Accept a single (non-array) rectangle too, as cam scripts send it.
++	 */
++	const ControlValue &value = controls.get(controls::AF_WINDOWS);
++	if (value.type() != ControlTypeRectangle)
++		return;
++	Rectangle w;
++	if (value.isArray()) {
++		const auto windows = value.get<std::span<const Rectangle>>();
++		if (windows.empty())
++			return;
++		w = windows[0];
++	} else {
++		w = value.get<Rectangle>();
++	}
++	auto scale = [](int64_t v, int64_t from, int64_t to) {
++		return from ? v * to / from : 0;
++	};
++	int64_t x = scale(int64_t(w.x) - analogCrop_.x, analogCrop_.width, inputSize_.width);
++	int64_t y = scale(int64_t(w.y) - analogCrop_.y, analogCrop_.height, inputSize_.height);
++	int64_t width = scale(w.width, analogCrop_.width, inputSize_.width);
++	int64_t height = scale(w.height, analogCrop_.height, inputSize_.height);
++	x = std::clamp<int64_t>(x, 0, inputSize_.width);
++	y = std::clamp<int64_t>(y, 0, inputSize_.height);
++	width = std::clamp<int64_t>(width, 0, inputSize_.width - x);
++	height = std::clamp<int64_t>(height, 0, inputSize_.height - y);
++	stats_->setAfWindow(Rectangle(x, y, width, height));
++}
++
+ /**
+  * \brief Queue buffers to Software ISP
+  * \param[in] frame The frame number
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index 58cbc92..84242a2 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "libcamera/internal/software_isp/swstats_cpu.h"
+ 
++#include <algorithm>
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/stream.h>
+@@ -199,7 +200,7 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
+  * lines of the AF window.
+  */
+ #define SWSTATS_ACCUMULATE_AF(limit)                                  \
+-	if (afLine_ && x * 4 >= (limit) && x * 4 < 3 * (limit)) {     \
++	if (afLine_ && x >= afX0_ && x < afX1_) {                     \
+ 		if (afPrevG >= 0) {                                   \
+ 			int64_t d = static_cast<int64_t>(g) - afPrevG; \
+ 			afSharp += d * d;                             \
+@@ -560,6 +561,14 @@ void SwStatsCpu::startFrame(uint32_t frame)
+ 	if (window_.width == 0)
+ 		LOG(SwStatsCpu, Error) << "Calling startFrame() without setWindow()";
+ 
++	{
++		std::lock_guard<std::mutex> lock(afMutex_);
++		if (afRequestChanged_) {
++			afRequestChanged_ = false;
++			updateAfWindow();
++		}
++	}
++
+ 	for (auto &s : stats_) {
+ 		s.sum_ = RGB<uint64_t>({ 0, 0, 0 });
+ 		s.numPixels_ = 0;
+@@ -795,6 +804,51 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+ 	window_.width = (window_.width > xShift_ ? window_.width - xShift_ : 0);
+ 	window_.width &= ~(patternSize_.width - 1);
+ 	window_.height &= ~(patternSize_.height - 1);
++
++	std::lock_guard<std::mutex> lock(afMutex_);
++	updateAfWindow();
++}
++
++/**
++ * \brief Set the window used for the auto focus measure
++ * \param[in] window The window in input frame coordinates, or an empty
++ * rectangle for the default (the central half of the statistics window)
++ *
++ * May be called from any thread; takes effect at the next frame.
++ */
++void SwStatsCpu::setAfWindow(const Rectangle &window)
++{
++	std::lock_guard<std::mutex> lock(afMutex_);
++	afRequest_ = window;
++	afRequestChanged_ = true;
++}
++
++/* Called with afMutex_ held */
++void SwStatsCpu::updateAfWindow()
++{
++	const unsigned int wx = window_.x, wy = window_.y;
++	const unsigned int ww = window_.width, wh = window_.height;
++
++	afX0_ = ww / 4;
++	afX1_ = ww * 3 / 4;
++	afY0_ = wy + wh / 4;
++	afY1_ = wy + wh * 3 / 4;
++
++	if (afRequest_.isNull() || ww == 0 || wh == 0)
++		return;
++
++	/* Clip to the statistics window; too small a window is ignored. */
++	int64_t x0 = std::max<int64_t>(afRequest_.x, wx);
++	int64_t y0 = std::max<int64_t>(afRequest_.y, wy);
++	int64_t x1 = std::min<int64_t>(int64_t(afRequest_.x) + afRequest_.width, wx + ww);
++	int64_t y1 = std::min<int64_t>(int64_t(afRequest_.y) + afRequest_.height, wy + wh);
++	if (x1 - x0 < 32 || y1 - y0 < 32)
++		return;
++
++	afX0_ = x0 - wx;
++	afX1_ = x1 - wx;
++	afY0_ = y0;
++	afY1_ = y1;
+ }
+ 
+ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+-- 
+2.53.0
+

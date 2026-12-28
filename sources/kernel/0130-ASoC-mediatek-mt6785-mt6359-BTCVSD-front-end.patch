@@ -1,0 +1,72 @@
+From 6089de6135d09f8c78ce48d27742f609d0737392 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 12:31:03 +0400
+Subject: [PATCH 130/130] ASoC: mediatek: mt6785-mt6359: BTCVSD front end
+
+A plain (non-DPCM) link with dummy CPU/codec DAIs and the mtk-btcvsd-snd
+component as platform, taken from the "mediatek,btcvsd" phandle; kept as
+the last link and dropped without the phandle, so the other PCM device
+numbers do not change.
+---
+ sound/soc/mediatek/mt6785/mt6785-mt6359.c | 24 ++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/mediatek/mt6785/mt6785-mt6359.c b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+index 1cfcbceb9..0b1bc7ae1 100644
+--- a/sound/soc/mediatek/mt6785/mt6785-mt6359.c
++++ b/sound/soc/mediatek/mt6785/mt6785-mt6359.c
+@@ -307,6 +307,15 @@ SND_SOC_DAILINK_DEFS(connsys_i2s,
+ 		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+ 		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
+ 
++/*
++ * BT SCO through CONNSYS SRAM: the PCM is the mtk-btcvsd-snd platform
++ * (air-coded SCO packets), set from the "mediatek,btcvsd" phandle at probe
++ */
++SND_SOC_DAILINK_DEFS(btcvsd,
++		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
++		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
++		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
+ /* stock mt6785_i2s_hw_params_fixup: the smart PA link runs at S32_LE */
+ static int mt6785_i2s_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 				      struct snd_pcm_hw_params *params)
+@@ -399,6 +408,12 @@ static struct snd_soc_dai_link mt6785_mt6359_dai_links[] = {
+ 		.ignore_suspend = 1,
+ 		SND_SOC_DAILINK_REG(connsys_i2s),
+ 	},
++	/* keep last: dropped when the DT has no BTCVSD (PCM numbers stay) */
++	{
++		.name = "BTCVSD",
++		.stream_name = "BTCVSD",
++		SND_SOC_DAILINK_REG(btcvsd),
++	},
+ };
+ 
+ /*
+@@ -436,7 +451,7 @@ static int mt6785_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
+ 	int ret;
+ 
+ 	struct snd_soc_dai_link *link;
+-	struct device_node *spk;
++	struct device_node *spk, *btcvsd;
+ 	int i;
+ 
+ 	ret = mt6785_afe_gpio_init(card->dev);
+@@ -457,6 +472,13 @@ static int mt6785_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
+ 		}
+ 	}
+ 
++	btcvsd = of_parse_phandle(card->dev->of_node, "mediatek,btcvsd", 0);
++	link = &card->dai_link[card->num_links - 1];
++	if (btcvsd && !strcmp(link->name, "BTCVSD"))
++		link->platforms->of_node = btcvsd;
++	else if (!strcmp(link->name, "BTCVSD"))
++		card->num_links--;
++
+ 	return 0;
+ }
+ 
+-- 
+2.53.0
+

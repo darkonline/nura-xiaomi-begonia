@@ -78,10 +78,10 @@ index 4a68f6b..7337249 100644
              self.zoom_level = new_zoom;
 diff --git a/src/app/lens_group.rs b/src/app/lens_group.rs
 new file mode 100644
-index 0000000..0b54acd
+index 0000000..a4bd773
 --- /dev/null
 +++ b/src/app/lens_group.rs
-@@ -0,0 +1,602 @@
+@@ -0,0 +1,616 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +//
 +// Phone lens group: the rear main, ultra-wide and macro cameras act as one
@@ -462,8 +462,10 @@ index 0000000..0b54acd
 +        presets.push(1.0);
 +        presets.push(2.0);
 +        let z = self.logical_zoom();
++        // Macro is part of the 1x camera (as the iPhone): its chip stays
++        // active, a tap on it goes back to the main lens.
 +        let active = if role == LensRole::Macro {
-+            usize::MAX
++            presets.iter().position(|p| (*p - 1.0).abs() < 0.01).unwrap_or(0)
 +        } else {
 +            presets.iter().rposition(|p| z >= p - 0.01).unwrap_or(0)
 +        };
@@ -487,7 +489,14 @@ index 0000000..0b54acd
 +    /// back to 1x and switches automatic macro off (like the iPhone flower
 +    /// button); elsewhere a tap selects the macro camera by hand and
 +    /// switches automatic macro on again.
++    ///
++    /// Hidden by default since 26.12.2026 (user: one camera, no macro
++    /// button, as the iPhone): macro is automatic; COSMIC_CAMERA_MACRO_CHIP=1
++    /// shows the chip again.
 +    pub(crate) fn macro_chip(&self) -> Option<bool> {
++        if std::env::var_os("COSMIC_CAMERA_MACRO_CHIP").is_none_or(|v| v != "1") {
++            return None;
++        }
 +        self.lens_index(LensRole::Macro)?;
 +        Some(self.current_lens_role()? == LensRole::Macro)
 +    }
@@ -497,8 +506,13 @@ index 0000000..0b54acd
 +    pub(crate) fn lens_switch_index(&self) -> Option<usize> {
 +        let main = self.lens_index(LensRole::Main)?;
 +        let n = self.available_cameras.len();
++        // The depth sensor only helps the other cameras: not a camera of
++        // its own in the switch cycle (COSMIC_CAMERA_SWITCH_DEPTH=1 keeps it).
++        let depth = env_or("COSMIC_CAMERA_DEPTH", "i2c@1101a000/camera@37");
++        let with_depth = std::env::var_os("COSMIC_CAMERA_SWITCH_DEPTH").is_some_and(|v| v == "1");
 +        let others: Vec<usize> = (0..n)
 +            .filter(|&i| role_of(&self.available_cameras[i].path).is_none())
++            .filter(|&i| with_depth || !self.available_cameras[i].path.contains(&depth))
 +            .collect();
 +        let cur = self.current_camera_index;
 +        if role_of(&self.available_cameras.get(cur)?.path).is_some() {
@@ -684,19 +698,273 @@ index 0000000..0b54acd
 +        None
 +    }
 +}
+diff --git a/src/app/level.rs b/src/app/level.rs
+new file mode 100644
+index 0000000..b81820b
+--- /dev/null
++++ b/src/app/level.rs
+@@ -0,0 +1,246 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! Horizon level in the viewfinder.
++//!
++//! Reads the accelerometer straight from IIO sysfs (iio-sensor-proxy only
++//! reports a coarse orientation), applies the device's mount matrix, and
++//! draws a level indicator over the preview: two fixed side marks and a
++//! centre bar that follows the horizon. Within `LEVEL_DEG` the bar joins
++//! the marks and turns yellow. Shown only while the phone is held upright
++//! (not lying flat) and within `SHOW_DEG` of a level position, like the
++//! level guide of other phone cameras.
++
++use crate::app::state::{AppModel, CameraMode, Message};
++use cosmic::Element;
++use cosmic::iced::{Color, Length, Point, Rectangle};
++use cosmic::widget::canvas;
++use std::path::PathBuf;
++use std::sync::Mutex;
++use std::time::Duration;
++
++/// Tilt within which the horizon counts as level.
++const LEVEL_DEG: f32 = 1.0;
++/// Tilt within which the indicator is shown at all.
++const SHOW_DEG: f32 = 12.0;
++/// Hide when gravity is mostly along the screen normal (phone flat).
++const FLAT_RATIO: f32 = 0.85;
++/// Poll interval of the accelerometer.
++const POLL: Duration = Duration::from_millis(50);
++/// Low-pass factor per sample (0..1, higher = faster).
++const SMOOTH: f32 = 0.35;
++
++const YELLOW: Color = Color::from_rgb(1.0, 0.8, 0.0);
++const WHITE: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.85);
++
++struct Accel {
++    dir: PathBuf,
++    /// Row-major mount matrix (device frame = M * raw).
++    m: [f32; 9],
++}
++
++struct LevelState {
++    accel: Option<Accel>,
++    probed: bool,
++    /// Smoothed gravity in the device frame (x right, y up, z out of screen).
++    g: Option<[f32; 3]>,
++}
++
++static STATE: Mutex<LevelState> = Mutex::new(LevelState {
++    accel: None,
++    probed: false,
++    g: None,
++});
++
++fn read_f32(p: PathBuf) -> Option<f32> {
++    std::fs::read_to_string(p).ok()?.trim().parse().ok()
++}
++
++fn probe() -> Option<Accel> {
++    let rd = std::fs::read_dir("/sys/bus/iio/devices").ok()?;
++    for e in rd.flatten() {
++        let dir = e.path();
++        if !dir.join("in_accel_x_raw").exists() || !dir.join("in_accel_z_raw").exists() {
++            continue;
++        }
++        let mut m = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
++        for name in ["in_accel_mount_matrix", "in_mount_matrix", "mount_matrix"] {
++            if let Ok(s) = std::fs::read_to_string(dir.join(name)) {
++                let v: Vec<f32> = s
++                    .split([',', ';'])
++                    .filter_map(|t| t.trim().parse().ok())
++                    .collect();
++                if v.len() == 9 {
++                    m.copy_from_slice(&v);
++                }
++                break;
++            }
++        }
++        return Some(Accel { dir, m });
++    }
++    None
++}
++
++fn sample(a: &Accel) -> Option<[f32; 3]> {
++    let r = [
++        read_f32(a.dir.join("in_accel_x_raw"))?,
++        read_f32(a.dir.join("in_accel_y_raw"))?,
++        read_f32(a.dir.join("in_accel_z_raw"))?,
++    ];
++    let m = &a.m;
++    Some([
++        m[0] * r[0] + m[1] * r[1] + m[2] * r[2],
++        m[3] * r[0] + m[4] * r[1] + m[5] * r[2],
++        m[6] * r[0] + m[7] * r[1] + m[8] * r[2],
++    ])
++}
++
++/// Read the accelerometer once and update the smoothed gravity vector.
++pub(crate) fn tick() {
++    let mut st = STATE.lock().unwrap();
++    if !st.probed {
++        st.probed = true;
++        st.accel = probe();
++    }
++    let Some(v) = st.accel.as_ref().and_then(sample) else {
++        st.g = None;
++        return;
++    };
++    st.g = Some(match st.g {
++        Some(g) => [
++            g[0] + (v[0] - g[0]) * SMOOTH,
++            g[1] + (v[1] - g[1]) * SMOOTH,
++            g[2] + (v[2] - g[2]) * SMOOTH,
++        ],
++        None => v,
++    });
++}
++
++/// Horizon tilt on screen in degrees (positive = clockwise), or None when
++/// the indicator should not be shown. `display_deg` is the compositor's
++/// output rotation; only its parity matters because the horizon is a line.
++fn screen_tilt(display_deg: u32) -> Option<f32> {
++    let g = STATE.lock().unwrap().g?;
++    let norm = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
++    if norm <= 0.0 || g[2].abs() / norm > FLAT_RATIO {
++        return None;
++    }
++    // Gravity in screen coordinates of the natural orientation (y down).
++    // The horizon is perpendicular to it.
++    let a = (-g[1]).atan2(g[0]).to_degrees() - 90.0 + display_deg as f32;
++    // A line: fold into (-90, 90], then to the nearest level position.
++    let mut t = a.rem_euclid(180.0);
++    if t > 90.0 {
++        t -= 180.0;
++    }
++    let near = if t.abs() > 45.0 { t - 90.0 * t.signum() } else { t };
++    (near.abs() <= SHOW_DEG).then_some(near)
++}
++
++pub(crate) fn subscription(active: bool) -> cosmic::iced::Subscription<Message> {
++    if active {
++        cosmic::iced::time::every(POLL).map(|_| Message::LevelTick)
++    } else {
++        cosmic::iced::Subscription::none()
++    }
++}
++
++struct LevelProgram {
++    tilt: f32,
++}
++
++impl canvas::Program<Message, cosmic::Theme> for LevelProgram {
++    type State = ();
++
++    fn draw(
++        &self,
++        _state: &(),
++        renderer: &cosmic::Renderer,
++        _theme: &cosmic::Theme,
++        bounds: Rectangle,
++        _cursor: cosmic::iced::mouse::Cursor,
++    ) -> Vec<canvas::Geometry<cosmic::Renderer>> {
++        let mut frame = canvas::Frame::new(renderer, bounds.size());
++        let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
++        let unit = bounds.width.min(bounds.height);
++        let level = self.tilt.abs() <= LEVEL_DEG;
++        let colour = if level { YELLOW } else { WHITE };
++        let stroke = canvas::Stroke::default().with_color(colour).with_width(2.0);
++
++        // Fixed side marks.
++        let gap = unit * 0.13;
++        let mark = unit * 0.07;
++        for s in [-1.0_f32, 1.0] {
++            let x0 = c.x + s * gap;
++            let x1 = c.x + s * (gap + mark);
++            let path = canvas::Path::line(Point::new(x0, c.y), Point::new(x1, c.y));
++            frame.stroke(&path, stroke.clone());
++        }
++        // Centre bar along the horizon; joins the marks when level.
++        let half = if level { gap } else { gap * 0.85 };
++        let r = self.tilt.to_radians();
++        let (dx, dy) = (half * r.cos(), half * r.sin());
++        let path = canvas::Path::line(
++            Point::new(c.x - dx, c.y - dy),
++            Point::new(c.x + dx, c.y + dy),
++        );
++        frame.stroke(&path, stroke);
++        vec![frame.into_geometry()]
++    }
++}
++
++impl AppModel {
++    /// Whether the level should poll the accelerometer.
++    pub(crate) fn level_active(&self) -> bool {
++        matches!(self.mode, CameraMode::Photo | CameraMode::Video)
++            && self.current_frame.is_some()
++            && !self.current_frame_is_file_source
++    }
++
++    pub(crate) fn build_level_overlay(&self) -> Element<'_, Message> {
++        let tilt = if self.level_active() {
++            screen_tilt(self.display_orientation.degrees())
++        } else {
++            None
++        };
++        match tilt {
++            Some(tilt) => cosmic::widget::Canvas::new(LevelProgram { tilt })
++                .width(Length::Fill)
++                .height(Length::Fill)
++                .into(),
++            None => cosmic::widget::Space::new()
++                .width(Length::Fill)
++                .height(Length::Fill)
++                .into(),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn tilt_for(g: [f32; 3], display: u32) -> Option<f32> {
++        STATE.lock().unwrap().g = Some(g);
++        screen_tilt(display)
++    }
++
++    #[test]
++    fn level_follows_gravity() {
++        // Upright portrait: gravity along -y (device frame).
++        assert!(tilt_for([0.0, -9.8, 0.0], 0).unwrap().abs() < 1e-3);
++        // Landscape on the compositor and the phone: still level.
++        assert!(tilt_for([9.8, 0.0, 0.0], 90).unwrap().abs() < 1e-3);
++        assert!(tilt_for([-9.8, 0.0, 0.0], 270).unwrap().abs() < 1e-3);
++        // Rotation locked in portrait, phone sideways: level against the
++        // long screen edge.
++        assert!(tilt_for([9.8, 0.0, 0.0], 0).unwrap().abs() < 1e-3);
++        // 5 degrees off is reported as 5 degrees, either way.
++        let s = (5.0_f32).to_radians();
++        let t = tilt_for([9.8 * s.sin(), -9.8 * s.cos(), 0.0], 0).unwrap();
++        assert!((t.abs() - 5.0).abs() < 0.01);
++        // Far off: hidden; lying flat: hidden.
++        let s = (30.0_f32).to_radians();
++        assert!(tilt_for([9.8 * s.sin(), -9.8 * s.cos(), 0.0], 0).is_none());
++        assert!(tilt_for([0.0, -1.0, 9.8], 0).is_none());
++    }
++}
 diff --git a/src/app/mod.rs b/src/app/mod.rs
-index b4b1643..22de657 100644
+index b4b1643..e83e567 100644
 --- a/src/app/mod.rs
 +++ b/src/app/mod.rs
-@@ -43,6 +43,7 @@ mod gallery_widget;
+@@ -43,6 +43,9 @@ mod gallery_widget;
  mod handlers;
  pub mod insights;
  pub mod keybind;
 +mod lens_group;
++mod level;
++mod touch_focus;
  mod motor_picker;
  mod overlay_style;
  mod preview_geometry;
-@@ -187,6 +188,7 @@ fn pick_startup_camera_index(
+@@ -187,6 +190,7 @@ fn pick_startup_camera_index(
      last_path: Option<&str>,
      failed_paths: &[String],
  ) -> usize {
@@ -704,7 +972,7 @@ index b4b1643..22de657 100644
      if let Some(last_path) = last_path
          && !failed_paths.iter().any(|p| p == last_path)
          && let Some((idx, _)) = cameras
-@@ -1026,7 +1028,9 @@ impl cosmic::Application for AppModel {
+@@ -1026,7 +1030,9 @@ impl cosmic::Application for AppModel {
          // This applies in Virtual mode OR when --preview-source was used (any mode)
          let file_source_active = self.virtual_camera_file_source.is_some();
  
@@ -715,19 +983,20 @@ index b4b1643..22de657 100644
              // No camera subscription when file source is active (file source handles preview)
              Subscription::none()
          } else {
-@@ -1766,6 +1770,7 @@ impl cosmic::Application for AppModel {
+@@ -1766,6 +1772,8 @@ impl cosmic::Application for AppModel {
              volume_keys_sub,
              window_focus_sub,
              display_orientation_sub,
 +            lens_group::screen_lock_subscription(),
++            level::subscription(self.level_active() || self.touch_focus_visible()),
          ])
      }
  
 diff --git a/src/app/state.rs b/src/app/state.rs
-index f950992..316a943 100644
+index f950992..8c5f43e 100644
 --- a/src/app/state.rs
 +++ b/src/app/state.rs
-@@ -1639,6 +1639,12 @@ pub enum Message {
+@@ -1639,6 +1639,18 @@ pub enum Message {
      ZoomOut,
      /// Reset zoom to 1.0
      ResetZoom,
@@ -737,28 +1006,385 @@ index f950992..316a943 100644
 +    ToggleAutoMacro,
 +    /// Session lock state from org.freedesktop.ScreenSaver (true = locked)
 +    ScreenLockChanged(bool),
++    /// Accelerometer poll for the horizon level
++    LevelTick,
++    /// begonia: tap on the preview (x, y, widget width, height)
++    TapFocus(f32, f32, f32, f32),
++    /// begonia: vertical swipe on the preview, exposure change in EV
++    ExposureSwipe(f32),
      /// Toggle between Cover (fill) and Contain (fit) preview mode
      TogglePreviewFit,
      /// Show/hide all overlay chrome, leaving just the live preview
+diff --git a/src/app/touch_focus.rs b/src/app/touch_focus.rs
+new file mode 100644
+index 0000000..934bf7a
+--- /dev/null
++++ b/src/app/touch_focus.rs
+@@ -0,0 +1,298 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! begonia: tap to focus and vertical swipe for exposure, as on the iPhone.
++//!
++//! A tap on the viewfinder focuses (and meters, via the AF window of the
++//! software ISP) at that point and resets the exposure compensation; a
++//! vertical swipe then changes the exposure compensation (up = brighter).
++//! A yellow box with a sun mark shows where and how much, and fades out.
++
++use crate::app::state::{AppModel, CameraMode, Message};
++use crate::backends::camera::libcamera::native::user_controls;
++use crate::backends::camera::types::SensorRotation;
++use cosmic::Element;
++use cosmic::iced::{Color, Length, Point, Rectangle, Size};
++use cosmic::widget::canvas;
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++/// Exposure compensation range in EV stops (as the iPhone).
++const EV_MAX: f32 = 2.0;
++/// How long the focus box stays fully visible after the last touch.
++const SHOW: Duration = Duration::from_millis(2500);
++const FADE: Duration = Duration::from_millis(500);
++const YELLOW: Color = Color::from_rgb(1.0, 0.8, 0.0);
++
++struct Ui {
++    /// Tap point in widget coordinates, and the widget size then.
++    point: Option<(Point, Size)>,
++    last_touch: Option<Instant>,
++}
++
++static UI: Mutex<Ui> = Mutex::new(Ui {
++    point: None,
++    last_touch: None,
++});
++
++/// Map a point of the preview widget to the shown frame (normalized,
++/// sensor orientation): the inverse of the QR overlay transform.
++#[allow(clippy::too_many_arguments)]
++fn screen_to_frame(
++    x: f32,
++    y: f32,
++    width: f32,
++    height: f32,
++    frame_width: u32,
++    frame_height: u32,
++    cover_blend: f32,
++    insets: crate::app::preview_geometry::BarInsets,
++    rotation: SensorRotation,
++    mirrored: bool,
++    residual_zoom: f32,
++) -> Option<(f32, f32)> {
++    let (ox, oy, vw, vh) = crate::app::qr_overlay::calculate_video_bounds(
++        width,
++        height,
++        frame_width,
++        frame_height,
++        cover_blend,
++        insets,
++        rotation,
++    );
++    if vw <= 0.0 || vh <= 0.0 {
++        return None;
++    }
++    let zoom = if residual_zoom.is_finite() {
++        residual_zoom.max(1.0)
++    } else {
++        1.0
++    };
++    let sx = ((x - ox) / vw - 0.5) / zoom + 0.5;
++    let sy = ((y - oy) / vh - 0.5) / zoom + 0.5;
++    if !(0.0..=1.0).contains(&sx) || !(0.0..=1.0).contains(&sy) {
++        return None;
++    }
++    let sx = if mirrored { 1.0 - sx } else { sx };
++    Some(match rotation {
++        SensorRotation::None => (sx, sy),
++        SensorRotation::Rotate90 => (1.0 - sy, sx),
++        SensorRotation::Rotate180 => (1.0 - sx, 1.0 - sy),
++        SensorRotation::Rotate270 => (sy, 1.0 - sx),
++    })
++}
++
++impl AppModel {
++    fn touch_focus_active(&self) -> bool {
++        matches!(self.mode, CameraMode::Photo | CameraMode::Video)
++            && self.current_frame.is_some()
++            && !self.current_frame_is_file_source
++    }
++
++    pub(crate) fn handle_tap_focus(
++        &mut self,
++        x: f32,
++        y: f32,
++        width: f32,
++        height: f32,
++    ) -> cosmic::Task<cosmic::Action<Message>> {
++        if !self.touch_focus_active() {
++            return cosmic::Task::none();
++        }
++        let Some(frame) = &self.current_frame else {
++            return cosmic::Task::none();
++        };
++        let mirrored = self.should_mirror_preview();
++        let point = screen_to_frame(
++            x,
++            y,
++            width,
++            height,
++            frame.width,
++            frame.height,
++            self.cover_blend(),
++            self.bar_insets(),
++            self.preview_adjusted_rotation(self.current_frame_rotation, mirrored),
++            mirrored,
++            crate::backends::camera::zoom::residual_zoom(self.current_zoom_level(), frame),
++        );
++        if let Some(point) = point {
++            tracing::debug!(?point, "tap to focus");
++            user_controls::set_focus_point(Some(point));
++            user_controls::set_exposure_value(0.0);
++            let mut ui = UI.lock().unwrap();
++            ui.point = Some((Point::new(x, y), Size::new(width, height)));
++            ui.last_touch = Some(Instant::now());
++        }
++        cosmic::Task::none()
++    }
++
++    pub(crate) fn handle_exposure_swipe(&mut self, delta: f32) -> cosmic::Task<cosmic::Action<Message>> {
++        if !self.touch_focus_active() {
++            return cosmic::Task::none();
++        }
++        let ev = (user_controls::exposure_value() + delta).clamp(-EV_MAX, EV_MAX);
++        user_controls::set_exposure_value(ev);
++        UI.lock().unwrap().last_touch = Some(Instant::now());
++        cosmic::Task::none()
++    }
++
++    /// Whether the focus box is on screen (it needs redraws to fade).
++    pub(crate) fn touch_focus_visible(&self) -> bool {
++        UI.lock()
++            .unwrap()
++            .last_touch
++            .is_some_and(|t| t.elapsed() < SHOW + FADE)
++    }
++
++    pub(crate) fn build_touch_focus_overlay(&self) -> Element<'_, Message> {
++        let ui = UI.lock().unwrap();
++        let alpha = match ui.last_touch {
++            Some(t) if self.touch_focus_active() => {
++                let e = t.elapsed();
++                if e < SHOW {
++                    1.0
++                } else if e < SHOW + FADE {
++                    1.0 - (e - SHOW).as_secs_f32() / FADE.as_secs_f32()
++                } else {
++                    0.0
++                }
++            }
++            _ => 0.0,
++        };
++        if alpha <= 0.0 {
++            return cosmic::widget::Space::new()
++                .width(Length::Fill)
++                .height(Length::Fill)
++                .into();
++        }
++        cosmic::widget::Canvas::new(FocusProgram {
++            point: ui.point,
++            ev: user_controls::exposure_value(),
++            alpha,
++        })
++        .width(Length::Fill)
++        .height(Length::Fill)
++        .into()
++    }
++}
++
++struct FocusProgram {
++    point: Option<(Point, Size)>,
++    ev: f32,
++    alpha: f32,
++}
++
++impl canvas::Program<Message, cosmic::Theme, cosmic::Renderer> for FocusProgram {
++    type State = ();
++
++    fn draw(
++        &self,
++        _state: &(),
++        renderer: &cosmic::Renderer,
++        _theme: &cosmic::Theme,
++        bounds: Rectangle,
++        _cursor: cosmic::iced::mouse::Cursor,
++    ) -> Vec<canvas::Geometry<cosmic::Renderer>> {
++        let mut frame = canvas::Frame::new(renderer, bounds.size());
++        let color = Color { a: self.alpha, ..YELLOW };
++        let unit = bounds.width.min(bounds.height);
++        let side = unit * 0.2;
++
++        // Without a tap (swipe only) the box sits in the centre.
++        let centre = match self.point {
++            Some((p, s)) if s.width > 0.0 && s.height > 0.0 => Point::new(
++                p.x / s.width * bounds.width,
++                p.y / s.height * bounds.height,
++            ),
++            _ => Point::new(bounds.width / 2.0, bounds.height / 2.0),
++        };
++        let stroke = canvas::Stroke::default()
++            .with_color(color)
++            .with_width((unit * 0.004).max(1.5));
++        frame.stroke(
++            &canvas::Path::rectangle(
++                Point::new(centre.x - side / 2.0, centre.y - side / 2.0),
++                Size::new(side, side),
++            ),
++            stroke,
++        );
++
++        // Exposure: a vertical track right of the box with a sun at the
++        // current value (up = brighter).
++        let track_x = centre.x + side / 2.0 + unit * 0.05;
++        let half = side * 0.9;
++        let sun_y = centre.y - self.ev / EV_MAX * half;
++        let sun_r = unit * 0.014;
++        let thin = canvas::Stroke::default()
++            .with_color(color)
++            .with_width((unit * 0.002).max(1.0));
++        if sun_y - sun_r * 2.0 > centre.y - half {
++            frame.stroke(
++                &canvas::Path::line(
++                    Point::new(track_x, centre.y - half),
++                    Point::new(track_x, sun_y - sun_r * 2.0),
++                ),
++                thin,
++            );
++        }
++        if sun_y + sun_r * 2.0 < centre.y + half {
++            frame.stroke(
++                &canvas::Path::line(
++                    Point::new(track_x, sun_y + sun_r * 2.0),
++                    Point::new(track_x, centre.y + half),
++                ),
++                thin,
++            );
++        }
++        frame.fill(
++            &canvas::Path::circle(Point::new(track_x, sun_y), sun_r),
++            color,
++        );
++        for i in 0..8 {
++            let a = i as f32 * std::f32::consts::FRAC_PI_4;
++            let (s, c) = a.sin_cos();
++            frame.stroke(
++                &canvas::Path::line(
++                    Point::new(track_x + c * sun_r * 1.4, sun_y + s * sun_r * 1.4),
++                    Point::new(track_x + c * sun_r * 1.9, sun_y + s * sun_r * 1.9),
++                ),
++                thin,
++            );
++        }
++        if self.ev.abs() >= 0.05 {
++            frame.fill_text(canvas::Text {
++                content: format!("{:+.1}", self.ev),
++                position: Point::new(track_x + sun_r * 2.6, sun_y - unit * 0.02),
++                color,
++                size: (unit * 0.035).max(12.0).into(),
++                ..canvas::Text::default()
++            });
++        }
++        vec![frame.into_geometry()]
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn tap_maps_back_to_frame() {
++        let insets = crate::app::preview_geometry::BarInsets::default();
++        // Unrotated, full contain, centre and a corner.
++        let p = screen_to_frame(
++            50.0, 50.0, 100.0, 100.0, 100, 100, 0.0, insets,
++            SensorRotation::None, false, 1.0,
++        )
++        .unwrap();
++        assert!((p.0 - 0.5).abs() < 1e-3 && (p.1 - 0.5).abs() < 1e-3);
++        // Rotate90 is the inverse of the QR overlay mapping: screen (x, y)
++        // shows frame (1 - y, x).
++        let p = screen_to_frame(
++            10.0, 20.0, 100.0, 100.0, 100, 100, 0.0, insets,
++            SensorRotation::Rotate90, false, 1.0,
++        )
++        .unwrap();
++        assert!((p.0 - 0.8).abs() < 1e-3 && (p.1 - 0.1).abs() < 1e-3);
++    }
++}
 diff --git a/src/app/update.rs b/src/app/update.rs
-index afc2dae..095d1d0 100644
+index afc2dae..0a777fe 100644
 --- a/src/app/update.rs
 +++ b/src/app/update.rs
-@@ -266,6 +266,9 @@ impl AppModel {
+@@ -266,6 +266,15 @@ impl AppModel {
              Message::ZoomIn => self.handle_zoom_in(),
              Message::ZoomOut => self.handle_zoom_out(),
              Message::ResetZoom => self.handle_reset_zoom(),
 +            Message::LensPreset(z) => self.handle_lens_preset(z),
 +            Message::ToggleAutoMacro => self.handle_toggle_auto_macro(),
 +            Message::ScreenLockChanged(l) => self.handle_screen_lock_changed(l),
++            Message::TapFocus(x, y, w, h) => self.handle_tap_focus(x, y, w, h),
++            Message::ExposureSwipe(ev) => self.handle_exposure_swipe(ev),
++            Message::LevelTick => {
++                super::level::tick();
++                Task::none()
++            }
              Message::TogglePreviewFit => {
                  // Snapshot the animated values before toggling so a
                  // mid-animation reversal starts from where the eye currently
 diff --git a/src/app/video_widget.rs b/src/app/video_widget.rs
-index c171314..3720421 100644
+index c171314..3ef446e 100644
 --- a/src/app/video_widget.rs
 +++ b/src/app/video_widget.rs
-@@ -257,7 +257,8 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+@@ -31,8 +31,24 @@ struct PinchState {
+     initial_distance: Option<f32>,
+     /// Zoom level when pinch gesture started
+     zoom_at_pinch_start: f32,
++    /// One-finger gesture: tap to focus, vertical swipe for exposure
++    single: Option<SingleTouch>,
+ }
+ 
++/// A one-finger touch on the preview (begonia: tap to focus, swipe for EV)
++struct SingleTouch {
++    id: touch::Finger,
++    start: Point,
++    last_y: f32,
++    at: std::time::Instant,
++    swiping: bool,
++}
++
++/// Movement under which a touch still counts as a tap (logical pixels).
++const TAP_SLOP: f32 = 18.0;
++/// Longest touch that still counts as a tap.
++const TAP_TIME: std::time::Duration = std::time::Duration::from_millis(600);
++
+ /// Content fit mode for video scaling
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum VideoContentFit {
+@@ -250,14 +266,24 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+                 touch::Event::FingerPressed { id, position } => {
+                     if bounds.contains(*position) {
+                         pinch.fingers.insert(*id, *position);
++                        pinch.single = (pinch.fingers.len() == 1 && self.scroll_zoom_enabled)
++                            .then(|| SingleTouch {
++                                id: *id,
++                                start: *position,
++                                last_y: position.y,
++                                at: std::time::Instant::now(),
++                                swiping: false,
++                            });
+ 
+                         // When second finger lands, start tracking the pinch
+                         if pinch.fingers.len() == 2 {
++                            pinch.single = None;
+                             let pts: Vec<&Point> = pinch.fingers.values().collect();
                              let dx = pts[0].x - pts[1].x;
                              let dy = pts[0].y - pts[1].y;
                              pinch.initial_distance = Some((dx * dx + dy * dy).sqrt());
@@ -768,7 +1394,32 @@ index c171314..3720421 100644
                          }
                          return;
                      }
-@@ -277,7 +278,11 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+@@ -268,6 +294,24 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
+                     {
+                         e.insert(*position);
+ 
++                        if pinch.fingers.len() == 1
++                            && let Some(s) = pinch.single.as_mut()
++                            && s.id == *id
++                        {
++                            let dx = position.x - s.start.x;
++                            let dy = position.y - s.start.y;
++                            if !s.swiping && dy.abs() > TAP_SLOP && dy.abs() > dx.abs() * 1.5 {
++                                s.swiping = true;
++                            }
++                            if s.swiping && bounds.height > 0.0 {
++                                // Up = brighter: 3 EV per preview height.
++                                let ev = -(position.y - s.last_y) / bounds.height * 3.0;
++                                shell.publish(Message::ExposureSwipe(ev));
++                            }
++                            s.last_y = position.y;
++                            return;
++                        }
++
+                         if pinch.fingers.len() == 2
+                             && let Some(initial_dist) = pinch.initial_distance
+                             && initial_dist > 1.0
+@@ -277,13 +321,38 @@ impl Widget<crate::app::Message, Theme, Renderer> for VideoWidget {
                              let dy = pts[0].y - pts[1].y;
                              let current_dist = (dx * dx + dy * dy).sqrt();
                              let scale = current_dist / initial_dist;
@@ -781,11 +1432,48 @@ index c171314..3720421 100644
                              shell.publish(Message::PinchZoom(new_zoom));
                          }
                          return;
+                     }
+                 }
+-                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
++                touch::Event::FingerLifted { id, position } => {
++                    if let Some(s) = pinch.single.take()
++                        && s.id == *id
++                        && pinch.fingers.len() == 1
++                        && !s.swiping
++                        && s.at.elapsed() < TAP_TIME
++                        && (position.x - s.start.x).hypot(position.y - s.start.y) < TAP_SLOP
++                    {
++                        shell.publish(Message::TapFocus(
++                            s.start.x - bounds.x,
++                            s.start.y - bounds.y,
++                            bounds.width,
++                            bounds.height,
++                        ));
++                    }
++                    if pinch.fingers.remove(id).is_some() {
++                        pinch.initial_distance = None;
++                        return;
++                    }
++                }
++                touch::Event::FingerLost { id, .. } => {
++                    pinch.single = None;
+                     if pinch.fingers.remove(id).is_some() {
+                         pinch.initial_distance = None;
+                         return;
 diff --git a/src/app/view.rs b/src/app/view.rs
-index ccf381a..52f147c 100644
+index ccf381a..7810d47 100644
 --- a/src/app/view.rs
 +++ b/src/app/view.rs
-@@ -1532,6 +1532,9 @@ impl AppModel {
+@@ -914,6 +914,8 @@ impl AppModel {
+                 self.frosted_bars(),
+                 self.build_crop_overlay(),
+                 self.build_composition_overlay(),
++                self.build_level_overlay(),
++                self.build_touch_focus_overlay(),
+                 self.build_qr_overlay(),
+                 self.build_privacy_warning(),
+                 top_bar_layer,
+@@ -1532,6 +1534,9 @@ impl AppModel {
      /// Rendered zoom level, e.g. "1x", "1.3x", "10x". Shared by the portrait
      /// zoom-label button and the sideways rotated chip widget.
      fn zoom_label_text(&self) -> String {
@@ -795,7 +1483,7 @@ index ccf381a..52f147c 100644
          if self.zoom_level >= 10.0 {
              "10x".to_string()
          } else if (self.zoom_level - self.zoom_level.round()).abs() < 0.05 {
-@@ -1544,10 +1547,30 @@ impl AppModel {
+@@ -1544,10 +1549,33 @@ impl AppModel {
      /// Whether the preview is zoomed past 1x (drives the zoom chip's accent
      /// fill).
      fn is_zoomed(&self) -> bool {
@@ -807,7 +1495,10 @@ index ccf381a..52f147c 100644
  
      fn build_zoom_label(&self) -> Element<'_, Message> {
 +        let inner = self.build_zoom_label_inner();
-+        // Temporary diagnostics above the zoom chips.
++        // Diagnostics above the zoom chips, only on request.
++        if std::env::var_os("COSMIC_CAMERA_LENS_DIAG").is_none_or(|v| v != "1") {
++            return inner;
++        }
 +        widget::Column::new()
 +            .push(self.frosted_panel(
 +                widget::text::caption(self.lens_diag_text()).into(),
@@ -826,7 +1517,7 @@ index ccf381a..52f147c 100644
          let zoom_text = self.zoom_label_text();
          let is_zoomed = self.is_zoomed();
  
-@@ -1567,6 +1590,36 @@ impl AppModel {
+@@ -1567,6 +1595,36 @@ impl AppModel {
          }
      }
  
@@ -895,12 +1586,56 @@ index f78f5ce..a1c803c 100644
  
          debug!(count = formats.len(), "Enumerated formats via libcamera-rs");
 diff --git a/src/backends/camera/libcamera/native/capture_thread.rs b/src/backends/camera/libcamera/native/capture_thread.rs
-index 16a55a5..b2af2a1 100644
+index 16a55a5..40e2b30 100644
 --- a/src/backends/camera/libcamera/native/capture_thread.rs
 +++ b/src/backends/camera/libcamera/native/capture_thread.rs
-@@ -898,7 +898,12 @@ fn configure_streams(
+@@ -395,6 +395,13 @@ fn read_stream_config(
+     {
+         name = actual_name;
+     }
++    // libcamera-rs names MTISP formats by their DRM fourcc only ("SGRBG10"),
++    // which would read the packed stream as 16-bit samples.
++    if pf.is_some_and(|p| p.modifier() == super::pixel_formats::MTISP_FORMAT_MOD_PACKED)
++        && !name.ends_with("_MTISP")
++    {
++        name.push_str("_MTISP");
++    }
+ 
+     (name, size, mapped, stride)
+ }
+@@ -509,6 +516,7 @@ fn process_buffer(
+     pixel_format: PixelFormat,
+     captured_at: Instant,
+     metadata: &FrameMetadata,
++    repack_mtisp10: bool,
+ ) -> Option<CameraFrame> {
+     use libcamera::framebuffer::AsFrameBuffer;
+     use libcamera::framebuffer_map::MemoryMappedFrameBuffer;
+@@ -531,7 +539,7 @@ fn process_buffer(
+         return None;
+     }
+ 
+-    let data = if planes.len() == 1 {
++    let mut data = if planes.len() == 1 {
+         let bytes = used[0].min(planes[0].len());
+         planes[0][..bytes].to_vec()
+     } else {
+@@ -548,6 +556,9 @@ fn process_buffer(
+     } else {
+         compute_stride(pixel_format, size.width, data.len(), size.height)
+     };
++    if repack_mtisp10 {
++        mtisp10_to_csi2p(&mut data, size.width, size.height, stride);
++    }
+ 
+     let sensor_timestamp_ns = buf.metadata().map(|m| m.timestamp());
+     Some(build_camera_frame(
+@@ -896,9 +907,14 @@ fn configure_streams(
+         let size = super::super::stream_negotiation::preview_size(
+             params.preview_width,
              params.preview_height,
-             dual && params.limit_preview,
+-            dual && params.limit_preview,
++            dual,
          );
 -        let mut config = super::super::stream_negotiation::prepare(cam, dual, Some(size))?;
 +        let mut config = super::super::stream_negotiation::prepare(
@@ -912,7 +1647,67 @@ index 16a55a5..b2af2a1 100644
          active_cam
              .configure(&mut config)
              .map_err(|e| format!("Camera configure: {e}"))?;
-@@ -1437,7 +1442,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
+@@ -1283,6 +1299,7 @@ fn run_capture_loop(
+                 raw_pf,
+                 captured_at,
+                 &raw_metadata,
++                is_mtisp10_name(&formats.raw_format_name),
+             ) {
+                 let still_count = params.still_frame_count.fetch_add(1, Ordering::Relaxed);
+                 info!(
+@@ -1380,6 +1397,40 @@ fn dispatch_viewfinder_frame(
+     }
+ }
+ 
++/// Repack MediaTek packed 10-bit Bayer rows in place into MIPI CSI-2 packed
++/// 10-bit, the packing the rest of the app unpacks. Both keep 4 pixels in 5
++/// bytes; MTISP is a little-endian bit stream (p0 = b0 | (b1 & 3) << 8, ...),
++/// CSI-2 has the high 8 bits of each pixel first and their low 2 bits in the
++/// fifth byte. Done once per still (the RAW stream is read only on capture).
++fn mtisp10_to_csi2p(data: &mut [u8], width: u32, height: u32, stride: u32) {
++    let row_bytes = (width as usize).div_ceil(4) * 5;
++    for y in 0..height as usize {
++        let start = y * stride as usize;
++        let Some(row) = data.get_mut(start..start + row_bytes) else {
++            break;
++        };
++        for g in row.chunks_exact_mut(5) {
++            let w = u64::from(g[0])
++                | u64::from(g[1]) << 8
++                | u64::from(g[2]) << 16
++                | u64::from(g[3]) << 24
++                | u64::from(g[4]) << 32;
++            let mut low = 0u8;
++            for i in 0..4 {
++                let p = (w >> (10 * i)) & 0x3ff;
++                g[i] = (p >> 2) as u8;
++                low |= ((p & 3) as u8) << (2 * i);
++            }
++            g[4] = low;
++        }
++    }
++}
++
++/// libcamera format name of MediaTek packed 10-bit Bayer, e.g. "SGRBG10_MTISP".
++fn is_mtisp10_name(name: &str) -> bool {
++    name.ends_with("10_MTISP")
++}
++
+ // Negotiated libcamera name, not stride or native sensor calibration.
+ fn normal_raw_layout(name: &str) -> Option<crate::backends::camera::types::RawLayout> {
+     use crate::backends::camera::types::RawLayout;
+@@ -1389,6 +1440,10 @@ fn normal_raw_layout(name: &str) -> Option<crate::backends::camera::types::RawLa
+     if suffix == "8" {
+         return Some(RawLayout::U8);
+     }
++    // MTISP stills are repacked to CSI-2 in process_buffer()
++    if suffix == "10_MTISP" {
++        return Some(RawLayout::Csi2 { bits: 10 });
++    }
+     let packed = suffix.strip_suffix("_CSI2P");
+     let bits = packed.unwrap_or(suffix).parse::<u32>().ok()?;
+     if packed.is_some() {
+@@ -1437,7 +1492,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
              .get::<controls::SensorTimestamp>()
              .ok()
              .map(|v| v.0 as u64),
@@ -926,11 +1721,292 @@ index 16a55a5..b2af2a1 100644
          ae_state: None,
          awb_state: None,
          colour_gains: meta.get::<controls::ColourGains>().ok().map(|v| v.0),
+@@ -1684,6 +1744,22 @@ fn compute_stride(pf: PixelFormat, width: u32, buffer_size: usize, height: u32)
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn mtisp10_repacks_to_csi2p() {
++        // 4 pixels as MTISP: little-endian 40-bit stream, 10 bits each
++        let px: [u64; 4] = [0x3ff, 0x001, 0x2aa, 0x155];
++        let w = px.iter().enumerate().fold(0u64, |w, (i, &p)| w | p << (10 * i));
++        let mut row: Vec<u8> = (0..5).map(|i| (w >> (8 * i)) as u8).collect();
++        row.extend_from_slice(&[0xee; 3]); // padding after the group stays
++        super::mtisp10_to_csi2p(&mut row, 4, 1, 8);
++        assert_eq!(row, [0xff, 0x00, 0xaa, 0x55, 0b01_10_01_11, 0xee, 0xee, 0xee]);
++        assert!(super::is_mtisp10_name("SGRBG10_MTISP"));
++        assert_eq!(
++            super::normal_raw_layout("SGRBG10_MTISP"),
++            Some(super::RawLayout::Csi2 { bits: 10 })
++        );
++    }
++
+     #[test]
+     fn raw_frame_metadata_never_inherits_processed_scaler_crop() {
+         use crate::backends::camera::zoom::{ScalerCropBounds, ZoomRect};
+diff --git a/src/backends/camera/libcamera/native/mod.rs b/src/backends/camera/libcamera/native/mod.rs
+index 49ff646..a2fc236 100644
+--- a/src/backends/camera/libcamera/native/mod.rs
++++ b/src/backends/camera/libcamera/native/mod.rs
+@@ -31,6 +31,7 @@ mod capture_thread;
+ pub mod diagnostics;
+ pub(crate) mod pixel_formats;
+ mod scaler_crop;
++pub mod user_controls;
+ 
+ pub use diagnostics::is_capture_active;
+ 
+diff --git a/src/backends/camera/libcamera/native/pixel_formats.rs b/src/backends/camera/libcamera/native/pixel_formats.rs
+index 4fca7d4..2c5ad07 100644
+--- a/src/backends/camera/libcamera/native/pixel_formats.rs
++++ b/src/backends/camera/libcamera/native/pixel_formats.rs
+@@ -47,7 +47,29 @@ fn map_grayscale_or_bayer_format(pf: libcamera::pixel_format::PixelFormat) -> Op
+ }
+ 
+ /// Map Bayer pixel formats from fourcc bytes or format info
++/// libcamera's MediaTek packed 10-bit Bayer (`S*10_MTISP`): the DRM Bayer
++/// fourcc with `MTISP_FORMAT_MOD_PACKED` = fourcc_mod_code(MTK, 0x100000).
++/// libcamera-rs has no table entry for it (`info()` is None), and the GRBG
++/// fourcc is "BA10", which the byte fallback below does not catch.
++pub(crate) const MTISP_FORMAT_MOD_PACKED: u64 = (0x0b << 56) | 0x0010_0000;
++
++fn mtisp_bayer_format(pf: libcamera::pixel_format::PixelFormat) -> Option<PixelFormat> {
++    if pf.modifier() != MTISP_FORMAT_MOD_PACKED {
++        return None;
++    }
++    match &pf.fourcc().to_le_bytes() {
++        b"RG10" => Some(PixelFormat::BayerRGGB),
++        b"BA10" => Some(PixelFormat::BayerGRBG),
++        b"GB10" => Some(PixelFormat::BayerGBRG),
++        b"BG10" => Some(PixelFormat::BayerBGGR),
++        _ => None,
++    }
++}
++
+ fn map_bayer_format(pf: libcamera::pixel_format::PixelFormat) -> Option<PixelFormat> {
++    if let Some(f) = mtisp_bayer_format(pf) {
++        return Some(f);
++    }
+     // Use format info name as the most reliable approach
+     if let Some(info) = pf.info() {
+         let name = info.name.to_lowercase();
+@@ -104,6 +126,9 @@ pub(crate) fn pixel_format_name(pf: libcamera::pixel_format::PixelFormat) -> Str
+ 
+ /// Check if a libcamera pixel format is a Bayer (raw) format
+ pub(crate) fn is_bayer_format(pf: libcamera::pixel_format::PixelFormat) -> bool {
++    if mtisp_bayer_format(pf).is_some() {
++        return true;
++    }
+     if let Some(info) = pf.info() {
+         matches!(
+             info.colour_encoding,
+diff --git a/src/backends/camera/libcamera/native/scaler_crop.rs b/src/backends/camera/libcamera/native/scaler_crop.rs
+index 8e00eaf..3aad65a 100644
+--- a/src/backends/camera/libcamera/native/scaler_crop.rs
++++ b/src/backends/camera/libcamera/native/scaler_crop.rs
+@@ -9,6 +9,10 @@ pub(super) struct NativeScalerCrop {
+     baseline_verified: bool,
+     zoom_submitted: bool,
+     warned_unverified: bool,
++    /// Sensor area the tap-to-focus window is given in when the pipeline
++    /// has no ScalerCrop (the simple pipeline): ScalerCropMaximum, else the
++    /// active pixel array.
++    af_frame: Option<Rectangle>,
+ }
+ 
+ fn zoom_rect(rect: Rectangle) -> ZoomRect {
+@@ -36,8 +40,25 @@ impl NativeScalerCrop {
+         height: u32,
+     ) -> Self {
+         use libcamera::{control::ControlEntry, properties};
++        // A new camera or mode: drop a focus point of the previous one.
++        super::user_controls::set_focus_point(None);
++        let af_frame = cam
++            .properties()
++            .get::<properties::ScalerCropMaximum>()
++            .ok()
++            .map(|p| p.0)
++            .or_else(|| {
++                cam.properties()
++                    .get::<properties::PixelArrayActiveAreas>()
++                    .ok()
++                    .and_then(|a| a.0.first().copied())
++            })
++            .filter(|r| r.width > 0 && r.height > 0);
+         if primary_is_raw {
+-            return Self::default();
++            return Self {
++                af_frame,
++                ..Self::default()
++            };
+         }
+         let info = cam.controls().find(controls::ScalerCrop::ID).ok();
+         let mut scaler = Self::from_values(
+@@ -53,6 +74,7 @@ impl NativeScalerCrop {
+         scaler.bounds = scaler
+             .bounds
+             .and_then(|b| b.with_output_aspect(width, height));
++        scaler.af_frame = af_frame;
+         scaler
+     }
+ 
+@@ -77,19 +99,25 @@ impl NativeScalerCrop {
+ 
+     /// Call for every submission, after reuse has cleared request controls.
+     pub(super) fn apply(&mut self, controls: &mut ControlList, desired: &ZoomControl) {
+-        if let Some(bounds) = self.bounds {
++        let Some(bounds) = self.bounds else {
++            super::user_controls::apply(controls, self.af_frame);
++            return;
++        };
++        {
+             let crop = bounds.crop(if self.baseline_verified {
+                 desired.zoom()
+             } else {
+                 1.0
+             });
+             self.zoom_submitted |= crop != bounds.crop(1.0);
+-            let _ = controls.set(controls::ScalerCrop(Rectangle {
++            let rect = Rectangle {
+                 x: crop.x,
+                 y: crop.y,
+                 width: crop.width,
+                 height: crop.height,
+-            }));
++            };
++            let _ = controls.set(controls::ScalerCrop(rect));
++            super::user_controls::apply(controls, Some(rect));
+         }
+     }
+ 
+diff --git a/src/backends/camera/libcamera/native/user_controls.rs b/src/backends/camera/libcamera/native/user_controls.rs
+new file mode 100644
+index 0000000..0995922
+--- /dev/null
++++ b/src/backends/camera/libcamera/native/user_controls.rs
+@@ -0,0 +1,89 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! Viewfinder touch controls passed to every libcamera request:
++//! exposure compensation (ExposureValue) and the tap-to-focus window
++//! (AfMetering/AfWindows, AfTrigger once per tap).
++//!
++//! The UI thread sets the values; the capture thread applies them while it
++//! (re)queues requests, together with the ScalerCrop it is submitting, so a
++//! tap maps to the part of the sensor actually shown.
++
++use libcamera::{control::ControlList, controls, geometry::Rectangle};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
++
++/// Half size of the focus window, as a fraction of the shown frame.
++const AF_HALF: f32 = 0.1;
++
++static EV_BITS: AtomicU32 = AtomicU32::new(0);
++
++struct AfRequest {
++    /// Point in the shown frame, normalized (0..1, sensor orientation).
++    point: Option<(f32, f32)>,
++    generation: u64,
++}
++
++static AF: Mutex<AfRequest> = Mutex::new(AfRequest {
++    point: None,
++    generation: 0,
++});
++/// Generation already sent with an AfTrigger by the capture thread.
++static AF_SENT: AtomicU64 = AtomicU64::new(0);
++
++/// Exposure compensation in EV stops.
++pub fn set_exposure_value(ev: f32) {
++    EV_BITS.store(ev.to_bits(), Ordering::Relaxed);
++}
++
++pub fn exposure_value() -> f32 {
++    f32::from_bits(EV_BITS.load(Ordering::Relaxed))
++}
++
++/// Focus on a point of the shown frame (normalized, sensor orientation), or
++/// `None` to go back to the default (centre) focus area.
++pub fn set_focus_point(point: Option<(f32, f32)>) {
++    let mut af = AF.lock().unwrap();
++    af.point = point.map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
++    af.generation += 1;
++}
++
++/// Add the touch controls to a request. `crop` is the ScalerCrop of this
++/// request (sensor coordinates), `None` if the camera has no ScalerCrop.
++pub(super) fn apply(list: &mut ControlList, crop: Option<Rectangle>) {
++    let ev = exposure_value();
++    if ev != 0.0 {
++        let _ = list.set(controls::ExposureValue(ev));
++    }
++
++    let (point, generation) = {
++        let af = AF.lock().unwrap();
++        (af.point, af.generation)
++    };
++    let new = AF_SENT.swap(generation, Ordering::Relaxed) != generation;
++    match (point, crop) {
++        (Some((x, y)), Some(c)) => {
++            let w = (c.width as f32 * AF_HALF * 2.0) as u32;
++            let h = (c.height as f32 * AF_HALF * 2.0) as u32;
++            let cx = c.x as f32 + x * c.width as f32;
++            let cy = c.y as f32 + y * c.height as f32;
++            let wx = (cx - w as f32 / 2.0)
++                .clamp(c.x as f32, (c.x + c.width as i32 - w as i32) as f32);
++            let wy = (cy - h as f32 / 2.0)
++                .clamp(c.y as f32, (c.y + c.height as i32 - h as i32) as f32);
++            let _ = list.set(controls::AfMetering::Windows);
++            let _ = list.set(controls::AfWindows(vec![Rectangle {
++                x: wx as i32,
++                y: wy as i32,
++                width: w,
++                height: h,
++            }]));
++            if new {
++                let _ = list.set(controls::AfTrigger::Start);
++            }
++        }
++        _ if new => {
++            let _ = list.set(controls::AfMetering::Auto);
++        }
++        _ => {}
++    }
++}
 diff --git a/src/backends/camera/libcamera/stream_negotiation.rs b/src/backends/camera/libcamera/stream_negotiation.rs
-index f99bc1d..bb0a86e 100644
+index f99bc1d..082ff0d 100644
 --- a/src/backends/camera/libcamera/stream_negotiation.rs
 +++ b/src/backends/camera/libcamera/stream_negotiation.rs
-@@ -53,10 +53,17 @@ pub(super) fn preview_size(width: u32, height: u32, dual: bool) -> (u32, u32) {
+@@ -41,11 +41,25 @@ pub(super) fn layout_usable(invalid: bool, streams: usize, raw: bool, dual: bool
+         }
+ }
+ 
++/// Longest side of a dual-stream viewfinder (begonia). The frame is copied
++/// out of an uncached dma-buf and uploaded as RGBA on every frame; at
++/// 2048x1536 that took 28 ms (p90 72 ms) on the Mali-G76 — stutter. The phone
++/// shows the preview about 1440 px tall, the photo comes from the raw stream.
++/// `COSMIC_CAMERA_VF_MAX=<px>` overrides it.
++fn viewfinder_max() -> f64 {
++    std::env::var("COSMIC_CAMERA_VF_MAX")
++        .ok()
++        .and_then(|v| v.parse::<u32>().ok())
++        .filter(|&v| v >= 320)
++        .unwrap_or(1280) as f64
++}
++
+ pub(super) fn preview_size(width: u32, height: u32, dual: bool) -> (u32, u32) {
+-    if !dual || (width <= 1920 && height <= 1080) {
++    let max = viewfinder_max();
++    if !dual || (width as f64 <= max && height as f64 <= max) {
+         return (width, height);
+     }
+-    let scale = (1920.0 / width as f64).min(1080.0 / height as f64);
++    let scale = (max / width as f64).min(max / height as f64);
+     (
+         ((width as f64 * scale) as u32) & !1,
+         ((height as f64 * scale) as u32) & !1,
+@@ -53,10 +67,17 @@ pub(super) fn preview_size(width: u32, height: u32, dual: bool) -> (u32, u32) {
  }
  
  /// Probe roles without acquiring the camera, or prepare a capture-sized layout.
@@ -948,7 +2024,7 @@ index f99bc1d..bb0a86e 100644
  ) -> Result<libcamera::camera::CameraConfiguration, String> {
      use libcamera::stream::StreamRole;
      let roles = if dual {
-@@ -78,6 +85,21 @@ pub(super) fn prepare(
+@@ -78,6 +99,21 @@ pub(super) fn prepare(
      {
          vf.set_size(libcamera::geometry::Size::new(width, height));
      }
@@ -970,3 +2046,70 @@ index f99bc1d..bb0a86e 100644
      let status = config.validate();
      let raw = config
          .get(1)
+@@ -129,7 +165,7 @@ mod tests {
+     #[test]
+     fn single_stream_fallback_keeps_capture_resolution() {
+         assert_eq!(super::preview_size(3840, 2160, false), (3840, 2160));
+-        assert_eq!(super::preview_size(3840, 2160, true), (1920, 1080));
++        assert_eq!(super::preview_size(3840, 2160, true), (1280, 720));
+         assert_eq!(super::preview_size(640, 480, true), (640, 480));
+     }
+ 
+diff --git a/src/gpu/mod.rs b/src/gpu/mod.rs
+index 3df0ebf..ca81375 100644
+--- a/src/gpu/mod.rs
++++ b/src/gpu/mod.rs
+@@ -250,8 +250,13 @@ async fn create_low_priority_compute_device(
+ ) -> Result<(Arc<wgpu::Device>, Arc<wgpu::Queue>, GpuDeviceInfo), String> {
+     info!(label = label, "Creating GPU device for compute");
+ 
++    // wgpu hides adapters that report themselves non-conformant (panvk on
++    // Bifrost); the compute device takes them, WGPU_* variables still apply.
+     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+         backends: wgpu::Backends::VULKAN,
++        flags: (wgpu::InstanceFlags::default()
++            | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER)
++            .with_env(),
+         ..Default::default()
+     });
+ 
+diff --git a/src/main.rs b/src/main.rs
+index b925bdf..d504548 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -130,6 +130,16 @@ enum ProcessMode {
+ 
+ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     camera::startup::start();
++    // begonia (Mali-G76, Bifrost): Mesa's Vulkan driver panvk is not conformant
++    // there and stays off unless asked for; without it all frame conversion and
++    // photo processing runs on the CPU. Only the compute device uses Vulkan
++    // (see gpu::create_low_priority_compute_device); the UI stays on GL.
++    // BEGONIA_PANVK=0 turns this off. Set before any thread starts.
++    if std::env::var_os("BEGONIA_PANVK").is_none_or(|v| v != "0")
++        && std::env::var_os("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER").is_none()
++    {
++        unsafe { std::env::set_var("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1") };
++    }
+     let cli = Cli::parse();
+ 
+     let is_terminal_mode = matches!(cli.command, Some(Commands::Terminal));
+@@ -266,6 +276,18 @@ fn run_gui(
+                 .min_height(WINDOW_MIN_HEIGHT),
+         );
+ 
++    // begonia: a camera's own look, black with a yellow accent (the chrome,
++    // the selected mode, the lens buttons all take the accent), independent
++    // of the desktop theme. BEGONIA_SYSTEM_THEME=1 follows the system again.
++    if std::env::var_os("BEGONIA_SYSTEM_THEME").is_none() {
++        use cosmic::cosmic_theme::palette::{Srgb, Srgba};
++        let theme = cosmic::cosmic_theme::ThemeBuilder::dark()
++            .accent(Srgb::new(1.0, 0.8, 0.0))
++            .bg_color(Srgba::new(0.0, 0.0, 0.0, 1.0))
++            .build();
++        settings = settings.theme(cosmic::Theme::custom(std::sync::Arc::new(theme)));
++    }
++
+     // When a preview source is provided, set a fixed window size — defaults
+     // to 900x700 (Flathub's recommended standard-display size) but the user
+     // can override via `--preview-window WxH` to capture phone-aspect shots.

@@ -21,9 +21,12 @@ mkdir -p "$R"
 put() {	# put <mode> <source> <destination dir> [name]
 	install -D -m "$1" "$2" "$R$3/${4:-$(basename "$2")}"
 }
-bin() {	# static aarch64 helper: (re)build when missing or older than its source
-	[ "$1" -nt "$1.c" ] || aarch64-linux-gnu-gcc -static -O2 -Wall -o "$1" "$1.c"
-	echo "$1"
+bin() {	# static aarch64 helper: (re)build when missing or older than a source
+	_b=$1; shift
+	_new=1
+	for _s in "$_b.c" "$@"; do [ "$_b" -nt "$_s" ] || _new=0; done
+	[ $_new = 1 ] || aarch64-linux-gnu-gcc -static -O2 -Wall -pthread -o "$_b" "$_b.c" "$@" -lm
+	echo "$_b"
 }
 
 cp -a "$HERE/rootfs/." "$R/"
@@ -32,7 +35,7 @@ cp -a "$HERE/rootfs/." "$R/"
 W=$S/begonia-wifi
 put 755 "$W/dist/begonia-wifi.sh" /usr/lib/begonia-wifi
 put 755 "$(bin "$W/tools/wmt_tool")" /usr/lib/begonia-wifi
-put 755 "$(bin "$W/tools/bt_bridge")" /usr/lib/begonia-wifi
+put 755 "$(bin "$W/tools/bt_bridge" "$W/tools/sco_bridge.c" "$W/tools/cvsd.c")" /usr/lib/begonia-wifi
 for u in begonia-wmt begonia-wifi begonia-bt; do put 644 "$W/dist/$u.service" /etc/systemd/system; done
 put 755 "$W/dist/50-begonia-wifi-powersave" /etc/NetworkManager/dispatcher.d
 put 755 "$W/dist/52-begonia-wifi-prefer" /etc/NetworkManager/dispatcher.d	# prefer the higher-priority saved SSID (5 GHz)

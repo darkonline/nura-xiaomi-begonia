@@ -1,0 +1,64 @@
+From c444796ca1740d59809acd56d74498f36e8a6fae Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:28:41 +0400
+Subject: [PATCH] soc: mediatek: mt6785-spm-suspend: log the PCM watchdog
+ latches
+
+After a reset by the PCM watchdog (bootreason SPM_reboot) the latches
+still hold the program counter and the debug flags of the SPM firmware
+until it is kicked again, but the LK crash dump stops before the flags.
+Log them before the kick, and the debug flags at each wakeup, as the
+stock wakeup status does (debug_flag, debug_flag1).
+---
+ drivers/soc/mediatek/mt6785-spm-suspend.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/soc/mediatek/mt6785-spm-suspend.c b/drivers/soc/mediatek/mt6785-spm-suspend.c
+index bf82bbefd..b30b6d5d0 100644
+--- a/drivers/soc/mediatek/mt6785-spm-suspend.c
++++ b/drivers/soc/mediatek/mt6785-spm-suspend.c
+@@ -53,6 +53,9 @@
+ #define SPM_SW_RSV_4			0x618	/* 26M off time, 32k ticks */
+ #define SPM_SW_RSV_6			0x620	/* sleep time, 32k ticks */
+ #define SPM_26M_COUNT			0x1dc
++#define PCM_WDT_LATCH_0			0x800	/* PCM program counter */
++#define PCM_WDT_LATCH_SPARE_0		0x89c	/* stock wakesta->debug_flag */
++#define PCM_WDT_LATCH_SPARE_1		0x8a0	/* stock wakesta->debug_flag1 */
+ 
+ /* SSPM mailbox 1: IPI_ID_SPM_SUSPEND, slot 2, 8 slots, irq bit 1 */
+ #define SSPM_MBOX1_BASE			0x10460000
+@@ -137,10 +140,12 @@ static int mt6785_spm_enter(suspend_state_t state)
+ 
+ 	slept = readl(spm_base + SPM_SW_RSV_6);
+ 	off = readl(spm_base + SPM_SW_RSV_4);
+-	pr_info("mt6785-spm: wakeup r12 0x%x sta 0x%x ext 0x%x, slept %u ms, 26M off %u%%, ret %d\n",
++	pr_info("mt6785-spm: wakeup r12 0x%x sta 0x%x ext 0x%x, slept %u ms, 26M off %u%%, flags 0x%x 0x%x, ret %d\n",
+ 		readl(spm_base + SPM_SW_RSV_0), readl(spm_base + SPM_WAKEUP_STA),
+ 		readl(spm_base + SPM_WAKEUP_EXT_STA), slept / 33,
+-		slept ? (u32)(100ULL * off / slept) : 0, ret);
++		slept ? (u32)(100ULL * off / slept) : 0,
++		readl(spm_base + PCM_WDT_LATCH_SPARE_0),
++		readl(spm_base + PCM_WDT_LATCH_SPARE_1), ret);
+ 	pr_debug("mt6785-spm: 26M count %u\n",
+ 		 readl(spm_base + SPM_26M_COUNT) & 0xffff);
+ 	return ret;
+@@ -218,6 +223,16 @@ static int __init mt6785_spm_suspend_init(void)
+ 	if (!spm_base || !sspm_mbox || !sspm_mbox_ctrl)
+ 		return -ENOMEM;
+ 
++	/*
++	 * After a reset by the PCM watchdog (bootreason SPM_reboot) the latches
++	 * still hold where the SPM firmware stopped until it is kicked again;
++	 * the LK crash dump stops before the debug flags.  Keep them in the log.
++	 */
++	pr_info("mt6785-spm: PCM latch pc 0x%x flags 0x%x 0x%x\n",
++		readl(spm_base + PCM_WDT_LATCH_0),
++		readl(spm_base + PCM_WDT_LATCH_SPARE_0),
++		readl(spm_base + PCM_WDT_LATCH_SPARE_1));
++
+ 	/* as stock spm_module_late_init(): kick the firmware if it waits */
+ 	st = mtk_sip(MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0);
+ 	if (st == 1)
+-- 
+2.53.0
+

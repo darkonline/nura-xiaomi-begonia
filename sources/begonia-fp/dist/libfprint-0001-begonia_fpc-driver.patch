@@ -1,6 +1,6 @@
 diff -urN libfprint-v1.94.9.orig/libfprint/drivers/begonia_fpc.c libfprint-v1.94.9/libfprint/drivers/begonia_fpc.c
---- libfprint-v1.94.9.orig/libfprint/drivers/begonia_fpc.c
-+++ libfprint-v1.94.9/libfprint/drivers/begonia_fpc.c
+--- libfprint-v1.94.9.orig/libfprint/drivers/begonia_fpc.c	1970-01-01 04:00:00.000000000 +0400
++++ libfprint-v1.94.9/libfprint/drivers/begonia_fpc.c	2026-12-25 15:19:09.748158257 +0400
 @@ -0,0 +1,404 @@
 +/*
 + * Driver for the FPC1511 fingerprint sensor of the Xiaomi Redmi Note 8 Pro
@@ -407,8 +407,8 @@ diff -urN libfprint-v1.94.9.orig/libfprint/drivers/begonia_fpc.c libfprint-v1.94
 +  fpi_device_class_auto_initialize_features (dev_class);
 +}
 diff -urN libfprint-v1.94.9.orig/libfprint/meson.build libfprint-v1.94.9/libfprint/meson.build
---- libfprint-v1.94.9.orig/libfprint/meson.build
-+++ libfprint-v1.94.9/libfprint/meson.build
+--- libfprint-v1.94.9.orig/libfprint/meson.build	2025-02-20 21:41:27.000000000 +0400
++++ libfprint-v1.94.9/libfprint/meson.build	2026-12-25 15:17:09.403986021 +0400
 @@ -137,6 +137,8 @@
          [ 'drivers/elanspi.c' ],
      'nb1010' :
@@ -419,8 +419,8 @@ diff -urN libfprint-v1.94.9.orig/libfprint/meson.build libfprint-v1.94.9/libfpri
          [ 'drivers/virtual-image.c' ],
      'virtual_device' :
 diff -urN libfprint-v1.94.9.orig/meson.build libfprint-v1.94.9/meson.build
---- libfprint-v1.94.9.orig/meson.build
-+++ libfprint-v1.94.9/meson.build
+--- libfprint-v1.94.9.orig/meson.build	2025-02-20 21:41:27.000000000 +0400
++++ libfprint-v1.94.9/meson.build	2026-12-25 15:17:15.992485582 +0400
 @@ -144,6 +144,7 @@
      'fpcmoc',
      'realtek',

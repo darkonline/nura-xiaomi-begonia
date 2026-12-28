@@ -1,0 +1,130 @@
+From 966cebd48928321d03bb0870095a232d3733a654 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:12:34 +0400
+Subject: [PATCH] thermal/drivers/mediatek/lvts: re-initialize the controllers
+ on resume
+
+On MT6785 the SoC deep sleep (SPM suspend) powers the LVTS thermal
+controllers down. lvts_resume() only re-enabled the clock and the
+monitoring, so after the first suspend every LVTS thermal zone read
+-ENODATA (no valid measurement) and CPU/GPU throttling and the critical
+trips stopped working until the next boot.
+
+Do what the vendor driver does on resume: reset the domain and run the
+whole controller setup again (connect, initialize, calibrate, configure,
+start), and restore the trip thresholds of each controller, which the
+thermal core does not program again when they did not change.
+---
+ drivers/thermal/mediatek/lvts_thermal.c | 60 ++++++++++++++++++++++---
+ 1 file changed, 55 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/thermal/mediatek/lvts_thermal.c b/drivers/thermal/mediatek/lvts_thermal.c
+index 6cc5d7a4c..70c6d8962 100644
+--- a/drivers/thermal/mediatek/lvts_thermal.c
++++ b/drivers/thermal/mediatek/lvts_thermal.c
+@@ -151,6 +151,7 @@ struct lvts_ctrl {
+ 	void __iomem *base;
+ 	int low_thresh;
+ 	int high_thresh;
++	u32 hw_sensor_map;
+ };
+ 
+ struct lvts_domain {
+@@ -438,6 +439,22 @@ static int lvts_set_trips(struct thermal_zone_device *tz, int low, int high)
+ 	return 0;
+ }
+ 
++static void lvts_ctrl_restore_thresh(struct lvts_ctrl *lvts_ctrl)
++{
++	const struct lvts_data *lvts_data = lvts_ctrl->lvts_data;
++	int low = lvts_ctrl->low_thresh;
++
++	if (!lvts_ctrl->high_thresh)
++		return;
++
++	writel(lvts_temp_to_raw(low != -INT_MAX ? low : LVTS_MINIMUM_THRESHOLD,
++				lvts_data->temp_factor),
++	       LVTS_OFFSETL(lvts_ctrl->base));
++	writel(lvts_temp_to_raw(lvts_ctrl->high_thresh, lvts_data->temp_factor),
++	       LVTS_OFFSETH(lvts_ctrl->base));
++	lvts_update_irq_mask(lvts_ctrl);
++}
++
+ static irqreturn_t lvts_ctrl_irq_handler(struct lvts_ctrl *lvts_ctrl)
+ {
+ 	irqreturn_t iret = IRQ_NONE;
+@@ -1149,6 +1166,8 @@ static int lvts_ctrl_configure(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+ 	return lvts_irq_init(lvts_ctrl);
+ }
+ 
++static void lvts_ctrl_hw_start(struct lvts_ctrl *lvts_ctrl);
++
+ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+ {
+ 	struct lvts_sensor *lvts_sensors = lvts_ctrl->sensors;
+@@ -1210,6 +1229,16 @@ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+ 	 * was not described in the device tree, it won't be
+ 	 * enabled here in the sensor map.
+ 	 */
++	lvts_ctrl->hw_sensor_map = sensor_map;
++	lvts_ctrl_hw_start(lvts_ctrl);
++
++	return 0;
++}
++
++static void lvts_ctrl_hw_start(struct lvts_ctrl *lvts_ctrl)
++{
++	u32 sensor_map = lvts_ctrl->hw_sensor_map;
++
+ 	if (lvts_ctrl->mode == LVTS_MSR_IMMEDIATE_MODE) {
+ 		/*
+ 		 * LVTS_MSRCTL1 : Measurement control
+@@ -1233,8 +1262,6 @@ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+ 		 */
+ 		writel(sensor_map | BIT(9), LVTS_MONCTL0(lvts_ctrl->base));
+ 	}
+-
+-	return 0;
+ }
+ 
+ static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
+@@ -1436,10 +1463,33 @@ static int lvts_resume(struct device *dev)
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * The SoC deep sleep (SPM suspend on MT6785) powers the thermal
++	 * controllers down: after resume the sensors return no valid
++	 * measurement and the thermal zones read -ENODATA, which leaves the
++	 * system without thermal protection. Like the vendor driver, reset
++	 * the domain and run the whole controller setup again, then restore
++	 * the trip thresholds the thermal core programmed before suspend
++	 * (it does not program them again on resume when they are unchanged).
++	 */
++	ret = lvts_domain_reset(dev, lvts_td->reset);
++	if (ret)
++		dev_warn(dev, "Failed to reset domain on resume: %d\n", ret);
++
+ 	for (i = 0; i < lvts_td->num_lvts_ctrl; i++) {
+-		lvts_ctrl_set_enable(&lvts_td->lvts_ctrl[i], true);
+-		usleep_range(100, 200);
+-		lvts_ctrl_monitor_enable(dev, &lvts_td->lvts_ctrl[i], true);
++		struct lvts_ctrl *lvts_ctrl = &lvts_td->lvts_ctrl[i];
++
++		lvts_ctrl_set_enable(lvts_ctrl, true);
++		ret = lvts_ctrl_connect(dev, lvts_ctrl);
++		if (ret) {
++			dev_err(dev, "Failed to connect to LVTS controller %d on resume\n", i);
++			continue;
++		}
++		lvts_ctrl_initialize(dev, lvts_ctrl);
++		lvts_ctrl_calibrate(dev, lvts_ctrl);
++		lvts_ctrl_configure(dev, lvts_ctrl);
++		lvts_ctrl_restore_thresh(lvts_ctrl);
++		lvts_ctrl_hw_start(lvts_ctrl);
+ 	}
+ 
+ 	return 0;
+-- 
+2.53.0
+

@@ -10,6 +10,12 @@
  * 0xfc7a "Set Sleep Timeout", as GORMcmd_HCC_Set_Sleep_Timeout in the stock
  * libbluetooth_mtk.so): without them the BT firmware never sleeps and keeps
  * CONNSYS (and the SoC 26 MHz clock, DRAM) awake all the time.
+ * Like the stock init it then sets the voice setting (HCI 0x0c26 from
+ * NVRAM bytes 6..7, GORMcmd_HCC_Set_Voice) and the PCM interface (vendor
+ * command 0xfc72 from NVRAM bytes 8..11, GORMcmd_HCC_Set_PCM): SCO audio
+ * goes through the CONNSYS SRAM (mtk-btcvsd-snd), not over HCI.
+ *
+ * SCO audio: see sco_bridge.c (BTCVSD).
  *
  * usage: bt_bridge [BT_Addr file]
  */
@@ -27,11 +33,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "sco_bridge.h"
+
 #define STPBT "/dev/stpbt"
 #define VHCI "/dev/vhci"
 #define MAXF (4 + 65535)
 
 static volatile sig_atomic_t stop;
+static pthread_mutex_t vhci_lock = PTHREAD_MUTEX_INITIALIZER;
 static void on_sig(int s) { (void)s; stop = 1; }
 
 static void notify_ready(void)
@@ -191,8 +200,14 @@ static void fixup_event(uint8_t *f, size_t n)
 
 static int to_vhci(const uint8_t *f, size_t n, void *ctx)
 {
+	int r;
+
 	fixup_event((uint8_t *)f, n);
-	if (write_all(*(int *)ctx, f, n)) {
+	sco_event(f, n);
+	pthread_mutex_lock(&vhci_lock);
+	r = write_all(*(int *)ctx, f, n);
+	pthread_mutex_unlock(&vhci_lock);
+	if (r) {
 		/*
 		 * hci0 is down (bluetoothd powered it off): the core refuses
 		 * frames with ENXIO.  Late events (the reply to the last
@@ -252,6 +267,14 @@ int main(int argc, char **argv)
 			nv[18], nv[19], nv[20], nv[21], nv[22], nv[23], nv[24], r);
 	}
 
+	if (have_sleep) {	/* n >= 25 covers bytes 6..11 too */
+		r = hci_cmd(bt, 0x0c26, nv + 6, 2);
+		fprintf(stderr, "bt_bridge: set voice %02x %02x -> %d\n", nv[6], nv[7], r);
+		r = hci_cmd(bt, 0xfc72, nv + 8, 4);
+		fprintf(stderr, "bt_bridge: set pcm %02x %02x %02x %02x -> %d\n",
+			nv[8], nv[9], nv[10], nv[11], r);
+	}
+
 	vh = open(VHCI, O_RDWR | O_CLOEXEC);
 	if (vh < 0) {
 		perror(VHCI);
@@ -268,6 +291,7 @@ int main(int argc, char **argv)
 	else
 		fprintf(stderr, "bt_bridge: unexpected vhci reply len %d\n", r);
 
+	sco_init(vh, &vhci_lock);
 	notify_ready();
 
 	struct pollfd p[2] = { { .fd = bt, .events = POLLIN }, { .fd = vh, .events = POLLIN } };
@@ -298,6 +322,8 @@ int main(int argc, char **argv)
 		if (p[1].revents & POLLIN) {
 			ssize_t n = read(vh, buf, sizeof(buf));
 
+			if (n > 0 && sco_host_packet(buf, n))
+				continue;
 			if (n > 0 && write_all(bt, buf, n))
 				fprintf(stderr, "bt_bridge: stpbt write failed (type %02x len %zd): %s\n",
 					buf[0], n, strerror(errno));

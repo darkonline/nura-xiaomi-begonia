@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=109
+pkgrel=120
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -31,7 +31,7 @@ _config="config-$_flavor.$arch"
 # Out-of-tree modules (Wi-Fi/BT connectivity, CCCI modem, TFA98xx amplifier,
 # MediaTek video decoder for the stock vpud),
 # made by ~/src/begonia-extmod/assemble.sh
-_extmod="begonia-extmod-20261226"
+_extmod="begonia-extmod-20261228"
 source="
 	$url/-/archive/$_tag/linux-$_tag.tar.gz
 	$_config
@@ -163,6 +163,14 @@ source="
 	0126-media-mediatek-camsv-cacheable-buffers-64-byte-strid.patch
 	0127-media-mediatek-camsv-4640x3472-frames-error-storm-gu.patch
 	0128-media-i2c-s5kgw1-4640x3472-mode-vendor-preview-2x2-b.patch
+	0129-arm64-dts-mediatek-mt6785-xiaomi-begonia-BT-SCO-thro.patch
+	0130-ASoC-mediatek-mt6785-mt6359-BTCVSD-front-end.patch
+	0131-power-supply-mtk_battery-show-the-real-SOC-again-aft.patch
+	0132-power-supply-mt6359-lbat-throttle-low-battery-voltag.patch
+	0133-soc-mediatek-mt6785-spm-suspend-log-the-PCM-watchdog.patch
+	0134-media-i2c-ov8856-full-resolution-3264x2448-at-24-MHz.patch
+	0135-media-i2c-ov8856-keep-the-active-Bayer-order.patch
+	0136-thermal-drivers-mediatek-lvts-re-initialize-the-controllers-on-resume.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -203,7 +211,7 @@ package() {
 
 sha512sums="
 d65e1b9fb3950b6535bbe8b901809f2ff790f52adadb3f0a6e1bb48c0b39949ef49e08bd9e5ba9f5f632a0ad1cd18abba5d8316d33ad1ebc887fce59a0a94489  linux-6.16.4-r0.tar.gz
-746366129c366256350a512af6a2ce5dacf700bb56b74bf3ae03328a36d6ad44bd8938522e9490f78db9fc9bd2b334feb20d9cd55c6558b724d9841afdaae691  config-postmarketos-mediatek-mt6785.aarch64
+ed8ca386d8705b8ad8b484f6f8fd9086d02cbeae4e49146ca5f2df44022fc4ab229370ef437c68977c5d28590ef57fa0a15692abeb52e4a2d1b7f6fe17d4e714  config-postmarketos-mediatek-mt6785.aarch64
 220ea9ce49e3ac063801fdad5733825bccc36c092993efbe07da4bbfd6ce74f54a94488b3718c1a0273e4ca677a6056f61759a419e9a5e0f6cd2db21ed2b2634  0001-iio-adc-mt6359-auxadc-Apply-realbits-mask-to-all.patch
 1cc17ea9303d2e7af54919976c54fe7147cfd9aac561560ce0d35ca19621c75365eef90e7dd558cb5d107016a4bf5450abc5c9fb7e78db2371ee0535e212ecaf  0002-iio-adc-mt6359-auxadc-Switch-to-IIO_CHAN_INFO_PROCES.patch
 ad24ddf829c3e5056e02e37be904a6d45c50720a2d2a796b9e7b093d8a525a9126c105edc8e2056929bcec09048a080aff7884483043ba1052f6090bb6fb86b7  0003-power-supply-mtk-battery-Import-from-downstream.patch
@@ -332,5 +340,13 @@ b3f932892719e5dfc4e30715f8c38063015ad65b027ff1a31a172167864ff565fa70a8612c41e3b2
 a1f4ef5398e99dd9303c1e62848d380543fd399ddec2a7c621fb05848774b16fb8eb0aeb2ad4d7f26b5bc094661bcac04fc5efa20f99cd87e150961c4d40349d  0126-media-mediatek-camsv-cacheable-buffers-64-byte-strid.patch
 5975141d83d2b9bf262b30851dba0433a2dac2f540457418f09d0c5d3d0cbab2042848b4ba7dd8863efdc3ff704ebab7781757a7b63b4a1a9ecf10e49d431176  0127-media-mediatek-camsv-4640x3472-frames-error-storm-gu.patch
 77c52bec3863795d58f8779840615af558206bd041caaf87a6e9744c3253b0671a8a29d267da9bee7c986c90418e674e789b0c8c7f87a5d71b6035c38838297c  0128-media-i2c-s5kgw1-4640x3472-mode-vendor-preview-2x2-b.patch
-38c02a195bf49670a3e12c6e6c6bd80ea865e3d2d428ef878f68c8d682ef25c5eafa76e94532500ff32d5d7c9db798b89b6e2e8d242047e7e39f1a995c08492a  begonia-extmod-20261226.tar.xz
+6606655592dbcabc1c48515ebd4533ff82b1aaa27a07f488a4cc31fac6e6c05bcc1554865d3ca6aa4f71feccf8b6af581fea082ff7104eee11d9735a8561537d  0129-arm64-dts-mediatek-mt6785-xiaomi-begonia-BT-SCO-thro.patch
+d9f5d853f6fbf9be83e57d5986c1d8c3614f9f9e414fe388e1af6379ffc07f12de524a23ffa564beb0a3def838c6d12bb778f8f0569a8433f5995cfdde05bbbf  0130-ASoC-mediatek-mt6785-mt6359-BTCVSD-front-end.patch
+900c18d75591e88caf294edb277d676af4bb8628fdc4b92880c13b674ec99c375c4737abc332a4646e4a37a10bf6ff003a8e91849bd2382d08c971f3e1072220  0131-power-supply-mtk_battery-show-the-real-SOC-again-aft.patch
+17969f7a2fc6ac6f6655c9005f61b769a4a81c8de6746846be768e34ca0610a30143fbc7bd8cdec689dd398028b34d813fca42be12d3ed10eed80cefa70d68b6  0132-power-supply-mt6359-lbat-throttle-low-battery-voltag.patch
+ea318e86728f2f00d6b02ce559d97458c9f76b0363c30086e93aa1c6cf46789cae3e636612f0c1738813700cb7310e257fd769dc47f24952e99bc0584ff0f1fd  0133-soc-mediatek-mt6785-spm-suspend-log-the-PCM-watchdog.patch
+761f27324ae72eaddec76785fd6b96211139f07e15be49baa785134776cd7bfb2c192d4189f8106b72a247f6c8e6bdc250d1c553f198d92d61cb276ea83a6219  0134-media-i2c-ov8856-full-resolution-3264x2448-at-24-MHz.patch
+416ea9ce188f02c431970780138f0decc542813f30f8c414ca17d85ad89d3101265af638cc8e872c775d3aa21b49928166c2b627c11ad6b8f6fc876530f9addc  0135-media-i2c-ov8856-keep-the-active-Bayer-order.patch
+9b40cfd039a0d8917b2c3d35c5d4425fb6c138898befe5359de9ca75624a98a383278a62b7f6b747096344b145128ea79c34fc7e6851e03ac1e0ac1568773a65  0136-thermal-drivers-mediatek-lvts-re-initialize-the-controllers-on-resume.patch
+7c692cb73395160334426745b143a85089b23dbdb9be3ab1b64c0cfecc3019d88eb84c0e2e51e789069a116097db274735efb4a5305a43d80171d03f6ac8d1e5  begonia-extmod-20261228.tar.xz
 "

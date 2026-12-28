@@ -1,0 +1,51 @@
+From e6f45e9a46ca204591fb84a5fb78bc12180f199b Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:17:26 +0400
+Subject: [PATCH] media: i2c: ov8856: keep the active Bayer order
+
+get_format(ACTIVE) passed the caller's code (usually 0) to
+ov8856_update_pad_format(), which reset the active Bayer order to the
+mode default, and set_format(TRY) changed the active order too. After
+libcamera chose SGRBG10 the bridge saw SBGGR10 on the sensor pad and
+refused to stream (EPIPE).
+---
+ drivers/media/i2c/ov8856.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/ov8856.c b/drivers/media/i2c/ov8856.c
+index 2f64ae8bf..ac3c7a77a 100644
+--- a/drivers/media/i2c/ov8856.c
++++ b/drivers/media/i2c/ov8856.c
+@@ -2707,7 +2707,15 @@ static int ov8856_set_format(struct v4l2_subdev *sd,
+ 				      fmt->format.height);
+ 
+ 	mutex_lock(&ov8856->mutex);
+-	ov8856_update_pad_format(ov8856, mode, &fmt->format);
++	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
++		/* a TRY format must not change the active Bayer order */
++		u32 active_index = ov8856->cur_mbus_index;
++
++		ov8856_update_pad_format(ov8856, mode, &fmt->format);
++		ov8856->cur_mbus_index = active_index;
++	} else {
++		ov8856_update_pad_format(ov8856, mode, &fmt->format);
++	}
+ 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
+ 		*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
+ 	} else {
+@@ -2749,8 +2757,11 @@ static int ov8856_get_format(struct v4l2_subdev *sd,
+ 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY)
+ 		fmt->format = *v4l2_subdev_state_get_format(sd_state,
+ 							    fmt->pad);
+-	else
++	else {
++		/* report the active code, not the default one */
++		fmt->format.code = ov8856_mbus_codes[ov8856->cur_mbus_index];
+ 		ov8856_update_pad_format(ov8856, ov8856->cur_mode, &fmt->format);
++	}
+ 
+ 	mutex_unlock(&ov8856->mutex);
+ 
+-- 
+2.53.0
+

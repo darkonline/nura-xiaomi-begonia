@@ -1,0 +1,44 @@
+From 25c265ced63db95e723a4b1e19b4679a3a450135 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:31:35 +0400
+Subject: [PATCH] ipa: libipa: awb: report the applied gains on frames without
+ statistics
+
+The software ISP computes statistics only on every kStatPerNumFrames-th
+frame, and AwbAlgorithmBase::process() returned before populating the
+metadata on the others, so their requests carried no ColourGains. An
+application developing the raw stream of such a request (COSMIC Camera on
+the Xiaomi Redmi Note 8 Pro) produced every second photo without white
+balance, green under tungsten light.
+---
+ src/ipa/libipa/awb.cpp | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index 3b95fec..3fa570c 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -367,8 +367,19 @@ void AwbAlgorithmBase::process(awb::ActiveState &state,
+ 			       const AwbStats &stats, unsigned int lux,
+ 			       ControlList &metadata)
+ {
+-	if (!stats.valid())
++	if (!stats.valid()) {
++		/*
++		 * Frames without statistics (the software ISP computes them only
++		 * on some frames) still report the gains applied to them, or an
++		 * application developing the raw stream of such a frame has no
++		 * white balance at all.
++		 */
++		metadata.set(controls::AwbEnable, frameContext.autoEnabled);
++		metadata.set(controls::ColourGains, { static_cast<float>(frameContext.gains.r()),
++						      static_cast<float>(frameContext.gains.b()) });
++		metadata.set(controls::ColourTemperature, frameContext.colourTemperature);
+ 		return;
++	}
+ 
+ 	auto awbResult = impl_->calculateAwb(stats, lux, { currentMode_->ctLo,
+ 							   currentMode_->ctHi });
+-- 
+2.53.0
+
