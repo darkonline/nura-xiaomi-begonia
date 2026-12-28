@@ -4,6 +4,12 @@
 
 Неофициальная сборка [postmarketOS](https://postmarketos.org) (Nura) для **Redmi Note 8 Pro (begonia, MediaTek Helio G90T / MT6785)**. Mainline-ядро 6.16.4 с сотней патчей, оболочка Plasma Mobile.
 
+<p align="center">
+  <img src="docs/images/home.jpg" width="30%" alt="Домашний экран">
+  <img src="docs/images/apps.jpg" width="30%" alt="Приложения">
+  <img src="docs/images/about.jpg" width="30%" alt="Сведения о системе">
+</p>
+
 ## Что работает
 
 | | |
