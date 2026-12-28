@@ -76,12 +76,26 @@ index 4a68f6b..7337249 100644
          let new_zoom = level.clamp(1.0, 10.0);
          if (new_zoom - self.zoom_level).abs() > 0.001 {
              self.zoom_level = new_zoom;
+diff --git a/src/app/handlers/motion_photo.rs b/src/app/handlers/motion_photo.rs
+index b57ea74..7acf4fc 100644
+--- a/src/app/handlers/motion_photo.rs
++++ b/src/app/handlers/motion_photo.rs
+@@ -444,6 +444,9 @@ impl AppModel {
+             && !self.recording.is_recording()
+             && !self.timelapse.is_active()
+             && !self.pending_close
++            // begonia: the camera stream stops while the screen is locked;
++            // the pre-roll ring (and its microphone) has to stop with it
++            && !crate::app::lens_group::camera_paused_by_lock(self.recording.is_recording())
+             && !self.camera_cancel_flag.load(Ordering::Acquire);
+         if !allowed {
+             self.retire_motion_photo_recorder();
 diff --git a/src/app/lens_group.rs b/src/app/lens_group.rs
 new file mode 100644
-index 0000000..a4bd773
+index 0000000..4731aba
 --- /dev/null
 +++ b/src/app/lens_group.rs
-@@ -0,0 +1,616 @@
+@@ -0,0 +1,618 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +//
 +// Phone lens group: the rear main, ultra-wide and macro cameras act as one
@@ -570,6 +584,8 @@ index 0000000..a4bd773
 +        if SCREEN_LOCKED.swap(locked, Ordering::Relaxed) != locked {
 +            info!(locked, "screen lock changed: camera stream {}",
 +                  if camera_paused_by_lock(self.recording.is_recording()) { "stopped" } else { "running" });
++            // Motion Photo pre-roll records the microphone: stop/restart it too
++            self.sync_motion_photo_recorder();
 +        }
 +        Task::none()
 +    }

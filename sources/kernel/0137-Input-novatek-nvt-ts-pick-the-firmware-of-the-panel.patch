@@ -1,0 +1,95 @@
+From c5ed56c2f3c2a74af8c9cf3abded3a8f99de2b58 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 22:15:53 +0400
+Subject: [PATCH 1/2] Input: novatek-nvt-ts - pick the firmware of the panel
+ the bootloader found
+
+Some phones ship with more than one display panel, each with its own
+touch controller firmware: the Xiaomi Redmi Note 8 Pro has CSOT and Tianma
+panels with a NT36672A, and the Tianma ones get broken touch (ghost and
+mirrored contacts) with the CSOT firmware.
+
+Accept a list in firmware-name together with mediatek,lcm-names, the
+panel driver names the MediaTek bootloader reports in /chosen
+atag,videolfb, and load the firmware of the panel found there. Without a
+match, or with a single firmware-name, the first firmware is used as
+before.
+---
+ .../input/touchscreen/novatek-nvt-ts-core.c   | 47 +++++++++++++++++--
+ 1 file changed, 44 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/touchscreen/novatek-nvt-ts-core.c b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+index 473e4067c..0578fc557 100644
+--- a/drivers/input/touchscreen/novatek-nvt-ts-core.c
++++ b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+@@ -10,6 +10,7 @@
+ #include <linux/input/mt.h>
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/property.h>
+ #include <linux/unaligned.h>
+ 
+@@ -211,6 +212,46 @@ static struct drm_panel_follower_funcs nvt_ts_panel_follower_funcs = {
+ 
+ EXPORT_GPL_SIMPLE_DEV_PM_OPS(nvt_ts_pm_ops, nvt_ts_suspend, nvt_ts_resume);
+ 
++/*
++ * Phones that ship with more than one display panel (and a touch controller
++ * firmware per panel) list the firmware files in "firmware-name" and, in
++ * the same order, the panel driver names the MediaTek bootloader reports in
++ * /chosen/atag,videolfb in "mediatek,lcm-names". Pick the firmware of the
++ * panel the bootloader found; without a match use the first one.
++ */
++static const char *nvt_ts_firmware_for_panel(struct device *dev)
++{
++	const char *fw[4], *lcm[4];
++	struct device_node *chosen;
++	const char *lfb = NULL;
++	int nfw, nlcm, len = 0, i, j;
++
++	nfw = device_property_read_string_array(dev, "firmware-name",
++						fw, ARRAY_SIZE(fw));
++	if (nfw <= 0)
++		return NULL;
++
++	nlcm = device_property_read_string_array(dev, "mediatek,lcm-names",
++						 lcm, ARRAY_SIZE(lcm));
++	chosen = of_find_node_by_path("/chosen");
++	if (chosen)
++		lfb = of_get_property(chosen, "atag,videolfb", &len);
++	of_node_put(chosen);
++
++	for (i = 0; lfb && i < min(nfw, nlcm); i++) {
++		size_t n = strlen(lcm[i]);
++
++		for (j = 0; n && j + n <= len; j++) {
++			if (!memcmp(lfb + j, lcm[i], n)) {
++				dev_info(dev, "panel %s: firmware %s\n", lcm[i], fw[i]);
++				return fw[i];
++			}
++		}
++	}
++
++	return fw[0];
++}
++
+ int nvt_ts_probe(struct device *dev, int irq, struct regmap *regmap,
+ 		 const struct input_id *id,
+ 		 nvt_ts_upload_firmware_impl upload_firmware)
+@@ -232,9 +273,9 @@ int nvt_ts_probe(struct device *dev, int irq, struct regmap *regmap,
+ 		return -EINVAL;
+ 
+ 	if (upload_firmware) {
+-		error = device_property_read_string(dev, "firmware-name", &data->fw_name);
+-		if (error)
+-			return dev_err_probe(dev, error, "unable to get firmware name\n");
++		data->fw_name = nvt_ts_firmware_for_panel(dev);
++		if (!data->fw_name)
++			return dev_err_probe(dev, -EINVAL, "unable to get firmware name\n");
+ 	}
+ 
+ 	data->dev = dev;
+-- 
+2.53.0
+

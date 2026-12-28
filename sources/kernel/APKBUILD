@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=120
+pkgrel=121
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -171,6 +171,10 @@ source="
 	0134-media-i2c-ov8856-full-resolution-3264x2448-at-24-MHz.patch
 	0135-media-i2c-ov8856-keep-the-active-Bayer-order.patch
 	0136-thermal-drivers-mediatek-lvts-re-initialize-the-controllers-on-resume.patch
+	0137-Input-novatek-nvt-ts-pick-the-firmware-of-the-panel.patch
+	0138-arm64-dts-mediatek-begonia-touch-firmware-per-panel.patch
+	0139-drm-panel-nt36672a-Tianma-panel-of-the-Redmi-Note-8-Pro.patch
+	0140-power-supply-mtk_battery-discharge-the-UI-SOC-at-the-rate-of-the-charge.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -348,5 +352,9 @@ ea318e86728f2f00d6b02ce559d97458c9f76b0363c30086e93aa1c6cf46789cae3e636612f0c173
 761f27324ae72eaddec76785fd6b96211139f07e15be49baa785134776cd7bfb2c192d4189f8106b72a247f6c8e6bdc250d1c553f198d92d61cb276ea83a6219  0134-media-i2c-ov8856-full-resolution-3264x2448-at-24-MHz.patch
 416ea9ce188f02c431970780138f0decc542813f30f8c414ca17d85ad89d3101265af638cc8e872c775d3aa21b49928166c2b627c11ad6b8f6fc876530f9addc  0135-media-i2c-ov8856-keep-the-active-Bayer-order.patch
 9b40cfd039a0d8917b2c3d35c5d4425fb6c138898befe5359de9ca75624a98a383278a62b7f6b747096344b145128ea79c34fc7e6851e03ac1e0ac1568773a65  0136-thermal-drivers-mediatek-lvts-re-initialize-the-controllers-on-resume.patch
+45d93341846d239d895fc790e0a8f9c9d1cac71cc33be2cebd9e49006fc23e251af6c17645a1b07507497cb6bfbcc2c2c56b121e20e136507610e7718b6ecb08  0137-Input-novatek-nvt-ts-pick-the-firmware-of-the-panel.patch
+6807cc7d8a8e381ba010133a27c9c2bb14af33356e0c8060ab37ce3e4ce07826223c0d960010cdfa32ddabbad58c432e1c946d42405d7fbccef53e9227a214fd  0138-arm64-dts-mediatek-begonia-touch-firmware-per-panel.patch
+1124a85101419e940d85b934eba54547d82f2987f8f3d18f2eae89bddade9b4b19e234e449d90409c4bb68d2128df8ee96883dfef06b9c6b0fe1c69df872fb1a  0139-drm-panel-nt36672a-Tianma-panel-of-the-Redmi-Note-8-Pro.patch
+f9c5ed98298e3407f59a4c3635667df61ff77c829d84c01fb2e430a85175a98561707d8cb84b2ec8f91aac0ae6a3d22731ed3f45dabbe5bd5729c6e0aff263d4  0140-power-supply-mtk_battery-discharge-the-UI-SOC-at-the-rate-of-the-charge.patch
 7c692cb73395160334426745b143a85089b23dbdb9be3ab1b64c0cfecc3019d88eb84c0e2e51e789069a116097db274735efb4a5305a43d80171d03f6ac8d1e5  begonia-extmod-20261228.tar.xz
 "

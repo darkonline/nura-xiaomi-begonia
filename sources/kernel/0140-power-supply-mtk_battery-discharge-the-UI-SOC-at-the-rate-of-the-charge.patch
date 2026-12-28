@@ -1,0 +1,47 @@
+From 23a77778251adcca6210e7e2ca66b5551b1fe80c Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 22:49:14 +0400
+Subject: [PATCH] power: supply: mtk_battery: discharge the UI SOC at the rate
+ of the charge
+
+fgr_update_uisoc_threshold() sized lt_gap for diff_soc_setting (50, i.e.
+0.5 %) of UI SOC, but fgr_bat_int2_l_handler() converts it to percent
+with UNIT_TRANS_100. On discharge the UI SOC fell twice as fast as the
+charge, scaled by ui/soc: it followed ui ~ soc^2 (41 % shown at 54 %
+real on a Redmi Note 8 Pro, 67*(54/69)^2 = 41) and reached 0 with half
+the battery left.
+
+Size lt_gap for 1 % (UNIT_TRANS_100), keeping the ui/soc scaling so both
+reach 0 together, and do not divide by a zero UI SOC.
+---
+ drivers/power/supply/mtk_battery_algo.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index b26436c86..cca0d90e1 100755
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -891,11 +891,16 @@ void fgr_update_uisoc_threshold(struct mtk_battery *gm)
+ 	if (algo->ht_gap < CAR_MIN_GAP)
+ 		algo->ht_gap = CAR_MIN_GAP;
+ 
+-	/* calculate ui lt_gap */
++	/*
++	 * calculate ui lt_gap: the charge for 1 % of ui_soc, scaled so that
++	 * ui_soc and soc reach 0 together. fgr_bat_int2_l_handler() turns it
++	 * into percent with UNIT_TRANS_100; with diff_soc_setting (0.5 %) here
++	 * ui_soc fell twice as fast as the charge (ui ~ soc^2: 41 % shown at
++	 * 54 % real).
++	 */
+ 	D_Remain = algo->soc * algo->quse_tb1 / 10000;
+-	algo->lt_gap =
+-		D_Remain * gm->fg_cust_data.diff_soc_setting
+-		/ algo->ui_soc;
++	algo->lt_gap = algo->ui_soc > 0 ?
++		D_Remain * UNIT_TRANS_100 / algo->ui_soc : 0;
+ 
+ 	if (algo->lt_gap < (algo->quse_tb1 / 1000))
+ 		algo->lt_gap = algo->quse_tb1 / 1000;
+-- 
+2.53.0
+

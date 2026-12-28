@@ -1,0 +1,119 @@
+From d1179f31be4ed848d966385eec01e9152e668a5d Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 22:28:06 +0400
+Subject: [PATCH] drm/panel: nt36672a: Tianma panel of the Redmi Note 8 Pro
+
+The Redmi Note 8 Pro (begonia) ships with CSOT or Tianma NT36672A panels.
+Add the Tianma init (as in the stock tianma_fhd_nt36672a_dsi_vdo_lcm_drv,
+taken from the mt6785-mainline 7.1 tree by Dinolek) and the
+xiaomi,begonia-tianma-nt36672a compatible.
+
+With the CSOT compatible, follow the bootloader: when LK reports the
+Tianma panel in /chosen atag,videolfb, use the Tianma init, so one device
+tree works on both variants.
+---
+ .../gpu/drm/panel/panel-novatek-nt36672a.c    | 74 ++++++++++++++++++-
+ 1 file changed, 73 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36672a.c b/drivers/gpu/drm/panel/panel-novatek-nt36672a.c
+index a50ea7e1c..f5713d86b 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36672a.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36672a.c
+@@ -680,6 +680,74 @@ static const struct nt36672a_panel_desc csot_fhd_video_panel_desc = {
+ 	.num_reset_seq = ARRAY_SIZE(csot_fhd_video_reset_seq),
+ };
+ 
++/*
++ * Tianma variant of the Redmi Note 8 Pro panel: init of the stock
++ * tianma_fhd_nt36672a_dsi_vdo_lcm_drv, as in mt6785-mainline 7.1 (Dinolek).
++ */
++static const struct nt36672a_panel_cmd tianma_begonia_video_on_cmds_2[] = {
++	{ .data = {0xFF, 0xF0} },
++	{ .data = {0xFB, 0x01} },
++	{ .data = {0xA2, 0x00} },
++	{ .data = {0xFF, 0x24} },
++	{ .data = {0xFB, 0x01} },
++	{ .data = {0xC3, 0x01} },
++	{ .data = {0xC4, 0x25} },
++	{ .data = {0xFF, 0x10} },
++};
++
++static const struct nt36672a_panel_desc tianma_begonia_video_panel_desc = {
++	.display_mode = &csot_fhd_video_panel_default_mode,
++
++	.width_mm = 69,
++	.height_mm = 150,
++
++	.mode_flags = MIPI_DSI_MODE_VIDEO |
++		      MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
++		      MIPI_DSI_CLOCK_NON_CONTINUOUS,
++	.format = MIPI_DSI_FMT_RGB888,
++	.lanes = 4,
++	.on_cmds_1 = csot_fhd_video_on_cmds_1,
++	/* without the last three: 0x51, 0x53, 0x55 */
++	.num_on_cmds_1 = ARRAY_SIZE(csot_fhd_video_on_cmds_1) - 3,
++	.on_cmds_2 = tianma_begonia_video_on_cmds_2,
++	.num_on_cmds_2 = ARRAY_SIZE(tianma_begonia_video_on_cmds_2),
++	.off_cmds = csot_fhd_video_off_cmds,
++	.num_off_cmds = ARRAY_SIZE(csot_fhd_video_off_cmds),
++	.reset_seq = csot_fhd_video_reset_seq,
++	.num_reset_seq = ARRAY_SIZE(csot_fhd_video_reset_seq),
++};
++
++/*
++ * The Redmi Note 8 Pro ships with CSOT or Tianma panels behind one device
++ * tree; the bootloader (LK) names the panel it found in
++ * /chosen/atag,videolfb. Follow it.
++ */
++static const struct nt36672a_panel_desc *
++nt36672a_begonia_desc(struct device *dev, const struct nt36672a_panel_desc *desc)
++{
++	static const char tianma[] = "tianma_fhd_nt36672a_dsi_vdo_lcm_drv";
++	struct device_node *chosen;
++	const char *lfb = NULL;
++	int len = 0, i;
++
++	if (desc != &csot_fhd_video_panel_desc)
++		return desc;
++
++	chosen = of_find_node_by_path("/chosen");
++	if (chosen)
++		lfb = of_get_property(chosen, "atag,videolfb", &len);
++	of_node_put(chosen);
++
++	for (i = 0; lfb && i + (int)sizeof(tianma) - 1 <= len; i++) {
++		if (!memcmp(lfb + i, tianma, sizeof(tianma) - 1)) {
++			dev_info(dev, "bootloader reports a Tianma panel\n");
++			return &tianma_begonia_video_panel_desc;
++		}
++	}
++
++	return desc;
++}
++
+ static int nt36672a_panel_add(struct nt36672a_panel *pinfo)
+ {
+ 	struct device *dev = &pinfo->link->dev;
+@@ -725,7 +793,7 @@ static int nt36672a_panel_probe(struct mipi_dsi_device *dsi)
+ 	dsi->mode_flags = desc->mode_flags;
+ 	dsi->format = desc->format;
+ 	dsi->lanes = desc->lanes;
+-	pinfo->desc = desc;
++	pinfo->desc = nt36672a_begonia_desc(&dsi->dev, desc);
+ 	pinfo->link = dsi;
+ 
+ 	mipi_dsi_set_drvdata(dsi, pinfo);
+@@ -768,6 +836,10 @@ static const struct of_device_id tianma_fhd_video_of_match[] = {
+ 		.compatible = "xiaomi,begonia-csot-nt36672a",
+ 		.data = &csot_fhd_video_panel_desc,
+ 	},
++	{
++		.compatible = "xiaomi,begonia-tianma-nt36672a",
++		.data = &tianma_begonia_video_panel_desc,
++	},
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, tianma_fhd_video_of_match);
+-- 
+2.53.0
+

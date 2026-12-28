@@ -1,0 +1,40 @@
+maintainer="Dinolek <git@dinolek.me>"
+pkgname=firmware-xiaomi-begonia
+pkgver=20260617
+pkgrel=0
+pkgdesc="Firmware for Xiaomi Redmi Note 8 Pro"
+subpackages="
+	$pkgname-touchscreen
+"
+url="https://gitlab.postmarketos.org/mt6785-mainline/firmware"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps pmb:cross-native"
+_commit="ea59e1c147b9d3af81590d599eefe8f988e15f11"
+source="
+	https://gitlab.postmarketos.org/mt6785-mainline/firmware/-/archive/$_commit/firmware-$_commit.tar.gz
+	10-touch-firmware.files
+"
+builddir="$srcdir/firmware-$_commit"
+
+package() {
+	# parent package is empty
+	mkdir -p "$pkgdir"
+}
+
+touchscreen() {
+	pkgdesc="Xiaomi Redmi Note 8 Pro touchscreen firmware"
+
+	# one firmware per display panel; the kernel picks the one of the
+	# panel the bootloader reports
+	install -Dm644 "$builddir/novatek/nt36672a_begonia_csot.bin.zst" \
+		"$builddir/novatek/nt36672a_begonia_tianma.bin.zst" -t \
+		"$subpkgdir/usr/lib/firmware/novatek/"
+	install -Dm644 "$srcdir/10-touch-firmware.files" -t \
+		"$subpkgdir/usr/share/mkinitfs/files/"
+}
+
+sha512sums="
+04f292b5e0ead2aea94a40e49816f9b7185e5edf9267a692787f6d91de2c59ff66054af839dc77ea0982a3309610076c8950393a3a29602d543821638da30c89  firmware-ea59e1c147b9d3af81590d599eefe8f988e15f11.tar.gz
+a6eed45f75f67a504dcfd7157ab68353a92e883dc7dafe8e2f2a33fd7bd6e92e13360436151eca1bccc989b912f63b84539219465ce7cc09937f9a900f2bd389  10-touch-firmware.files
+"
