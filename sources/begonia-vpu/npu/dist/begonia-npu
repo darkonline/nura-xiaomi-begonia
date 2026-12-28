@@ -1,0 +1,42 @@
+#!/bin/sh
+# begonia-npu PROGRAM [ARGS...]: run a program of the NeuroPilot chroot
+# (/var/lib/begonia-npu/root, put there by begonia-vpu/npu/install.sh) on the
+# VPU with the stock MediaTek NN libraries.  As root.  Relative file names are
+# taken from the current directory (bound to /work in the chroot).
+#   begonia-npu neuron_bench [conv dw big mnet ops]   checks against the CPU, speed
+#   begonia-npu tflite_run [-m neuron|cpu] [-n RUNS] [-o PREFIX] MODEL.tflite INPUT...
+#   begonia-npu neuron_probe mtk-dsp
+# NPU_LOG=V|D|I|W|E: Android log level (default W); NPUSHIM_LOG=1: trace the
+# stock VPU/ION calls.
+set -e
+R=${NPU_ROOT:-/var/lib/begonia-npu/root}
+if [ -z "$1" ] || [ "$1" = -h ] || [ "$1" = --help ]; then
+	sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+	exit 0
+fi
+[ "$(id -u)" = 0 ] || { echo "begonia-npu: run as root (sudo)" >&2; exit 1; }
+[ -x "$R/system/bin/linker64" ] || { echo "begonia-npu: no NeuroPilot chroot in $R" >&2; exit 1; }
+modprobe mt6785_vpu 2>/dev/null || true
+modprobe begonia_ion 2>/dev/null || true
+P=$1
+shift
+case $P in */*) ;; *) P=/system/bin/$P ;; esac
+exec unshare -m --propagation private sh -c '
+R=$1; W=$2; shift 2
+mount -t tmpfs -o mode=755,size=1m npudev "$R/dev"
+for n in null zero urandom random ion vpu; do
+	[ -c /dev/$n ] && cp -a /dev/$n "$R/dev/$n"
+done
+mkdir -p "$R/dev/socket" "$R/work"
+mount -t proc proc "$R/proc"
+mount --bind /sys "$R/sys"
+mount --bind "$W" "$R/work"
+python3 -u /usr/lib/begonia-gps/logdw.py "$R" "${NPU_LOG:-W}" &
+L=$!
+sleep 0.5
+set +e
+env LD_PRELOAD=libnpushim.so NPUSHIM_MODE=real NPUSHIM_LOG="${NPUSHIM_LOG:-0}" NPU_CWD=/work chroot "$R" "$@"
+rc=$?
+sleep 0.3
+kill $L
+exit $rc' sh "$R" "$(pwd)" "$P" "$@"

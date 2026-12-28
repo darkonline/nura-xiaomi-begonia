@@ -1,0 +1,176 @@
+From 1383fe3786cc4778d754ecfb05d61336a5b39846 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:51:58 +0400
+Subject: [PATCH 142/142] media: mediatek: camsv: pixels per clock from the
+ sensor link rate
+
+The pixel mode of SENINF and CAMSV came from the DT alone. A sensor mode
+whose link carries more RAW10 pixels than SENINF/CAMSV take at that many
+per CAMSV clock (560 MHz) overruns. Take the DT value as the minimum and
+raise it per stream from the sensor's LINK_FREQ (C-PHY 16 bits per 7
+symbols of a trio, D-PHY 2 bits per lane): S5KGW1 9280x6944 at 1.58 Gpx/s
+gets four pixels per clock, its binned modes keep two, the D-PHY sensors
+keep one.
+
+One block captured whole 9280x6944 frames at four pixels per clock
+(packed 10 bit, 11648-byte stride, no errors), so allow frames up to that
+size by default.
+---
+ .../mediatek/camsv/mtk_camsv_mt6785.c         | 65 ++++++++++++++-----
+ 1 file changed, 50 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 61af7c54c..697d0b4a0 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -36,6 +36,7 @@
+ 
+ #include <media/media-device.h>
+ #include <media/v4l2-async.h>
++#include <media/v4l2-ctrls.h>
+ #include <media/v4l2-device.h>
+ #include <media/v4l2-fwnode.h>
+ #include <media/v4l2-ioctl.h>
+@@ -108,9 +109,10 @@
+ 
+ #define CAMSV_MIN_W		64
+ #define CAMSV_MIN_H		64
+-#define CAMSV_MAX_W		4640
+-#define CAMSV_MAX_H		3472
++#define CAMSV_MAX_W		9280
++#define CAMSV_MAX_H		6944
+ #define CAMSV_DEF_SETTLE	30
++#define CAMSV_CLK_HZ		560000000ULL	/* CAMSV/SENINF pixel clock (camtg) */
+ #define CAMSV_MAX_SRC		5
+ 
+ /* CSI ports of the vendor HAL (CUSTOM_CFG_CSI_PORT) that are handled */
+@@ -137,11 +139,11 @@ static const struct camsv_port camsv_ports[] = {
+ };
+ 
+ /*
+- * The CAMSV size limit is not documented in the vendor sources. 4640x3472
+- * (S5KGW1 2x2 binned, 30 fps, packed 10 bit at two pixels per clock) was
+- * captured whole by one block (colour bars to the right edge). Larger only
+- * to test: 9280x6944 at 1.58 Gpx/s needs four pixels per clock (CAMSV
+- * clock 560 MHz).
++ * The CAMSV size limit is not documented in the vendor sources. One block
++ * captured whole frames (sensor colour bars to the right and bottom edges)
++ * of 4640x3472 (S5KGW1 2x2 binned, 30 fps, packed 10 bit at two pixels per
++ * clock) and of the full 9280x6944 (1.58 Gpx/s, 15 fps, packed 10 bit at four
++ * pixels per clock, chosen by camsv_stream_pixmode()).
+  */
+ static unsigned int max_width = CAMSV_MAX_W;
+ module_param(max_width, uint, 0644);
+@@ -212,6 +214,7 @@ struct camsv_ch {
+ 
+ 	struct camsv_src *active;	/* while streaming */
+ 	struct v4l2_subdev *sensor;	/* active->sd */
++	u32 pixmode;			/* of this stream: active->pixmode or more */
+ 	struct media_pipeline pipe;
+ 
+ 	struct video_device vdev;
+@@ -517,7 +520,7 @@ static void camsv_rx_start(struct camsv_ch *h, u32 dt, const struct camsv_src *s
+ 	m = h->mux;
+ 	SM(c, SEN_TOP_MUX + (m / 4) * 4, 0xfu << (8 * (m % 4)), pt->seninf << (8 * (m % 4)));
+ 	SM(c, SEN_MUX(m) + 4, 0xf, SEN_MUX_SRC_MIPI);
+-	SM(c, SEN_MUX(m) + 4, 0x300, src->pixmode << 8);
++	SM(c, SEN_MUX(m) + 4, 0x300, h->pixmode << 8);
+ 	SM(c, SEN_MUX(m) + 8, 0x30000, 0);
+ 	r = SR(c, SEN_MUX(m));
+ 	SW(c, SEN_MUX(m), r | 6);
+@@ -526,7 +529,7 @@ static void camsv_rx_start(struct camsv_ch *h, u32 dt, const struct camsv_src *s
+ 	/* cam mux (CAMSV n) <- seninf mux m */
+ 	k = h->cammux;
+ 	SM(c, SEN_CAM_MUX_CTRL + (k / 4) * 4, 0xffu << (8 * (k % 4)), m << (8 * (k % 4)));
+-	SM(c, SEN_CAM_MUX_CHK(k), 3, src->pixmode);
++	SM(c, SEN_CAM_MUX_CHK(k), 3, h->pixmode);
+ }
+ 
+ static void camsv_rx_stop(struct camsv_ch *h, const struct camsv_src *src)
+@@ -596,7 +599,7 @@ static void camsv_dma_start(struct camsv_ch *h)
+ 	if (h->cfmt->bpp == 2)
+ 		VM(h, SV_MODULE_EN, 0, 8);		/* unpacked, 16 bit/pixel */
+ 	VM(h, 0x54c, 7, h->cfmt->pak10 ? 1 : 0);	/* PAK: 8 or 10 bit unless unpacked */
+-	VM(h, 0x54c, 0x30, h->active->pixmode << 4);	/* PAK pixel mode */
++	VM(h, 0x54c, 0x30, h->pixmode << 4);		/* PAK pixel mode */
+ 	VW(h, 0x400, 0);
+ 	VM(h, 0x3b0, 0x80000000, 0);
+ 	VW(h, 0x3c4, 0xffffffff);
+@@ -608,7 +611,7 @@ static void camsv_dma_start(struct camsv_ch *h)
+ 	VM(h, SV_TG_VF_CON, 2, 0);
+ 	/* TG pixel mode (vendor _config): bit 1 two, bits 1 and 13 four per clock */
+ 	VM(h, SV_TG_SEN_MODE, 0x2002,
+-	   h->active->pixmode == 1 ? 0x2 : h->active->pixmode == 2 ? 0x2002 : 0);
++	   h->pixmode == 1 ? 0x2 : h->pixmode == 2 ? 0x2002 : 0);
+ 	VW(h, SV_TG_SEN_GRAB_PXL, h->fmt.width << 16);
+ 	VW(h, SV_TG_SEN_GRAB_LIN, lines << 16);
+ 	VW(h, SV_IMGO_XSIZE, line - 1);		/* data of a line; the stride is padded */
+@@ -618,8 +621,8 @@ static void camsv_dma_start(struct camsv_ch *h)
+ 	 * for 8-bit Bayer, 1/1/3 for 16-bit; the stride must be aligned to it.
+ 	 */
+ 	VW(h, SV_IMGO_STRIDE, bpl | 0x1000000 |
+-	   ((h->cfmt->bpp == 2 ? (h->active->pixmode == 2 ? 3 : 1)
+-			       : (1 << (h->active->pixmode + 1)) - 1) << 16));
++	   ((h->cfmt->bpp == 2 ? (h->pixmode == 2 ? 3 : 1)
++			       : (1 << (h->pixmode + 1)) - 1) << 16));
+ 	VW(h, 0x48, 0);
+ 	VW(h, 0x3c, 0x80000080);
+ 	VW(h, 0x40, 0x20002);
+@@ -855,6 +858,37 @@ static int camsv_src_conflict(struct camsv_ch *h, struct camsv_src *src)
+ 	return 0;
+ }
+ 
++/*
++ * Pixels per clock of a stream: the DT value (mediatek,pixel-mode), or more
++ * when the sensor's link carries more RAW10 pixels than SENINF/CAMSV take at
++ * that many per CAMSV clock (560 MHz): S5KGW1 9280x6944 sends 1.58 Gpx/s and
++ * needs four, its binned modes (0.73 and 0.82 Gpx/s) keep two.
++ */
++static u32 camsv_stream_pixmode(struct mtk_camsv *c, const struct camsv_src *src)
++{
++	struct v4l2_querymenu qm = { .id = V4L2_CID_LINK_FREQ };
++	struct v4l2_ctrl *ctrl;
++	u32 pm = src->pixmode;
++	u64 rate;
++
++	ctrl = v4l2_ctrl_find(src->sd->ctrl_handler, V4L2_CID_LINK_FREQ);
++	if (!ctrl)
++		return pm;
++	qm.index = v4l2_ctrl_g_ctrl(ctrl);
++	if (v4l2_querymenu(src->sd->ctrl_handler, &qm) || qm.value <= 0)
++		return pm;
++	/* RAW10: C-PHY 16 bits per 7 symbols of a trio, D-PHY 2 bits per lane */
++	if (src->cphy)
++		rate = div_u64((u64)qm.value * 16 * src->lanes, 7 * 10);
++	else
++		rate = div_u64((u64)qm.value * 2 * src->lanes, 10);
++	while (pm < 2 && rate > (u64)CAMSV_CLK_HZ << pm)
++		pm++;
++	if (pm != src->pixmode)
++		dev_dbg(c->dev, "%llu px/s on the link: %u pixels per clock\n", rate, 1u << pm);
++	return pm;
++}
++
+ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ {
+ 	struct camsv_ch *h = vb2_get_drv_priv(q);
+@@ -870,13 +904,14 @@ static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		ret = -EPIPE;
+ 		goto err_ret;
+ 	}
+-	if (h->cfmt->pak10 && h->active->pixmode == 2 &&
++	h->pixmode = camsv_stream_pixmode(c, h->active);
++	if (h->cfmt->pak10 && h->pixmode == 2 &&
+ 	    camsv_line_bytes(h->cfmt, h->fmt.width) % 8) {
+ 		dev_err(c->dev, "packed 10 bit at four pixels per clock needs a line of 8n bytes\n");
+ 		ret = -EINVAL;
+ 		goto err_ret;
+ 	}
+-	if (h->cfmt->bpp == 2 && h->active->pixmode) {
++	if (h->cfmt->bpp == 2 && h->pixmode) {
+ 		dev_err(c->dev, "16-bit output needs one pixel per clock\n");
+ 		ret = -EINVAL;
+ 		goto err_ret;
+-- 
+2.53.0
+
