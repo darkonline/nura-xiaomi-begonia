@@ -106,6 +106,10 @@ fi
 
 # VPU (mt6785_vpu in the kernel package's extra/): /dev/vpu for the video group
 put 644 "$S/begonia-vpu/driver/dist/90-begonia-vpu.rules" /etc/udev/rules.d
+# Neural networks on the VPU: begonia-npu runs programs of the NeuroPilot
+# chroot (/var/lib/begonia-npu/root: stock libraries from the backup, made by
+# begonia-vpu/npu/install.sh, not deployed here; not in the release yet)
+[ -n "$STAGE" ] || put 755 "$S/begonia-vpu/npu/dist/begonia-npu" /usr/bin
 
 # Modem (CCCI); its NVRAM copy (/var/lib/begonia-modem) is private and is
 # not deployed from here: restore it by hand from the backup if missing

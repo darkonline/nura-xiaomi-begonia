@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=121
+pkgrel=122
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -31,7 +31,7 @@ _config="config-$_flavor.$arch"
 # Out-of-tree modules (Wi-Fi/BT connectivity, CCCI modem, TFA98xx amplifier,
 # MediaTek video decoder for the stock vpud),
 # made by ~/src/begonia-extmod/assemble.sh
-_extmod="begonia-extmod-20261228"
+_extmod="begonia-extmod-20261229"
 source="
 	$url/-/archive/$_tag/linux-$_tag.tar.gz
 	$_config
@@ -356,5 +356,5 @@ ea318e86728f2f00d6b02ce559d97458c9f76b0363c30086e93aa1c6cf46789cae3e636612f0c173
 6807cc7d8a8e381ba010133a27c9c2bb14af33356e0c8060ab37ce3e4ce07826223c0d960010cdfa32ddabbad58c432e1c946d42405d7fbccef53e9227a214fd  0138-arm64-dts-mediatek-begonia-touch-firmware-per-panel.patch
 1124a85101419e940d85b934eba54547d82f2987f8f3d18f2eae89bddade9b4b19e234e449d90409c4bb68d2128df8ee96883dfef06b9c6b0fe1c69df872fb1a  0139-drm-panel-nt36672a-Tianma-panel-of-the-Redmi-Note-8-Pro.patch
 f9c5ed98298e3407f59a4c3635667df61ff77c829d84c01fb2e430a85175a98561707d8cb84b2ec8f91aac0ae6a3d22731ed3f45dabbe5bd5729c6e0aff263d4  0140-power-supply-mtk_battery-discharge-the-UI-SOC-at-the-rate-of-the-charge.patch
-7c692cb73395160334426745b143a85089b23dbdb9be3ab1b64c0cfecc3019d88eb84c0e2e51e789069a116097db274735efb4a5305a43d80171d03f6ac8d1e5  begonia-extmod-20261228.tar.xz
+aad090f012ec0c411b38cc204be58e2b97d111fffd82a1cb3233610db9e857cc587f2ab8cc897ce6b2360a8258a1e77d3aab49b2c03c15c3f0a70522e452892b  begonia-extmod-20261229.tar.xz
 "
