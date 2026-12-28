@@ -54,6 +54,8 @@ The images and `.apk` packages are in [Releases](../../releases).
 
 The release includes stock firmware taken from the MIUI `vendor` partition: for the Wi-Fi/BT/FM chip, the speaker amplifier, the GNSS daemon `mnld` and the video daemon `vpud` (32-bit Android libraries, run in a chroot). It belongs to MediaTek, Xiaomi and NXP. It is redistributed as is; we grant no license for it. The code in this repository is under the licenses of the projects it comes from: GPL-2.0 for the kernel and modules, MIT for the rest unless stated otherwise.
 
+The NeuroPilot libraries for the AI processor (MediaTek) are not in the release: the NPU tools in the sources take them from a backup of your own phone.
+
 **No phone's own data — radio calibration, MAC addresses, IMEI — is in the image.** On the first boot the system copies it from your own phone's partitions, read-only.
 
 ## No warranty

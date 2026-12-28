@@ -19,18 +19,19 @@ None of the changes has been submitted upstream yet.
 
 | Area | Level | What the change does | Where |
 |---|---|---|---|
-| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123 |
+| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140 |
 | Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049 |
-| CPU, GPU, thermal | Kernel | Temperature sensors and throttling, CPU idle, GPU capped at the stock 806 MHz | 0018, 0020, 0023, 0066 |
-| Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068 |
+| CPU, GPU, thermal | Kernel | Temperature sensors and throttling (also after sleep), CPU idle, GPU capped at the stock 806 MHz, low battery throttling | 0018, 0020, 0023, 0066, 0132, 0136 |
+| Display and touch | Kernel | The touch firmware and the panel setup chosen by the panel the bootloader reports (CSOT or Tianma) | 0137–0139 |
+| Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068, 0133 |
 | USB | Kernel | Device mode without a cable, USB after sleep, OTG host after sleep and on unplug | 0059–0062, 0065, 0069, 0103–0105 |
-| Wi-Fi, Bluetooth, FM, GPS | Kernel + kernel module | Memory and pins for the connectivity chip (device tree); MediaTek's Wi-Fi, Bluetooth, FM and GPS drivers ported to 6.16 | 0026, 0027, 0054, 0070, 0072; `sources/extmod` |
+| Wi-Fi, Bluetooth, FM, GPS | Kernel + kernel module | Memory and pins for the connectivity chip (device tree); MediaTek's Wi-Fi, Bluetooth, FM and GPS drivers ported to 6.16 | 0026, 0027, 0054, 0070, 0072, 0129, 0130; `sources/extmod` |
 | Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
 | Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
 | Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
-| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128; libcamera; COSMIC Camera |
+| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128, 0134, 0135, 0141, 0142; libcamera; COSMIC Camera |
 | Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
-| AI processor (VPU) | Kernel + kernel module | VPU node and supply in the device tree; a driver that powers the VPU on demand, starts the stock firmware and runs its algorithms through `/dev/vpu` | 0119; `sources/extmod` |
+| AI processor (VPU) | Kernel + kernel module | VPU node and supply in the device tree; a driver that powers the VPU on demand, starts the stock firmware and runs its algorithms through `/dev/vpu`; next version: buffer mappings and raw requests for MediaTek's stock NeuroPilot runtime (neural networks) with our NPU tools | 0119; `sources/extmod`, `sources/begonia-vpu` |
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
 | Compass | Library + app | iio-sensor-proxy reads the raw magnetometer; the “Compass” app | iio-sensor-proxy; `begonia-support` |
 | System services | OS | Starting Wi-Fi/BT/FM/GPS/modem, autosleep, the power-off charging screen, first-boot copy of the phone's own calibration data, mobile APN by carrier, crash log collection, USB tethering fixes | `begonia-support` |
@@ -54,6 +55,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0039** — stock battery ID voltages, so the right battery profile is chosen.
 - **0064** — the shown level does not lag far behind the real one after boot.
 - **0131** — the shown level returns to the real one after a voltage dip under heavy load (next version).
+- **0140** — on discharge the shown level falls at the rate of the real one; it fell up to twice as fast (a unit error in MediaTek's algorithm) (next version).
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
 - **0120–0123** — charging as stock: battery IR compensation and the main charger's own current (MT6360), the second charger's voltage limit above the main one, parallel charging ends at 0.75 A of the main charger; the SMB1351 is found when charging starts; end-of-charge voltage 4.33 V.
@@ -75,6 +77,12 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0023** — CPU idle state (core off).
 - **0066** — the GPU is capped at 806 MHz, as in stock for the G90T.
 - **0132** — low battery voltage throttling with the MT6359 LBAT comparator: the CPU below 3.25 V and the GPU below 3.1 V are slowed down, as in stock (next version).
+- **0136** — the LVTS temperature controllers are set up again after sleep: the power controller cuts their power, and after the first deep sleep the sensors stopped reading, so throttling worked only until then (next version).
+
+### Display and touch
+
+- **0137, 0138** — the touchscreen firmware is chosen by the panel the bootloader reports, CSOT or Tianma (next version).
+- **0139** — the Tianma panel variant: its setup sequence from the mt6785-mainline tree by Dinolek, chosen the same way, so one image serves both variants; not tested on a Tianma phone (next version).
 
 ### Deep sleep
 
@@ -142,6 +150,8 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0097, 0098** — depth GalaxyCore GC5035 (new driver).
 - **0125–0127** — CAMSV: MediaTek packed 10-bit output for the main camera (as stock), cacheable buffers with a 64-byte line step, frames up to 4640×3472, a guard against storms of capture errors.
 - **0128** — the 16 MP (4640×3472) mode of the S5KGW1, from the stock preview table.
+- **0134, 0135** — the ultra-wide at its full 3264×2448, 30 fps, from the stock capture table; the driver keeps the chosen Bayer order (next version).
+- **0141, 0142** — the full 64 MP (9280×6944, 15 fps) mode of the S5KGW1 from the stock tables, behind the module parameter `s5kgw1 modes_64m=1`; CAMSV chooses the pixels per clock from the sensor's link rate (4 for 64 MP, the other cameras as before) and takes frames up to 9280×6944 (next version).
 
 ### Video decoding
 
@@ -161,14 +171,14 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 |---|---|---|
 | Mesa 26.3 | Library | Panfrost: MediaTek tiled video frames are converted correctly (no crash, right picture) |
 | libfprint | Library | `begonia_fpc` driver: fingerprint enrolment and matching through the `begonia-fpcd` service |
-| libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera |
+| libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera; next version: stock tuning for all five cameras, autofocus on a chosen area, GPU noise reduction and sharpening, white balance on every frame |
 | ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
 | iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918) |
 | Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
 | plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |
-| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size |
+| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; next version: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU, the live-photo buffer stops while the screen is locked |
 
 ## Our own components
 
@@ -177,5 +187,6 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 - **Apps** (App): FM Radio, NFC, Torch (brightness), Level, Compass, USB mode, IR remote.
 - **Open replacements for MediaTek daemons**: the Wi-Fi/BT launcher, the Bluetooth bridge, the FM tool ([`sources/begonia-wifi`](../sources/begonia-wifi)); the modem file and RPC daemons and init ([`sources/begonia-modem`](../sources/begonia-modem)).
 - **`begonia-fpcd`** (OS): the fingerprint service — runs the stock FPC reader program outside the TEE and gives libfprint a simple socket protocol; fingerprint templates stay on the phone, readable by root only ([`sources/begonia-fp`](../sources/begonia-fp)).
+- **NPU tools** (next version, not in the image): neural networks on the VPU with MediaTek's stock NeuroPilot libraries — a library that gives them the stock VPU interface on top of our driver, a TensorFlow Lite runner, checks against the CPU, a photo demo; the libraries come from a backup of your phone ([`sources/begonia-vpu`](../sources/begonia-vpu)).
 
-Stock binaries that still run: the video daemon `vpud` and the GNSS daemon `mnld` (32-bit Android, in a chroot), plus firmware. See [Proprietary components](../README.md#proprietary-components).
+Stock binaries that still run: the video daemon `vpud` and the GNSS daemon `mnld` (32-bit Android, in a chroot), plus firmware; with the NPU tools also MediaTek's NeuroPilot libraries (64-bit Android, in a chroot, not shipped). See [Proprietary components](../README.md#proprietary-components).

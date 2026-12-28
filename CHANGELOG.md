@@ -4,31 +4,47 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
 
 ## Next / следующая — not released yet / ещё не выпущена
 
-- Kernel 6.16.4-r117:
+- Kernel 6.16.4-r123:
   - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
   - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
   - low battery: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, back above 3.4 V — as in stock;
   - Wi-Fi: a Wi-Fi Direct search no longer cuts off the Wi-Fi connection;
   - video decoder: plain NV12 output by default, so ffmpeg (`h264_v4l2m2m` and others) decodes correctly too, not only GStreamer; Xvid in MP4/AVI is decoded as MPEG-4;
   - modem: all channels of the call multiplexer are available as `wwan0at3`–`wwan0at5` (for diagnostics);
-  - quieter kernel log from the Wi-Fi, modem and video drivers.
-- Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps).
-- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays).
-- Known issues: in COSMIC Camera the main camera runs as one 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (also in 0.109.128; the app does not know MediaTek's packed 10-bit RAW yet). FM radio under PipeWire: after a while the sound slows down and turns into noise (also in 0.109.128); a new audio path for the FM app is in progress.
+  - quieter kernel log from the Wi-Fi, modem and video drivers;
+  - thermal protection after sleep: the temperature sensors are set up again on resume — before, they stopped reading after the first deep sleep, so throttling and the emergency shutdown worked only until then (also in 0.109.128);
+  - battery: on discharge the shown level falls at the rate of the measured charge (it could fall up to twice as fast);
+  - display: the touch firmware and the panel setup follow the panel the bootloader reports, so the CSOT and Tianma variants use the same image (the Tianma setup comes from the mt6785-mainline tree by Dinolek; not tested on a Tianma phone);
+  - ultra-wide camera (OV8856): the full 3264×2448 at 30 fps (was 1632×1224);
+  - main camera (S5KGW1): the full 64 MP mode (9280×6944, 15 fps) in the kernel, behind the module option `s5kgw1 modes_64m=1` — the capture block takes 4 pixels per clock for it; apps cannot use it yet;
+  - AI processor (VPU): the driver now serves MediaTek's stock NeuroPilot runtime — neural networks on both VPU cores (see the NPU tools below);
+  - video decoder: a broken stream ends with end-of-stream instead of waiting forever.
+- Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps); photos are no longer green now and then (white balance is reported on every frame); lens shading without a colour cast.
+- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); photos from the MediaTek packed RAW, processed on the GPU (Vulkan): the main camera at 16 MP, the ultra-wide at 8 MP (in 0.109.128 the main camera ran as one 2048×1536 stream with 3 MP photos); the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep).
+- NPU tools (`sources/begonia-vpu/npu`, not in the image): neural networks on the VPU with MediaTek's own NeuroPilot libraries, which the tools take from a backup of your phone — a TensorFlow Lite model runner (8-bit models through the stock Neuron delegate), checks against the CPU, and a demo that names what is in each new photo. MobileNet v1: ≈ 16 ms on the VPU with the same result as on the CPU, which stays free.
+- Known issues: FM radio under PipeWire: after a while the sound slows down and turns into noise (also in 0.109.128); a new audio path for the FM app is in progress.
 
 ---
 
-- Ядро 6.16.4-r117:
+- Ядро 6.16.4-r123:
   - голос Bluetooth-гарнитур (HFP): звуковое устройство «BTCVSD» для голоса через память чипа связи; вместе с новым `bt_bridge` CVSD и mSBC работают в обе стороны (проверено на слух с Bluetooth-гарнитурой);
   - батарея: после просадки напряжения под большой нагрузкой показ возвращается к измеренному заряду (раньше мог упасть до 0 % и остаться так до зарядки);
   - низкий заряд: ниже 3,25 В замедляется процессор, ниже 3,1 В — видеоядро, выше 3,4 В ограничение снимается — как в стоке;
   - Wi-Fi: поиск Wi-Fi Direct больше не обрывает подключение Wi-Fi;
   - видеодекодер: по умолчанию обычный NV12 — верно декодирует и ffmpeg (`h264_v4l2m2m` и др.), а не только GStreamer; Xvid в MP4/AVI декодируется как MPEG-4;
   - модем: все каналы мультиплексора вызовов доступны как `wwan0at3`–`wwan0at5` (для диагностики);
-  - тише журнал ядра от драйверов Wi-Fi, модема и видео.
-- Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с).
-- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось).
-- Известные проблемы: в COSMIC Camera основная камера идёт одним потоком 2048×1536 — видоискатель подтормаживает, снимки всего 3 Мп (так и в 0.109.128; программа пока не знает упакованный 10-битный RAW MediaTek). FM-радио под PipeWire: через некоторое время звук замедляется и переходит в шум (так и в 0.109.128); новый путь звука для программы FM в работе.
+  - тише журнал ядра от драйверов Wi-Fi, модема и видео;
+  - термозащита после сна: датчики температуры заново настраиваются при выходе из сна — раньше после первого глубокого сна они переставали читаться, и троттлинг с аварийным выключением работали только до него (так и в 0.109.128);
+  - батарея: при разряде показ падает со скоростью измеренного заряда (мог падать до двух раз быстрее);
+  - экран: прошивка тача и настройка панели выбираются по панели, о которой сообщает загрузчик, — варианты с CSOT и Tianma работают с одним образом (настройка Tianma — из дерева mt6785-mainline, автор Dinolek; на телефоне с Tianma не проверено);
+  - сверхширокая камера (OV8856): полные 3264×2448 при 30 к/с (было 1632×1224);
+  - основная камера (S5KGW1): полный режим 64 Мп (9280×6944, 15 к/с) в ядре за параметром модуля `s5kgw1 modes_64m=1` — блок захвата берёт для него 4 пикселя за такт; программы его пока не используют;
+  - нейропроцессор (VPU): драйвер теперь обслуживает стоковую среду NeuroPilot MediaTek — нейросети на обоих ядрах VPU (см. инструменты NPU ниже);
+  - видеодекодер: испорченный поток завершается концом потока, а не вечным ожиданием.
+- Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с); снимки больше не бывают зелёными (баланс белого сообщается на каждом кадре); затенение без цветного оттенка.
+- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); снимки из упакованного RAW MediaTek с обработкой на видеоядре (Vulkan): основная — 16 Мп, сверхширокая — 8 Мп (в 0.109.128 основная шла одним потоком 2048×1536 со снимками 3 Мп); буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал).
+- Инструменты NPU (`sources/begonia-vpu/npu`, не в образе): нейросети на VPU с родными библиотеками NeuroPilot MediaTek, которые инструменты берут из бэкапа вашего телефона, — запуск моделей TensorFlow Lite (8-битные модели через стоковый делегат Neuron), проверки против процессора и показ, который называет, что на каждом новом фото. MobileNet v1: ≈ 16 мс на VPU с тем же результатом, что на процессоре, а процессор свободен.
+- Известные проблемы: FM-радио под PipeWire: через некоторое время звук замедляется и переходит в шум (так и в 0.109.128); новый путь звука для программы FM в работе.
 
 ## 0.109.128 — third beta / третья бета (2026-12-26)
 

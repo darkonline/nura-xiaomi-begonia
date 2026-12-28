@@ -10,12 +10,12 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 
 | Device | Status | Details |
 |---|---|---|
-| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Panels from other vendors are untested |
+| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Next version: the touch firmware and the panel setup follow the panel the bootloader reports, so the Tianma variant uses the same image (not tested on a Tianma phone). Other panels are untested |
 | GPU — ARM Mali-G76 MC4 | ✅ | Panfrost. Clock capped at 806 MHz, like stock for the G90T |
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
-| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C |
-| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in the next version (the level returns to the measured charge). Next version: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock |
+| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C. Known issue in 0.109.128: after the first deep sleep the sensors stop reading, so throttling and the emergency shutdown work only until then — fixed in the next version |
+| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in the next version (the level returns to the measured charge). Next version: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock; on discharge the level falls at the real rate (it could fall up to twice as fast) |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
 | └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules; the second charger stops as in stock (when the main charger's current falls to 0.75 A; above 80 % only the main charger). The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
 | └ End-of-charge voltage | ✅ | 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V as the battery wears; the cycle count of a used battery is unknown, so the gentlest step is used). Higher only with your own build |
@@ -89,8 +89,8 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 
 | Camera | Status | Details |
 |---|---|---|
-| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. Known issue: COSMIC Camera does not know the packed 10-bit RAW format yet, so it runs the main camera as a single 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (16 MP works with libcamera's `cam`). Full 64 MP is not done |
-| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated |
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. Known issue in 0.109.128: COSMIC Camera does not know the packed 10-bit RAW format yet, so it runs the main camera as a single 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (16 MP works with libcamera's `cam`); fixed in the next version (16 MP photos from the RAW, processed on the GPU). Full 64 MP: in the next version the kernel has the 9280×6944 mode (15 fps) behind the module option `s5kgw1 modes_64m=1`; apps cannot use it yet |
+| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated. Next version: the full 3264×2448 at 30 fps (8 MP photos) and the stock colour tuning |
 | Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
 | Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
 | Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps, 10 bits |
@@ -102,6 +102,6 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 | Item | Status | Details |
 |---|---|---|
 | Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. Next version: the decoder outputs plain NV12 by default, so ffmpeg (`h264_v4l2m2m` and others) works too, bit for bit; Xvid in MP4/AVI plays as MPEG-4 |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries. Next version: neural networks run on it with MediaTek's own NeuroPilot libraries — TensorFlow Lite models (8-bit), MobileNet v1 in ≈ 16 ms with the same result as on the CPU — through the NPU tools in the sources; the libraries are not in the image, the tools take them from a backup of your phone. The VPU runs at 312 MHz (stock: up to 750 MHz) |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |
