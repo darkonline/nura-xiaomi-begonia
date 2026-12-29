@@ -2,7 +2,7 @@
 
 [Русский](HARDWARE.ru.md)
 
-Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested.
+Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. **Next version** — done after beta 0.109.128: it is in the sources (the latest tag) and will be in the next beta images, not in the 0.109.128 ones.
 
 Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/Russian variant, with MIUI 12.5 (Android 11) before installation. Other units may differ. Please report in Issues.
 
@@ -47,7 +47,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | └ OTG: USB-C headset | ✅ | Audio, microphone, volume and play/pause buttons. Sound switches to it when it is plugged in |
 | └ OTG: keyboard, mouse | ✅ | |
 | └ OTG: Bluetooth dongle | ✅ | Tested with a CSR8510: a second adapter next to the built-in one |
-| └ OTG: Wi-Fi dongles | ⏳ | Drivers for Realtek, MediaTek, Ralink (e.g. RT5370) and Atheros (ath9k_htc, carl9170) USB chips are in the kernel. The firmware is not in the image: `sudo apk add linux-firmware-other linux-firmware-rtlwifi linux-firmware-rtw88 linux-firmware-ath9k_htc`. Not tested with a device yet |
+| └ OTG: Wi-Fi dongles | ✅ | Tested with a TP-Link on Ralink RT5370: a second Wi-Fi in NetworkManager next to the built-in one, 2.4 GHz, about 30 Mbit/s down and 19 up. Drivers for Realtek, MediaTek, Ralink and Atheros (ath9k_htc, carl9170) USB chips are in the kernel. The firmware is not in the image: `sudo apk add linux-firmware-other linux-firmware-rtlwifi linux-firmware-rtw88 linux-firmware-ath9k_htc` |
 | └ OTG: USB Ethernet, USB serial adapters, NTFS disks, fast USB SSDs (UAS) | ⏳ | Drivers are in the kernel, not tested with devices |
 | SD card — MediaTek MSDC | ✅ | |
 
@@ -85,14 +85,14 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 
 ## Cameras
 
-All cameras work through libcamera with software processing. The app is **COSMIC Camera**, with "0.5 · 1× · 2" buttons and auto-macro; in the next version also a horizon level, tap to focus, exposure by swiping up and down, noise reduction and sharpening on the GPU, and stock colour tuning for all five cameras. There is no stock-style processing (HDR, night mode, portrait): it needs MediaTek's closed ISP and APU.
+All cameras work through libcamera with software processing. The app is **COSMIC Camera**, with "0.5 · 1× · 2" buttons and auto-macro; in the next version also a horizon level, tap to focus, exposure by swiping up and down, noise reduction and sharpening on the GPU, and stock colour tuning for all five cameras. There is no stock-style processing (HDR, night mode): it needs MediaTek's closed ISP and APU. Next version: a portrait mode of our own, see the depth camera below.
 
 | Camera | Status | Details |
 |---|---|---|
 | Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. Known issue in 0.109.128: COSMIC Camera does not know the packed 10-bit RAW format yet, so it runs the main camera as a single 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (16 MP works with libcamera's `cam`); fixed in the next version (16 MP photos from the RAW, processed on the GPU). Full 64 MP: in the next version the kernel has the 9280×6944 mode (15 fps) behind the module option `s5kgw1 modes_64m=1`; apps cannot use it yet |
 | Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated. Next version: the full 3264×2448 at 30 fps (8 MP photos) and the stock colour tuning |
 | Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
-| Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams, but no app uses it |
+| Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams. Next version: the portrait mode of COSMIC Camera — background blur by depth, the face stays sharp; it needs a one-time stereo calibration of your phone, the tools are in the sources (`begonia-camera`), not in the image |
 | Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps, 10 bits |
 | Flash / torch — MT6360 LEDs | ✅ | Torch in quick settings |
 | Video recording | ✅ | In COSMIC Camera |

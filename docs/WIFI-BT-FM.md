@@ -13,7 +13,7 @@ This document explains how Wi-Fi, Bluetooth and FM radio work in the beta and wh
 | Wake-on-WLAN during sleep | ✅ |
 | Recovery after a chip crash | ✅ (~9 s, no reboot) |
 | Bluetooth (BR/EDR, LE), A2DP, AVRCP | ✅ |
-| Bluetooth headset voice (HFP: CVSD, mSBC) | ✅ next version |
+| Bluetooth headset voice (HFP: CVSD, mSBC) | ✅ next version (in the sources, not in the 0.109.128 images) |
 | FM radio, station scan | ✅ |
 | RDS | 🟡 does not always arrive |
 

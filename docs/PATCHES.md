@@ -29,7 +29,7 @@ None of the changes has been submitted upstream yet.
 | Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
 | Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
 | Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
-| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128, 0134, 0135, 0141, 0142; libcamera; COSMIC Camera |
+| Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128, 0134, 0135, 0141–0143; libcamera; COSMIC Camera |
 | Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
 | AI processor (VPU) | Kernel + kernel module | VPU node and supply in the device tree; a driver that powers the VPU on demand, starts the stock firmware and runs its algorithms through `/dev/vpu`; next version: buffer mappings and raw requests for MediaTek's stock NeuroPilot runtime (neural networks) with our NPU tools | 0119; `sources/extmod`, `sources/begonia-vpu` |
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
@@ -152,6 +152,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0128** — the 16 MP (4640×3472) mode of the S5KGW1, from the stock preview table.
 - **0134, 0135** — the ultra-wide at its full 3264×2448, 30 fps, from the stock capture table; the driver keeps the chosen Bayer order (next version).
 - **0141, 0142** — the full 64 MP (9280×6944, 15 fps) mode of the S5KGW1 from the stock tables, behind the module parameter `s5kgw1 modes_64m=1`; CAMSV chooses the pixels per clock from the sensor's link rate (4 for 64 MP, the other cameras as before) and takes frames up to 9280×6944 (next version).
+- **0143** — with the second capture block (`camsv1=1`) the links of the sensors to it start disabled, so libcamera can link every camera to the first block and lists all five (the depth camera's link was enabled at start and libcamera saw four); the portrait mode enables it for the depth camera only while it runs (next version).
 
 ### Video decoding
 
@@ -178,7 +179,7 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 | plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |
-| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; next version: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU, the live-photo buffer stops while the screen is locked |
+| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; next version: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU, the live-photo buffer stops while the screen is locked, the Portrait button (background blur by the depth camera, `sources/begonia-camera`) |
 
 ## Our own components
 

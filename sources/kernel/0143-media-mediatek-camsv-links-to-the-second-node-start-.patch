@@ -1,0 +1,39 @@
+From 10da88fee6b1d0e826f45ce23fb82251d7b22002 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 13:50:26 +0400
+Subject: [PATCH 143/143] media: mediatek: camsv: links to the second node
+ start disabled
+
+With camsv1=1 the depth sensor GC5035 (camsv mask 3) got its link to
+mtk-camsv1 enabled at bind time, as the first sensor of that node. A
+sensor may be on one node at a time, so libcamera then failed to link it
+to mtk-camsv0 (EBUSY) and dropped the camera: 4 of 5 cameras. Only the
+first node starts with an enabled link; the user of the second node
+(begonia-depthcam) enables its link itself.
+---
+ drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+index 697d0b4a0..772e118ce 100644
+--- a/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
++++ b/drivers/media/platform/mediatek/camsv/mtk_camsv_mt6785.c
+@@ -1252,8 +1252,13 @@ static int camsv_notify_bound(struct v4l2_async_notifier *nf, struct v4l2_subdev
+ 		for (unsigned int i = 0; i < c->nsrc; i++)
+ 			if (c->src[i].link[n])
+ 				first = false;
+-		/* the first sensor bound to a node starts enabled (on one node only) */
+-		first = first && !enabled;
++		/*
++		 * The first sensor bound to the first node starts enabled (on one
++		 * node only); links to the second node (camsv1=1) start disabled,
++		 * else libcamera cannot link that sensor to the first node (EBUSY)
++		 * and loses the camera.
++		 */
++		first = first && !enabled && n == 0;
+ 		enabled = enabled || first;
+ 		ret = media_create_pad_link(&sd->entity, pad, &h->vdev.entity, 0,
+ 					    first ? MEDIA_LNK_FL_ENABLED : 0);
+-- 
+2.53.0
+

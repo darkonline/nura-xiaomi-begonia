@@ -111,6 +111,21 @@ put 644 "$S/begonia-vpu/driver/dist/90-begonia-vpu.rules" /etc/udev/rules.d
 # begonia-vpu/npu/install.sh, not deployed here; not in the release yet)
 [ -n "$STAGE" ] || put 755 "$S/begonia-vpu/npu/dist/begonia-npu" /usr/bin
 
+# Portrait mode of COSMIC Camera: the depth sensor (GC5035) streamed on the
+# second CAMSV block (module option camsv1=1, rootfs/etc/modprobe.d) beside
+# libcamera, and the background blur by its distance (OpenCV). The stereo
+# calibration /var/lib/begonia-camera/stereo-s5kgw1-gc5035.yml is made per
+# phone with begonia-camera/stereo, not deployed here; without it the app
+# shows no portrait button. Not in the release yet.
+if [ -z "$STAGE" ]; then
+	C=$S/begonia-camera/portrait
+	put 755 "$(bin "$C/depthcam")" /usr/lib/begonia-camera
+	put 755 "$C/begonia-depthcam" /usr/bin
+	put 755 "$C/begonia-portrait" /usr/bin
+	put 644 "$C/haarcascade_frontalface_alt2.xml" /usr/share/begonia-camera
+	put 644 "$C/begonia-camsv1.conf" /etc/modprobe.d
+fi
+
 # Modem (CCCI); its NVRAM copy (/var/lib/begonia-modem) is private and is
 # not deployed from here: restore it by hand from the backup if missing
 M=$S/begonia-modem/tools
@@ -138,6 +153,7 @@ printf "%s\n" postmarketos-ui-plasma-mobile postmarketos-ui-plasma-mobile-system
 # QML apps here (Compass, Level) use Qt Sensors; Torch needs only Kirigami
 printf "%s\n" qt6-qtsensors >> "$T/packages"
 printf "%s\n" v4l-utils >> "$T/packages"	# ir-ctl for the IR remote
+[ -n "$STAGE" ] || printf "%s\n" py3-opencv >> "$T/packages"	# begonia-portrait (portrait mode)
 echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service begonia-vpud.service begonia-apn.timer begonia-fpcd.service" > "$T/units"
 printf "%s\n" begonia-waydroid-mpris.service > "$T/user-units"
 cp "$HERE/apply.sh" "$T/"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# begonia-depthcam [SOCKET [WATCH_PID]]: the depth sensor GC5035 on the second
+# CAMSV block (module option camsv1=1) for the portrait mode of the camera
+# app, next to the main camera of libcamera.  Sets the sensor's link to CAMSV1
+# for the run and takes it away afterwards (libcamera then links the sensor to
+# CAMSV0 itself).  Stops on SIGTERM or when process WATCH_PID is gone.
+set -u
+SOCK=${1:-${XDG_RUNTIME_DIR:-/tmp}/begonia-depthcam.sock}
+WATCH=${2:-0}
+BIN=${BEGONIA_DEPTHCAM_BIN:-/usr/lib/begonia-camera/depthcam}
+M=$(for m in /dev/media*; do media-ctl -d "$m" -p 2>/dev/null | grep -q mtk-camsv1 && echo "$m"; done | head -1)
+[ -n "$M" ] || { echo "begonia-depthcam: no mtk-camsv1 node (options mtk_camsv_mt6785 camsv1=1)" >&2; exit 1; }
+V=$(media-ctl -d "$M" -e mtk-camsv1)
+S=$(media-ctl -d "$M" -e 'gc5035 6-0037')
+media-ctl -d "$M" -l '"gc5035 6-0037":0->"mtk-camsv0":0[0]' 2>/dev/null
+media-ctl -d "$M" -l '"gc5035 6-0037":0->"mtk-camsv1":0[1]' || exit 1
+media-ctl -d "$M" -V '"gc5035 6-0037":0[fmt:SRGGB10_1X10/1296x972]' || exit 1
+"$BIN" "$V" "$S" "$SOCK" 24 "$WATCH" &
+pid=$!
+trap 'kill -TERM $pid 2>/dev/null' TERM INT HUP
+wait $pid
+rc=$?
+# wait again if a signal interrupted the first wait
+kill -0 $pid 2>/dev/null && wait $pid
+media-ctl -d "$M" -l '"gc5035 6-0037":0->"mtk-camsv1":0[0]' 2>/dev/null
+exit $rc

@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=123
+pkgrel=124
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -177,6 +177,7 @@ source="
 	0140-power-supply-mtk_battery-discharge-the-UI-SOC-at-the-rate-of-the-charge.patch
 	0141-media-i2c-s5kgw1-full-resolution-9280x6944-mode.patch
 	0142-media-mediatek-camsv-pixels-per-clock-from-the-senso.patch
+	0143-media-mediatek-camsv-links-to-the-second-node-start-.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -360,5 +361,6 @@ ea318e86728f2f00d6b02ce559d97458c9f76b0363c30086e93aa1c6cf46789cae3e636612f0c173
 f9c5ed98298e3407f59a4c3635667df61ff77c829d84c01fb2e430a85175a98561707d8cb84b2ec8f91aac0ae6a3d22731ed3f45dabbe5bd5729c6e0aff263d4  0140-power-supply-mtk_battery-discharge-the-UI-SOC-at-the-rate-of-the-charge.patch
 5a98e852c3ff62a54f687d3bd8ffa470c17c77ac98ad27138dcbc1e08e7275fe384fabb305313ac12ac1e71d2be1a72be3c5193a55c2cc810f3540a13ce568db  0141-media-i2c-s5kgw1-full-resolution-9280x6944-mode.patch
 6549f7c9b59184bf4b8d2fe0f371c3cbe8b51ca886c4f8fb4ad0d14651cb4ecfcf2439f39ac38e93ec1d8e8131ba3f36feeed54c6538847af5eef560bf304db1  0142-media-mediatek-camsv-pixels-per-clock-from-the-senso.patch
+172b6274a37085d0d03a991321daac2e3a4411e30bb73dce9da6d19c0ae86c12b082a10fafb9422c8d7ad678781b71539ba694b8e807bb7310a89f7aefa3079d  0143-media-mediatek-camsv-links-to-the-second-node-start-.patch
 aad090f012ec0c411b38cc204be58e2b97d111fffd82a1cb3233610db9e857cc587f2ab8cc897ce6b2360a8258a1e77d3aab49b2c03c15c3f0a70522e452892b  begonia-extmod-20261229.tar.xz
 "

@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+# begonia-portrait PHOTO.jpg DEPTH.raw [options]: background blur ("portrait")
+# of a photo of the main camera (S5KGW1) by the distance from the depth
+# sensor frame (GC5035, begonia-depthcam) taken at the same moment.
+#
+# The photo has the pixels of the sensor frame (orientation only in EXIF), cut
+# to --crop of a --raw-size frame.  Steps: main and depth frames rectified
+# with the stereo calibration; per photo the main image is re-aligned to the
+# depth one (scale, rotation, row offset from matched points: focus moves
+# the lens and with it the scale by ~1 %); SGBM + WLS disparity; distance per
+# photo pixel; blur by the circle of confusion of a virtual lens (--aperture
+# mm) focused at the subject: the --focus point (a tap), else the largest
+# face (OpenCV Haar cascade, any of three orientations), else the centre.
+# The in-focus zone covers the depth of the face (nose to ears), or a band
+# around the subject.  The result keeps the EXIF of the photo.
+import argparse
+import fcntl
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+
+CALIB = '/var/lib/begonia-camera/stereo-s5kgw1-gc5035.yml'
+FACES = '/usr/share/begonia-camera/haarcascade_frontalface_alt2.xml'
+DW, DH, BLACK, FULL = 1296, 972, 1024, 16383
+RS = (1440, 1080)          # rectified frame (depth sensor scale)
+T0 = time.time()
+
+
+def log(*a):
+    if not opt.quiet:
+        print(f'[{time.time() - T0:5.1f} s]', *a, flush=True)
+
+
+def exif_segment(data):
+    """the Exif APP1 segment of a JPEG, or b''"""
+    i = 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker, ln = data[i + 1], int.from_bytes(data[i + 2:i + 4], 'big')
+        if marker == 0xE1 and data[i + 4:i + 10] == b'Exif\0\0':
+            return data[i:i + 2 + ln]
+        if marker == 0xDA:
+            break
+        i += 2 + ln
+    return b''
+
+
+def exif_orientation(seg):
+    """EXIF orientation (1, 3, 6, 8) from the Exif APP1 segment, 1 if none"""
+    t = seg[10:]
+    if len(t) < 8 or t[:2] not in (b'II', b'MM'):
+        return 1
+    e = 'little' if t[:2] == b'II' else 'big'
+    off = int.from_bytes(t[4:8], e)
+    n = int.from_bytes(t[off:off + 2], e)
+    for k in range(n):
+        q = off + 2 + 12 * k
+        if int.from_bytes(t[q:q + 2], e) == 0x112:
+            return int.from_bytes(t[q + 8:q + 10], e)
+    return 1
+
+
+def parse():
+    p = argparse.ArgumentParser(description='background blur by the depth sensor')
+    p.add_argument('photo')
+    p.add_argument('depth')
+    p.add_argument('-o', '--out')
+    p.add_argument('--calib', default=CALIB)
+    p.add_argument('--raw-size', default='4640x3472')
+    p.add_argument('--crop', help='x,y,w,h of the photo in the raw frame')
+    p.add_argument('--focus', help='subject point (a tap), photo fractions; default: '
+                   'the largest face, else the centre')
+    p.add_argument('--faces', default=FACES, help='Haar cascade of frontal faces')
+    p.add_argument('--focus-mm', type=float, default=0)
+    p.add_argument('--aperture', type=float, default=36.0, help='virtual aperture, mm')
+    p.add_argument('--sharp-zone', type=float, default=1.0,
+                   help='blur radius (half-photo px) still drawn sharp: the subject stays the photo')
+    p.add_argument('--fgs-lambda', type=float, default=400.0)
+    p.add_argument('--fgs-sigma', type=float, default=10.0)
+    p.add_argument('--debug', help='prefix for debug images')
+    p.add_argument('--remove-depth', action='store_true', help='delete DEPTH once read')
+    p.add_argument('-q', '--quiet', action='store_true')
+    return p.parse_args()
+
+
+opt = parse()
+# a debug directory keeps the depth frame and the depth map of every portrait
+DEBUG_DIR = os.environ.get('BEGONIA_PORTRAIT_DEBUG') or (
+    '/var/tmp/portrait-debug' if os.path.isdir('/var/tmp/portrait-debug') else '')
+if DEBUG_DIR and not opt.debug:
+    opt.debug = os.path.join(DEBUG_DIR, os.path.splitext(os.path.basename(opt.photo))[0])
+    opt.quiet = False
+    sys.stdout = open(opt.debug + '.log', 'w')
+# one portrait at a time (about 1 GB of memory each)
+_lock = open(os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'begonia-portrait.lock'), 'w')
+fcntl.flock(_lock, fcntl.LOCK_EX)
+dr = np.fromfile(opt.depth, '<u2', DW * DH)
+if opt.debug:
+    dr.tofile(opt.debug + '-depth.raw')
+    print('args', ' '.join(sys.argv[1:]), flush=True)
+if opt.remove_depth:
+    os.unlink(opt.depth)
+if dr.size != DW * DH:
+    sys.exit(f'{opt.depth}: short depth frame')
+dr = dr.reshape(DH, DW)
+fs = cv2.FileStorage(opt.calib, cv2.FILE_STORAGE_READ)
+K0, D0, K1, D1, R, T = (fs.getNode(k).mat() for k in ('K0', 'D0', 'K1', 'D1', 'R', 'T'))
+s0 = tuple(int(x) for x in fs.getNode('size0').mat().ravel())     # 2320x1736
+s1 = tuple(int(x) for x in fs.getNode('size1').mat().ravel())     # 1296x972
+raw_w, raw_h = (int(x) for x in opt.raw_size.split('x'))
+
+photo_bytes = open(opt.photo, 'rb').read()
+photo = cv2.imdecode(np.frombuffer(photo_bytes, np.uint8),
+                     cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+oh, ow = photo.shape[:2]
+cx0, cy0, cw, ch = ((int(v) for v in opt.crop.split(',')) if opt.crop else (0, 0, raw_w, raw_h))
+sc = cw / ow
+assert abs(ch / oh - sc) < 0.01, 'crop and photo size disagree'
+# the raw frame is the calibration frame binned less (4 MP: 1, 16 MP: 2,
+# 64 MP: 4), same field of view: x_calib = (x_raw + 0.5) / kb - 0.5
+kb = raw_w / s0[0]
+assert abs(raw_h / s0[1] - kb) < 1e-3, 'raw frame and calibration differ in shape'
+log(f'photo {ow}x{oh}, crop {cx0},{cy0} {cw}x{ch} of {raw_w}x{raw_h}')
+
+# --- main image in the calibration geometry (half photo pixel q: photo
+# pixel 2q + 0.5, raw pixel cx0 + (2q + 1) sc - 0.5)
+half = cv2.resize(photo, (ow // 2, oh // 2), interpolation=cv2.INTER_AREA)
+A = np.array([[2 * sc / kb, 0, (cx0 + sc) / kb - 0.5], [0, 2 * sc / kb, (cy0 + sc) / kb - 0.5]], np.float64)
+main4 = cv2.warpAffine(half, A, s0, flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
+mval4 = cv2.warpAffine(np.ones(half.shape[:2], np.uint8), A, s0, flags=cv2.INTER_NEAREST)
+
+# --- depth frame
+dep = cv2.cvtColor(dr, cv2.COLOR_BayerBG2BGR).astype(np.float32)
+dep = np.maximum(dep - BLACK, 0) / (FULL - BLACK)
+m = dep.reshape(-1, 3).mean(0)
+dep *= m.mean() / np.maximum(m, 1e-6)
+
+# --- rectification in the depth sensor's pixel scale
+sx, sy = s1[0] / s0[0], s1[1] / s0[1]
+S = np.array([[sx, 0, 0.5 * sx - 0.5], [0, sy, 0.5 * sy - 0.5], [0, 0, 1]])
+K0s = S @ K0
+R0, R1, P0, P1, Q, _, _ = cv2.stereoRectify(K0s, D0, K1, D1, s1, R, T, alpha=1, newImageSize=RS)
+f, base = P0[0, 0], P1[0, 3] / P1[0, 0]
+assert base > 0 and abs(P1[1, 3]) < 1e-6
+m0 = cv2.initUndistortRectifyMap(K0s, D0, R0, P0, RS, cv2.CV_32FC1)
+m1 = cv2.initUndistortRectifyMap(K1, D1, R1, P1, RS, cv2.CV_32FC1)
+small = cv2.resize(main4, s1, interpolation=cv2.INTER_AREA)
+sval = cv2.resize(mval4, s1, interpolation=cv2.INTER_NEAREST)
+r0 = cv2.remap(small, *m0, cv2.INTER_LINEAR)
+v0 = cv2.remap(sval, *m0, cv2.INTER_NEAREST) > 0
+r1 = cv2.remap(dep, *m1, cv2.INTER_LINEAR)
+v1 = cv2.remap(np.ones(s1[::-1], np.uint8), *m1, cv2.INTER_NEAREST) > 0
+dsat = cv2.remap((dr >= FULL - 400).astype(np.uint8), *m1, cv2.INTER_NEAREST) > 0
+
+
+def norm_grey(img, valid, gamma):
+    g = img.astype(np.float32).mean(2)
+    if gamma:
+        g = np.power(np.clip(g, 0, None), 1 / 2.2)
+    sel = valid & (g > 0)
+    g = (g - g[sel].mean()) / max(g[sel].std(), 1e-6) * 40 + 110
+    g = np.clip(g, 1, 255)          # 0 is kept for "no image here"
+    g[~valid] = 0
+    return g.astype(np.uint8)
+
+
+g1 = norm_grey(r1, v1, True)          # linear raw -> gamma
+cxr, cyr = float(P0[0, 2]), float(P0[1, 2])
+yy, xx = np.mgrid[0:RS[1], 0:RS[0]].astype(np.float32)
+corr = np.zeros(3)                     # s, theta, ty
+
+
+def corrected(img, interp):
+    s, th, ty = (float(v) for v in corr)
+    mx = xx + s * (xx - cxr) - th * (yy - cyr)
+    my = yy + s * (yy - cyr) + th * (xx - cxr) + ty
+    return cv2.remap(img, mx, my, interp)
+
+
+def match_rows(g0, g1, n=1500, tw=7, dmin=-4, dmax=80, dyr=4, min_score=0.7, stats=None):
+    """sparse matches main -> depth along the rows: (x, y, dx, dy) with
+    x_depth = x + dx, y_depth = y - dy; normalised cross-correlation of a
+    (2tw+1)^2 patch, unique peak, sub-pixel by parabola"""
+    pts = cv2.goodFeaturesToTrack(g0, n, 0.002, 16, mask=(g0 > 0).astype(np.uint8), blockSize=7)
+    out = []
+    if pts is None:
+        return np.zeros((0, 4))
+    H, W = g0.shape
+    for x, y in pts.reshape(-1, 2):
+        x, y = int(round(x)), int(round(y))
+        if x - tw < 0 or y - tw - dyr < 0 or x + dmax + tw >= W or y + tw + dyr >= H or x + dmin - tw < 0:
+            continue
+        t = g0[y - tw:y + tw + 1, x - tw:x + tw + 1]
+        if t.std() < 6:
+            continue
+        strip = g1[y - tw - dyr:y + tw + dyr + 1, x + dmin - tw:x + dmax + tw + 1]
+        if (strip == 0).any():
+            continue
+        r = cv2.matchTemplate(strip, t, cv2.TM_CCOEFF_NORMED)
+        j = np.unravel_index(np.argmax(r), r.shape)
+        best = r[j]
+        rr = r.copy()
+        rr[max(0, j[0] - 2):j[0] + 3, max(0, j[1] - 3):j[1] + 4] = -1
+        if stats is not None:
+            stats.append((best, best - rr.max()))
+        if best < min_score or j[0] in (0, r.shape[0] - 1) or j[1] in (0, r.shape[1] - 1):
+            continue
+        if rr.max() > best - 0.05:          # a second, almost as good place
+            continue
+        c, u, d = r[j[0], j[1]], r[j[0] - 1, j[1]], r[j[0] + 1, j[1]]
+        oy = 0.5 * (u - d) / (u - 2 * c + d) if (u - 2 * c + d) < 0 else 0
+        l_, rt = r[j[0], j[1] - 1], r[j[0], j[1] + 1]
+        ox = 0.5 * (l_ - rt) / (l_ - 2 * c + rt) if (l_ - 2 * c + rt) < 0 else 0
+        dx = j[1] + ox + dmin
+        dy = -(j[0] + oy - dyr)
+        out.append((x, y, dx, dy))
+    return np.array(out, np.float64).reshape(-1, 4)
+
+
+def fit_rows(mt):
+    """robust fit dy = s (y - cy) + theta (x - cx) + ty, terms the points
+    cannot support left out; -> (s, theta, ty, median |dy| before, after, n)"""
+    x, y, dy = mt[:, 0], mt[:, 1], mt[:, 3]
+    cols, names = [np.ones(len(x))], ['ty']
+    if np.std(y) > 120:
+        cols.append(y - cyr)
+        names.append('s')
+    if np.std(x) > 150:
+        cols.append(x - cxr)
+        names.append('th')
+    X = np.stack(cols, 1)
+    keep = np.ones(len(x), bool)
+    for _ in range(5):
+        c, *_ = np.linalg.lstsq(X[keep], dy[keep], rcond=None)
+        res = dy - X @ c
+        mad = np.median(np.abs(res[keep])) + 1e-3
+        keep = np.abs(res) < 3 * 1.4826 * mad
+    v = dict(zip(names, c))
+    s_, th, ty = (float(np.clip(v.get('s', 0), -0.015, 0.015)),
+                  float(np.clip(v.get('th', 0), -0.006, 0.006)), float(np.clip(v['ty'], -3, 3)))
+    after = dy - (s_ * (y - cyr) + th * (x - cxr) + ty)
+    return s_, th, ty, float(np.median(np.abs(dy[keep]))), float(np.median(np.abs(after[keep]))), int(keep.sum())
+
+
+g0 = norm_grey(r0, v0, False)
+st_ = []
+mt = match_rows(g0, g1, stats=st_)
+if st_ and opt.debug:
+    st_ = np.array(st_)
+    log('match scores 25/50/75/90 %:', np.round(np.percentile(st_[:, 0], [25, 50, 75, 90]), 2),
+        'margin 50 %:', round(float(np.median(st_[:, 1])), 3), 'tried', len(st_))
+if len(mt) >= 12:
+    s_, th, ty, before, after, nk = fit_rows(mt)
+    log(f'align: {len(mt)} matches ({nk} used), row error {before:.2f} -> {after:.2f} px with '
+        f'scale {s_ * 100:+.2f} %, rotation {np.degrees(th):+.3f} deg, offset {ty:+.2f} px')
+    if before - after > 0.1:
+        corr[:] = (s_, th, ty)
+        g0c = norm_grey(corrected(r0, cv2.INTER_LINEAR), corrected(v0.astype(np.uint8), cv2.INTER_NEAREST) > 0,
+                        False)
+        mt2 = match_rows(g0c, g1)
+        if len(mt2) >= 12:
+            chk = float(np.median(np.abs(mt2[:, 3])))
+            log(f'align check: row error {chk:.2f} px ({len(mt2)} matches)')
+            if chk > before:
+                corr[:] = 0
+                log('alignment made it worse, not used')
+else:
+    log(f'only {len(mt)} matches, pair used as calibrated')
+
+r0c = corrected(r0, cv2.INTER_LINEAR)
+v0c = corrected(v0.astype(np.uint8), cv2.INTER_NEAREST) > 0
+g0 = norm_grey(r0c, v0c, False)
+
+# --- disparity (depth camera is the left one: flip so the main view is "left")
+L, Rt = cv2.flip(g0, 1), cv2.flip(g1, 1)
+nd, mind, bs = 80, -4, 5
+sgbm = cv2.StereoSGBM_create(minDisparity=mind, numDisparities=nd, blockSize=bs,
+                             P1=8 * bs * bs, P2=32 * bs * bs, disp12MaxDiff=1,
+                             uniquenessRatio=8, speckleWindowSize=120, speckleRange=2,
+                             preFilterCap=31, mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY)
+right = cv2.ximgproc.createRightMatcher(sgbm)
+dl = sgbm.compute(L, Rt)
+drr = right.compute(Rt, L)
+wls = cv2.ximgproc.createDisparityWLSFilter(sgbm)
+wls.setLambda(6000)
+wls.setSigmaColor(1.2)
+disp = cv2.flip(wls.filter(dl, L, disparity_map_right=drr).astype(np.float32) / 16.0, 1)
+# blown-out main pixels (lamps, a white screen: all channels clipped) cannot
+# be matched; one clipped channel can (bright skin clips red first, the grey
+# image keeps its texture)
+sat = corrected(cv2.remap((small.min(2) >= 250).astype(np.uint8), *m0, cv2.INTER_NEAREST),
+                cv2.INTER_NEAREST) > 0
+sat = (sat | dsat).astype(np.uint8)
+good = (disp > 0.3) & v0c & v1 & ~cv2.dilate(sat, np.ones((9, 9), np.uint8)).astype(bool)
+log(f'disparity: f {f:.0f} px, baseline {base:.2f} mm, valid {good[v0c].mean() * 100:.0f} %')
+
+# --- back to the photo (half resolution grid first)
+hh, hw = half.shape[:2]
+gy, gx = np.mgrid[0:hh, 0:hw].astype(np.float32)
+x4 = 2 * sc / kb * gx + (cx0 + sc) / kb - 0.5
+y4 = 2 * sc / kb * gy + (cy0 + sc) / kb - 0.5
+pts = np.stack([x4 * sx + 0.5 * sx - 0.5, y4 * sy + 0.5 * sy - 0.5], -1).reshape(-1, 1, 2)
+uv = cv2.undistortPoints(pts, K0s, D0, R=R0, P=P0).reshape(hh, hw, 2)
+s_, th, ty = (float(v) for v in corr)
+ux = uv[..., 0] - (s_ * (uv[..., 0] - cxr) - th * (uv[..., 1] - cyr))
+uy = uv[..., 1] - (s_ * (uv[..., 1] - cyr) + th * (uv[..., 0] - cxr) + ty)
+dh_ = cv2.remap(np.where(good, disp, 0).astype(np.float32), ux, uy, cv2.INTER_LINEAR)
+ch_ = cv2.remap(good.astype(np.float32), ux, uy, cv2.INTER_LINEAR)
+# edge-aware densification guided by the photo: fast global smoother on
+# disparity x confidence and on confidence (normalised convolution)
+guide = cv2.resize(half, (hw // 2, hh // 2), interpolation=cv2.INTER_AREA)
+q = (hw // 2, hh // 2)
+dq = cv2.resize(dh_ * ch_, q, interpolation=cv2.INTER_AREA)
+cq = cv2.resize(ch_, q, interpolation=cv2.INTER_AREA)
+fnum = cv2.ximgproc.fastGlobalSmootherFilter(guide, dq, opt.fgs_lambda, opt.fgs_sigma)
+fden = cv2.ximgproc.fastGlobalSmootherFilter(guide, cq, opt.fgs_lambda, opt.fgs_sigma)
+conf_q = np.clip(fden, 0, 1)
+dq = np.where(fden > 0.02, fnum / np.maximum(fden, 1e-3), 0).astype(np.float32)
+known_q = (dq > 0.3) & (conf_q > 0.08)
+if known_q.mean() < 0.3:
+    log('too little depth, no portrait')
+    sys.exit(3)
+
+
+def fill_pushpull(v, c):
+    """v where c is low filled smoothly: a pyramid of normalised averages,
+    coarse levels fill the holes of the finer ones"""
+    num, den = (v * c).astype(np.float32), c.astype(np.float32)
+    levels = []
+    while min(num.shape) > 16:
+        levels.append((num, den))
+        num, den = cv2.pyrDown(num), cv2.pyrDown(den)
+    est = num / np.maximum(den, 1e-6)
+    for num, den in reversed(levels):
+        up = cv2.pyrUp(est, dstsize=(num.shape[1], num.shape[0]))
+        w = np.clip(den * 6, 0, 1)
+        est = w * (num / np.maximum(den, 1e-6)) + (1 - w) * up
+    return est
+
+
+cw_ = np.where(known_q, conf_q, 0).astype(np.float32)
+# the smoother's estimate follows the photo's edges: keep it wherever it has
+# any support; the push-pull fill (blind to edges) only where it has none
+fill = fill_pushpull(np.where(known_q, dq, 0), cw_)
+wq = np.clip(fden * 40, 0, 1)
+dq = wq * np.where(dq > 0.3, dq, fill) + (1 - wq) * fill
+# back to half resolution, edges from the photo again
+dhalf = cv2.resize(dq, (hw, hh), interpolation=cv2.INTER_LINEAR)
+dhalf = cv2.ximgproc.guidedFilter(cv2.cvtColor(half, cv2.COLOR_BGR2GRAY), dhalf, 4, 30.0)
+zhalf = (f * base / np.maximum(dhalf, 0.3)).astype(np.float32)
+log(f'depth from {known_q.mean() * 100:.0f} % of the photo, the rest filled')
+
+
+def find_face(img):
+    """the largest frontal face of the half photo: (x0, y0, x1, y1) of its
+    inner part (eyes, nose, cheeks) in img pixels, or None.  The photo is
+    tried upright by its EXIF orientation, then turned either way (the
+    orientation is the sensor's, the phone may be held sideways)."""
+    if not os.path.exists(opt.faces):
+        return None
+    cc = cv2.CascadeClassifier(opt.faces)
+    grey = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    H_, W_ = grey.shape
+    k0 = {1: 0, 6: 1, 3: 2, 8: 3}.get(exif_orientation(ex), 0)
+    for k in (k0, (k0 + 1) % 4, (k0 + 3) % 4):
+        g = np.rot90(grey, -k) if k else grey          # k turns clockwise
+        s = 640 / max(g.shape)
+        g = cv2.equalizeHist(cv2.resize(np.ascontiguousarray(g), None, fx=s, fy=s,
+                                        interpolation=cv2.INTER_AREA))
+        m = int(min(g.shape) * 0.08)
+        found = cc.detectMultiScale(g, 1.1, 4, minSize=(m, m))
+        if len(found) == 0:
+            continue
+        gh, gw = g.shape
+        # largest, nearer the centre if alike
+        x, y, w, h = max(found, key=lambda r: r[2] * r[3] * (1 - 0.5 * np.hypot(
+            (r[0] + r[2] / 2) / gw - 0.5, (r[1] + r[3] / 2) / gh - 0.5)))
+        xs = np.array([x + 0.2 * w, x + 0.8 * w]) / s
+        ys = np.array([y + 0.2 * h, y + 0.75 * h]) / s
+        pts = []
+        for u in xs:
+            for v in ys:          # turned image -> img (inverse of k turns)
+                pts.append({0: (u, v), 1: (v, H_ - 1 - u), 2: (W_ - 1 - u, H_ - 1 - v),
+                            3: (W_ - 1 - v, u)}[k])
+        pts = np.array(pts)
+        log(f'face {w / s * 2:.0f} px (turn {k * 90} deg), {len(found)} found')
+        return (int(pts[:, 0].min()), int(pts[:, 1].min()),
+                int(np.ceil(pts[:, 0].max())), int(np.ceil(pts[:, 1].max())))
+    return None
+
+
+ex = exif_segment(photo_bytes)
+face = None if (opt.focus or opt.focus_mm) else find_face(half)
+if face:
+    x0, y0, x1, y1 = face
+    zface = zhalf[y0:y1, x0:x1]
+    zface = zface[zface > 0]
+    zf = float(np.median(zface))
+    p5, p90 = np.percentile(zface, [5, 90])
+    # the whole face in focus (nose to cheeks and ears), not deeper than a
+    # head: ears are some 10 cm behind the cheeks
+    zn = float(np.clip(p5 * 0.97, max(zf * 0.65, zf - 200), zf * 0.95))
+    zr = float(np.clip(p90 * 1.05, zf * 1.08, min(zf * 1.35, zf + 150)))
+    how = 'face'
+else:
+    fx_, fy_ = (float(v) for v in (opt.focus or '0.5,0.5').split(','))
+    px, py = int(fx_ * hw), int(fy_ * hh)
+    win = zhalf[max(0, py - hh // 24):py + hh // 24, max(0, px - hw // 24):px + hw // 24]
+    zf = opt.focus_mm or float(np.percentile(win[win > 0], 30))
+    zn, zr = zf * 0.94, zf * 1.10
+    how = 'point' if opt.focus else 'centre'
+log(f'subject ({how}) {zf:.0f} mm, in focus {zn:.0f}-{zr:.0f} mm; distance 5/50/95 %: '
+    + ' '.join(f'{np.percentile(zhalf, q):.0f}' for q in (5, 50, 95)) + ' mm')
+
+# --- blur: circle of confusion radius in half-resolution pixels
+fpx_half = K0[0, 0] * kb / (2 * sc)      # focal length in half-photo pixels
+iz = 1.0 / np.maximum(zhalf, 1)
+dz = np.maximum(iz - 1.0 / zn, 0) + np.maximum(1.0 / zr - iz, 0)     # outside the zone, 1/mm
+coc = opt.aperture * fpx_half * dz / 2
+coc = np.maximum(coc - opt.sharp_zone, 0)
+coc = cv2.GaussianBlur(coc, (0, 0), 2)
+# blur radii (half-photo px) and the resolution each is made at: kernels up
+# to 7x7 (from 9x9 on filter2D goes through the DFT, ~25x slower here)
+SCALES = [(1, [0, 1, 2]), (2, [3.5, 5.5]), (4, [8, 12]), (8, [17, 24]), (16, [32])]
+radii = [r for _, rs in SCALES for r in rs]
+coc = np.clip(coc, 0, radii[-1]).astype(np.float32)
+# background behind the subject (soft): gathers only from itself, so the
+# sharp subject does not bleed into the blurred background
+behind = np.clip((zhalf / zr - 1.0) / 0.10, 0, 1).astype(np.float32)
+idx = np.interp(coc, radii, np.arange(len(radii))).astype(np.float32)
+
+
+def disk(r):
+    ri = int(np.ceil(r))
+    k = np.zeros((2 * ri + 1, 2 * ri + 1), np.float32)
+    cv2.circle(k, (ri, ri), int(round(r * 16)), 1.0, -1, cv2.LINE_AA, 4)
+    return k / k.sum()
+
+
+def blurred(im, imb, be, r):
+    """picture blurred by a disc of radius r (px of this scale); the
+    background behind the subject gathers only from itself"""
+    k = disk(r)
+    num = cv2.filter2D(imb, -1, k, borderType=cv2.BORDER_REFLECT)
+    den = cv2.filter2D(be, -1, k, borderType=cv2.BORDER_REFLECT)
+    plain = cv2.filter2D(im, -1, k, borderType=cv2.BORDER_REFLECT)
+    a = be * np.clip(den * (1 / 0.3), 0, 1)
+    bg = cv2.divide(num, cv2.merge([np.maximum(den, 1e-3)] * 3))
+    return cv2.blendLinear(bg, plain, a, 1 - a)
+
+
+img = half.astype(np.float32)
+imgb = img * behind[..., None]
+out = np.zeros_like(img)
+i = 0
+for scale, rs in SCALES:
+    if scale == 1:
+        im, imb, be = img, imgb, behind
+    else:
+        sz = (hw // scale, hh // scale)
+        im, imb, be = (cv2.resize(x, sz, interpolation=cv2.INTER_AREA) for x in (img, imgb, behind))
+    for r in rs:
+        # weights of the layers at half resolution: they sum to one everywhere
+        w = np.clip(1 - np.abs(idx - i), 0, 1)
+        i += 1
+        if not w.any():
+            continue
+        layer = img if r == 0 else blurred(im, imb, be, r / scale)
+        if layer.shape[:2] != (hh, hw):
+            layer = cv2.resize(layer, (hw, hh), interpolation=cv2.INTER_LINEAR)
+        cv2.accumulateProduct(layer, cv2.merge([w] * 3), out)
+del img, imgb, im, imb
+log('blur done')
+up = cv2.resize(np.clip(out, 0, 255).astype(np.uint8), (ow, oh), interpolation=cv2.INTER_LINEAR)
+wf = cv2.resize(np.clip((coc - 0.2) / 0.8, 0, 1), (ow, oh), interpolation=cv2.INTER_LINEAR)
+final = cv2.blendLinear(up, photo, wf, (1 - wf).astype(np.float32))
+ok, enc = cv2.imencode('.jpg', final, [cv2.IMWRITE_JPEG_QUALITY, 92])
+enc = enc.tobytes()
+
+
+if ex:
+    j = 2
+    if enc[2:4] == b'\xff\xe0':                     # after JFIF APP0
+        j = 4 + int.from_bytes(enc[4:6], 'big')
+    enc = enc[:j] + ex + enc[j:]
+out_path = opt.out or os.path.splitext(opt.photo)[0] + '_portrait.jpg'
+tmp = out_path + '.part'
+with open(tmp, 'wb') as fo:
+    fo.write(enc)
+os.replace(tmp, out_path)
+log('saved', out_path)
+if opt.debug:
+    inv = 1000.0 / np.maximum(zhalf, 1)
+    nv = np.clip((inv - 0.2) / (4.0 - 0.2), 0, 1)
+    cv2.imwrite(opt.debug + '-depth.jpg', cv2.applyColorMap((nv * 255).astype(np.uint8), cv2.COLORMAP_TURBO))
+    cv2.imwrite(opt.debug + '-rect.jpg', np.hstack([cv2.cvtColor(g1, cv2.COLOR_GRAY2BGR),
+                                                    cv2.cvtColor(g0, cv2.COLOR_GRAY2BGR)]))
+    np.save(opt.debug + '-depth.npy', zhalf)

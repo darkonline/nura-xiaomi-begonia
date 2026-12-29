@@ -2,9 +2,14 @@
 
 What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
 
-## Next / следующая — not released yet / ещё не выпущена
+## Next / следующая — sources only, no images yet / только исходники, образов ещё нет
 
-- Kernel 6.16.4-r123:
+Changes since beta 0.109.128 (the latest release with images). They are already in the source tags `v0.120.136` … `v0.124.143` (the latest has all of them) and will be in the images of the next beta.
+
+Изменения после беты 0.109.128 (последней с образами). Они уже есть в тегах исходников `v0.120.136` … `v0.124.143` (в последнем — все) и войдут в образы следующей беты.
+
+- Kernel 6.16.4-r124:
+  - cameras: with the second capture block on (module option `mtk_camsv_mt6785 camsv1=1`) libcamera keeps all five cameras — the depth camera's link to the second block started enabled, so it listed four;
   - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
   - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
   - low battery: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, back above 3.4 V — as in stock;
@@ -20,13 +25,15 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
   - AI processor (VPU): the driver now serves MediaTek's stock NeuroPilot runtime — neural networks on both VPU cores (see the NPU tools below);
   - video decoder: a broken stream ends with end-of-stream instead of waiting forever.
 - Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps); photos are no longer green now and then (white balance is reported on every frame); lens shading without a colour cast.
-- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); photos from the MediaTek packed RAW, processed on the GPU (Vulkan): the main camera at 16 MP, the ultra-wide at 8 MP (in 0.109.128 the main camera ran as one 2048×1536 stream with 3 MP photos); the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep).
+- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); photos from the MediaTek packed RAW, processed on the GPU (Vulkan): the main camera at 16 MP, the ultra-wide at 8 MP (in 0.109.128 the main camera ran as one 2048×1536 stream with 3 MP photos); the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep); a Portrait button for the portrait mode below (shown only when its tools and the calibration are installed); a tap on a camera without autofocus no longer floods the journal with “Control 0x00000025 not found”.
+- Portrait mode (`sources/begonia-camera`, not in the image): background blur by the depth camera. The depth camera streams on the second capture block next to the main one; for each photo the frame taken at the same moment (within 25 ms) is matched with OpenCV and a `_portrait.jpg` is written next to the photo (EXIF kept), 4–9 s later. The subject is a tap, else the largest face, else the centre; the in-focus zone covers the face from the nose to the ears. Needs a one-time stereo calibration of your phone (a ChArUco board on a PC monitor; tools in `stereo/`).
 - NPU tools (`sources/begonia-vpu/npu`, not in the image): neural networks on the VPU with MediaTek's own NeuroPilot libraries, which the tools take from a backup of your phone — a TensorFlow Lite model runner (8-bit models through the stock Neuron delegate), checks against the CPU, and a demo that names what is in each new photo. MobileNet v1: ≈ 16 ms on the VPU with the same result as on the CPU, which stays free.
 - Known issues: FM radio under PipeWire: after a while the sound slows down and turns into noise (also in 0.109.128); a new audio path for the FM app is in progress.
 
 ---
 
-- Ядро 6.16.4-r123:
+- Ядро 6.16.4-r124:
+  - камеры: со вторым блоком захвата (параметр модуля `mtk_camsv_mt6785 camsv1=1`) libcamera видит все пять камер — связь камеры глубины со вторым блоком создавалась включённой, и камер было видно четыре;
   - голос Bluetooth-гарнитур (HFP): звуковое устройство «BTCVSD» для голоса через память чипа связи; вместе с новым `bt_bridge` CVSD и mSBC работают в обе стороны (проверено на слух с Bluetooth-гарнитурой);
   - батарея: после просадки напряжения под большой нагрузкой показ возвращается к измеренному заряду (раньше мог упасть до 0 % и остаться так до зарядки);
   - низкий заряд: ниже 3,25 В замедляется процессор, ниже 3,1 В — видеоядро, выше 3,4 В ограничение снимается — как в стоке;
@@ -42,7 +49,8 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
   - нейропроцессор (VPU): драйвер теперь обслуживает стоковую среду NeuroPilot MediaTek — нейросети на обоих ядрах VPU (см. инструменты NPU ниже);
   - видеодекодер: испорченный поток завершается концом потока, а не вечным ожиданием.
 - Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с); снимки больше не бывают зелёными (баланс белого сообщается на каждом кадре); затенение без цветного оттенка.
-- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); снимки из упакованного RAW MediaTek с обработкой на видеоядре (Vulkan): основная — 16 Мп, сверхширокая — 8 Мп (в 0.109.128 основная шла одним потоком 2048×1536 со снимками 3 Мп); буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал).
+- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); снимки из упакованного RAW MediaTek с обработкой на видеоядре (Vulkan): основная — 16 Мп, сверхширокая — 8 Мп (в 0.109.128 основная шла одним потоком 2048×1536 со снимками 3 Мп); буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал); кнопка «Портрет» для режима ниже (видна, только если поставлены его инструменты и калибровка); касание на камере без автофокуса больше не засыпает журнал ошибкой «Control 0x00000025 not found».
+- Режим «Портрет» (`sources/begonia-camera`, не в образе): размытие фона по камере глубины. Камера глубины снимает на втором блоке захвата рядом с основной; к каждому снимку берётся её кадр того же момента (в пределах 25 мс), OpenCV считает по паре глубину, и рядом со снимком появляется `_portrait.jpg` (EXIF сохраняется) через 4–9 с. Сюжет — касание, иначе самое крупное лицо, иначе центр; зона резкости охватывает лицо от носа до ушей. Нужна однократная стереокалибровка вашего телефона (доска ChArUco на мониторе ПК; инструменты в `stereo/`).
 - Инструменты NPU (`sources/begonia-vpu/npu`, не в образе): нейросети на VPU с родными библиотеками NeuroPilot MediaTek, которые инструменты берут из бэкапа вашего телефона, — запуск моделей TensorFlow Lite (8-битные модели через стоковый делегат Neuron), проверки против процессора и показ, который называет, что на каждом новом фото. MobileNet v1: ≈ 16 мс на VPU с тем же результатом, что на процессоре, а процессор свободен.
 - Известные проблемы: FM-радио под PipeWire: через некоторое время звук замедляется и переходит в шум (так и в 0.109.128); новый путь звука для программы FM в работе.
 

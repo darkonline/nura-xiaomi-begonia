@@ -1,3 +1,56 @@
+diff --git a/i18n/en/camera.ftl b/i18n/en/camera.ftl
+index 21c5c8e..da52a1e 100644
+--- a/i18n/en/camera.ftl
++++ b/i18n/en/camera.ftl
+@@ -26,6 +26,8 @@ toggle-flash-on = FLASH ON
+ toggle-flash-off = FLASH OFF
+ toggle-motion-on = MOTION ON
+ toggle-motion-off = MOTION OFF
++toggle-portrait-on = PORTRAIT ON
++toggle-portrait-off = PORTRAIT OFF
+ toggle-hdr-on = HDR ON
+ toggle-hdr-off = HDR OFF
+ 
+diff --git a/i18n/ru/camera.ftl b/i18n/ru/camera.ftl
+index 22326cb..b64b69d 100644
+--- a/i18n/ru/camera.ftl
++++ b/i18n/ru/camera.ftl
+@@ -255,6 +255,8 @@ settings-motion-photo-description = Непрерывно буферизируе
+ settings-motion-photo = Фото с эффектом движения
+ toggle-motion-on = Движение ВКЛ
+ toggle-motion-off = Движение ВЫКЛ
++toggle-portrait-on = Портрет ВКЛ
++toggle-portrait-off = Портрет ВЫКЛ
+ toggle-hdr-on = HDR ВКЛ
+ toggle-hdr-off = HDR ВЫКЛ
+ insights-frame-size-decoded = Размер кадра
+diff --git a/resources/button_icons/portrait-off.svg b/resources/button_icons/portrait-off.svg
+new file mode 100644
+index 0000000..9db9541
+--- /dev/null
++++ b/resources/button_icons/portrait-off.svg
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
++  <g opacity="0.5">
++    <circle cx="12" cy="12" r="9" fill="none" stroke="#FFFFFF" stroke-width="2"/>
++    <circle cx="12" cy="9.4" r="2.7" fill="#FFFFFF"/>
++    <path d="M6.9 17.5 C7.7 14.6 9.6 13.4 12 13.4 C14.4 13.4 16.3 14.6 17.1 17.5 Z" fill="#FFFFFF"/>
++  </g>
++  <line x1="4" y1="4" x2="20" y2="20" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
++</svg>
+diff --git a/resources/button_icons/portrait.svg b/resources/button_icons/portrait.svg
+new file mode 100644
+index 0000000..6d61bd0
+--- /dev/null
++++ b/resources/button_icons/portrait.svg
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
++  <circle cx="12" cy="12" r="9" fill="none" stroke="#FFFFFF" stroke-width="2"/>
++  <circle cx="12" cy="9.4" r="2.7" fill="#FFFFFF"/>
++  <path d="M6.9 17.5 C7.7 14.6 9.6 13.4 12 13.4 C14.4 13.4 16.3 14.6 17.1 17.5 Z" fill="#FFFFFF"/>
++</svg>
 diff --git a/src/app/handlers/camera.rs b/src/app/handlers/camera.rs
 index f8d22db..ba25269 100644
 --- a/src/app/handlers/camera.rs
@@ -33,10 +86,105 @@ index f8d22db..ba25269 100644
              std::sync::atomic::AtomicBool::new(false);
          crate::startup::milestone_once("first_frame_updated_in_ui", &FIRST_FRAME);
 diff --git a/src/app/handlers/capture.rs b/src/app/handlers/capture.rs
-index 4a68f6b..7337249 100644
+index 4a68f6b..e849384 100644
 --- a/src/app/handlers/capture.rs
 +++ b/src/app/handlers/capture.rs
-@@ -1279,6 +1279,9 @@ impl AppModel {
+@@ -190,6 +190,10 @@ impl AppModel {
+         if self.hdr_override_disabled {
+             return false;
+         }
++        // begonia: portrait photos come from the RAW stream
++        if self.portrait_capture() {
++            return false;
++        }
+ 
+         match self.config.burst_mode_setting {
+             BurstModeSetting::Off => false,
+@@ -470,6 +474,14 @@ impl AppModel {
+         let raw_save_dir = save_dir.clone();
+         let raw_camera_metadata = camera_metadata.clone();
+         let processing_gate = Arc::clone(&self.photo_processing_gate.0);
++        // begonia: portrait — the depth frame of the same moment, and where
++        // the photo lies in the raw frame
++        let portrait = self.portrait_capture();
++        let portrait_focus =
++            crate::backends::camera::libcamera::native::user_controls::focus_point();
++        let portrait_geo: Arc<std::sync::Mutex<Option<crate::app::portrait::PortraitGeometry>>> =
++            Arc::new(std::sync::Mutex::new(None));
++        let portrait_geo_set = Arc::clone(&portrait_geo);
+         let save_task = Task::run(
+             async_stream::stream! {
+                 // Acquisition must not wait for processing or hold the UI shutter
+@@ -477,6 +489,19 @@ impl AppModel {
+                 let frame = wait_for_still_frame(
+                     still_request, std::time::Duration::from_secs(2),
+                 ).await.ok_or_else(|| "Timeout waiting for raw frame from still stream".to_string());
++                // at once: the depth helper keeps under a second of frames
++                let portrait_depth = match (&frame, portrait) {
++                    (Ok(f), true) => match f.sensor_timestamp_ns {
++                        Some(ts) => crate::app::portrait::save_depth_frame(ts)
++                            .map_err(|error| warn!(%error, "portrait: no depth frame"))
++                            .ok(),
++                        None => {
++                            warn!("portrait: the photo frame has no sensor time");
++                            None
++                        }
++                    },
++                    _ => None,
++                };
+                 yield Message::PhotoCaptureAcquired(capture_id);
+                 let result = run_photo_save(processing_gate, capture_with_preview_fallback(
+                     move || async move {
+@@ -533,6 +558,25 @@ impl AppModel {
+                             zoom_level,
+                             ..raw_photo_config
+                         };
++                        if portrait {
++                            let mut c = config.clone();
++                            c.zoom_level =
++                                crate::backends::camera::zoom::residual_zoom(c.zoom_level, &frame);
++                            match crate::pipelines::photo::PostProcessor::final_region(
++                                frame.width,
++                                frame.height,
++                                &c,
++                            ) {
++                                Ok(region) => {
++                                    *portrait_geo_set.lock().unwrap_or_else(|e| e.into_inner()) =
++                                        Some(crate::app::portrait::PortraitGeometry {
++                                            region,
++                                            raw: (frame.width, frame.height),
++                                        });
++                                }
++                                Err(error) => warn!(%error, "portrait: photo region"),
++                            }
++                        }
+                         let mut pipeline =
+                             PhotoPipeline::with_config(config, encoding_format, EncodingQuality::High);
+                         pipeline.set_photo_session(raw_photo_session);
+@@ -606,7 +650,21 @@ impl AppModel {
+                             .map(|p| p.display().to_string())
+                     },
+                 )).await;
+-                yield Message::PhotoCaptureSaved(capture_id, result);
++                yield Message::PhotoCaptureSaved(capture_id, result.clone());
++                if let Some(depth) = portrait_depth {
++                    let geo = *portrait_geo.lock().unwrap_or_else(|e| e.into_inner());
++                    match (&result, geo) {
++                        (Ok(path), Some(geo)) => {
++                            let made = crate::app::portrait::make_portrait(
++                                path.clone(), depth, geo, portrait_focus,
++                            ).await;
++                            yield Message::PortraitSaved(capture_id, made);
++                        }
++                        _ => {
++                            let _ = std::fs::remove_file(&depth);
++                        }
++                    }
++                }
+             },
+             cosmic::Action::App,
+         );
+@@ -1279,6 +1337,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -46,7 +194,7 @@ index 4a68f6b..7337249 100644
          // Multiplicative zoom: each step is ~2% magnification change,
          // so it feels consistent at any zoom level.
          let new_zoom = (self.zoom_level * 1.02).min(10.0);
-@@ -1295,6 +1298,9 @@ impl AppModel {
+@@ -1295,6 +1356,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -56,7 +204,7 @@ index 4a68f6b..7337249 100644
          // Multiplicative zoom: each step is ~2% magnification change.
          let new_zoom = (self.zoom_level / 1.02).max(1.0);
          if (new_zoom - self.zoom_level).abs() > 0.001 {
-@@ -1314,6 +1320,9 @@ impl AppModel {
+@@ -1314,6 +1378,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -66,7 +214,7 @@ index 4a68f6b..7337249 100644
          let from = self.current_zoom_level();
          if (from - 1.0).abs() <= 0.001 {
              return Task::none();
-@@ -1337,6 +1346,9 @@ impl AppModel {
+@@ -1337,6 +1404,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -77,10 +225,27 @@ index 4a68f6b..7337249 100644
          if (new_zoom - self.zoom_level).abs() > 0.001 {
              self.zoom_level = new_zoom;
 diff --git a/src/app/handlers/motion_photo.rs b/src/app/handlers/motion_photo.rs
-index b57ea74..7acf4fc 100644
+index b57ea74..139af2c 100644
 --- a/src/app/handlers/motion_photo.rs
 +++ b/src/app/handlers/motion_photo.rs
-@@ -444,6 +444,9 @@ impl AppModel {
+@@ -214,11 +214,14 @@ impl AppModel {
+     }
+ 
+     pub(crate) fn should_show_motion_photo_button(&self) -> bool {
+-        self.mode == crate::app::CameraMode::Photo && self.motion_photo_format_compatible()
++        self.mode == crate::app::CameraMode::Photo
++            && self.motion_photo_format_compatible()
++            && !self.portrait_on()
+     }
+ 
+     pub(crate) fn motion_photo_enabled(&self) -> bool {
+-        self.config.motion_photo
++        // begonia: no Motion Photo in portrait mode (as Live Photos on an iPhone)
++        self.config.motion_photo && !self.portrait_on()
+     }
+ 
+     pub(crate) fn handle_toggle_motion_photo_capture(
+@@ -444,6 +447,9 @@ impl AppModel {
              && !self.recording.is_recording()
              && !self.timelapse.is_active()
              && !self.pending_close
@@ -92,10 +257,10 @@ index b57ea74..7acf4fc 100644
              self.retire_motion_photo_recorder();
 diff --git a/src/app/lens_group.rs b/src/app/lens_group.rs
 new file mode 100644
-index 0000000..4731aba
+index 0000000..42237f8
 --- /dev/null
 +++ b/src/app/lens_group.rs
-@@ -0,0 +1,618 @@
+@@ -0,0 +1,621 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +//
 +// Phone lens group: the rear main, ultra-wide and macro cameras act as one
@@ -470,7 +635,8 @@ index 0000000..4731aba
 +    pub(crate) fn lens_chips(&self) -> Option<Vec<(f32, String, bool)>> {
 +        let role = self.current_lens_role()?;
 +        let mut presets = Vec::new();
-+        if self.lens_index(LensRole::Wide).is_some() {
++        // begonia: portrait mode is a mode of the main camera (1x and 2x)
++        if self.lens_index(LensRole::Wide).is_some() && !self.portrait_on() {
 +            presets.push(wide_factor());
 +        }
 +        presets.push(1.0);
@@ -586,6 +752,7 @@ index 0000000..4731aba
 +                  if camera_paused_by_lock(self.recording.is_recording()) { "stopped" } else { "running" });
 +            // Motion Photo pre-roll records the microphone: stop/restart it too
 +            self.sync_motion_photo_recorder();
++            self.sync_portrait_helper();
 +        }
 +        Task::none()
 +    }
@@ -626,6 +793,7 @@ index 0000000..4731aba
 +            }
 +        }
 +        self.update_pinch_reference();
++        self.sync_portrait_helper();
 +        {
 +            let m = frame.libcamera_metadata.as_ref();
 +            *DIAG.lock().unwrap_or_else(|e| e.into_inner()) = Some((
@@ -638,7 +806,7 @@ index 0000000..4731aba
 +                m.and_then(|m| m.analogue_gain),
 +            ));
 +        }
-+        if !auto_macro_on() || self.mode != CameraMode::Photo {
++        if !auto_macro_on() || self.mode != CameraMode::Photo || self.portrait_on() {
 +            return None;
 +        }
 +        let now = Instant::now();
@@ -967,20 +1135,21 @@ index 0000000..b81820b
 +    }
 +}
 diff --git a/src/app/mod.rs b/src/app/mod.rs
-index b4b1643..e83e567 100644
+index b4b1643..a669d19 100644
 --- a/src/app/mod.rs
 +++ b/src/app/mod.rs
-@@ -43,6 +43,9 @@ mod gallery_widget;
+@@ -43,6 +43,10 @@ mod gallery_widget;
  mod handlers;
  pub mod insights;
  pub mod keybind;
 +mod lens_group;
 +mod level;
++mod portrait;
 +mod touch_focus;
  mod motor_picker;
  mod overlay_style;
  mod preview_geometry;
-@@ -187,6 +190,7 @@ fn pick_startup_camera_index(
+@@ -187,6 +191,7 @@ fn pick_startup_camera_index(
      last_path: Option<&str>,
      failed_paths: &[String],
  ) -> usize {
@@ -988,7 +1157,7 @@ index b4b1643..e83e567 100644
      if let Some(last_path) = last_path
          && !failed_paths.iter().any(|p| p == last_path)
          && let Some((idx, _)) = cameras
-@@ -1026,7 +1030,9 @@ impl cosmic::Application for AppModel {
+@@ -1026,7 +1031,9 @@ impl cosmic::Application for AppModel {
          // This applies in Virtual mode OR when --preview-source was used (any mode)
          let file_source_active = self.virtual_camera_file_source.is_some();
  
@@ -999,7 +1168,7 @@ index b4b1643..e83e567 100644
              // No camera subscription when file source is active (file source handles preview)
              Subscription::none()
          } else {
-@@ -1766,6 +1772,8 @@ impl cosmic::Application for AppModel {
+@@ -1766,6 +1773,8 @@ impl cosmic::Application for AppModel {
              volume_keys_sub,
              window_focus_sub,
              display_orientation_sub,
@@ -1008,11 +1177,292 @@ index b4b1643..e83e567 100644
          ])
      }
  
+diff --git a/src/app/portrait.rs b/src/app/portrait.rs
+new file mode 100644
+index 0000000..96337a3
+--- /dev/null
++++ b/src/app/portrait.rs
+@@ -0,0 +1,275 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//
++// begonia: portrait mode, a background blur by distance from the depth
++// sensor of the Redmi Note 8 Pro.
++//
++// libcamera opens one camera of a media device at a time, so the depth
++// camera (GC5035 on the second CAMSV block, kernel module option camsv1=1)
++// is streamed beside the main camera by the helper `begonia-depthcam`, which
++// keeps its last frames with their start-of-frame times (CLOCK_MONOTONIC, as
++// the main camera frames). At a still capture the depth frame closest in
++// time to the main camera frame is saved; once the photo is written,
++// `begonia-portrait` makes `<photo>_portrait.jpg` beside it (the photo itself
++// is kept) and the gallery thumbnail shows the portrait.
++//
++// Only in Photo mode on the main camera of the rear lens group and for JPEG
++// photos; Motion Photo, HDR bursts and the automatic macro switch are off
++// while portrait is on (as Live Photos in the portrait mode of an iPhone).
++// COSMIC_CAMERA_PORTRAIT=0 hides the button.
++
++use std::io::{BufRead, BufReader, Write};
++use std::os::unix::net::UnixStream;
++use std::path::{Path, PathBuf};
++use std::process::{Child, Command, Stdio};
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++use cosmic::Task;
++use tracing::{info, warn};
++
++use crate::app::lens_group::{LensRole, camera_paused_by_lock};
++use crate::app::state::{AppModel, CameraMode, Message};
++use crate::app::toggle_feedback::ToggleKind;
++
++const DEPTHCAM: &str = "/usr/bin/begonia-depthcam";
++const PORTRAIT: &str = "/usr/bin/begonia-portrait";
++const CALIB: &str = "/var/lib/begonia-camera/stereo-s5kgw1-gc5035.yml";
++/// Largest time between the main and the depth frame still used: the
++/// sensors run free at 30 fps, so half a frame apart at most, plus jitter.
++const MAX_SKEW_US: i64 = 25_000;
++
++static ON: AtomicBool = AtomicBool::new(false);
++
++struct Helper {
++    child: Option<Child>,
++    /// Last start: a failing helper is not restarted on every frame.
++    started: Option<Instant>,
++}
++
++static HELPER: Mutex<Helper> = Mutex::new(Helper {
++    child: None,
++    started: None,
++});
++
++/// Where the photo is in the raw sensor frame, for the portrait tool.
++#[derive(Debug, Clone, Copy)]
++pub(crate) struct PortraitGeometry {
++    pub region: (u32, u32, u32, u32),
++    pub raw: (u32, u32),
++}
++
++fn runtime_dir() -> PathBuf {
++    std::env::var_os("XDG_RUNTIME_DIR")
++        .map(PathBuf::from)
++        .unwrap_or_else(|| PathBuf::from("/tmp"))
++}
++
++fn socket_path() -> PathBuf {
++    runtime_dir().join("begonia-depthcam.sock")
++}
++
++/// The depth helper, the portrait tool, the stereo calibration and the
++/// second CAMSV video node are there.
++fn supported() -> bool {
++    static SUPPORTED: OnceLock<bool> = OnceLock::new();
++    *SUPPORTED.get_or_init(|| {
++        if std::env::var_os("COSMIC_CAMERA_PORTRAIT").is_some_and(|v| v == "0") {
++            return false;
++        }
++        let camsv1 = std::fs::read_dir("/sys/class/video4linux")
++            .into_iter()
++            .flatten()
++            .flatten()
++            .any(|e| {
++                std::fs::read_to_string(e.path().join("name"))
++                    .is_ok_and(|n| n.trim() == "mtk-camsv1")
++            });
++        let files = [DEPTHCAM, PORTRAIT, CALIB].iter().all(|p| Path::new(p).exists());
++        info!(camsv1, files, "portrait mode support");
++        camsv1 && files
++    })
++}
++
++impl AppModel {
++    /// The portrait button is shown: Photo mode on the 1x camera of the
++    /// rear lens group (main, or macro, which portrait leaves).
++    pub(crate) fn portrait_available(&self) -> bool {
++        self.mode == CameraMode::Photo
++            && matches!(
++                self.current_lens_role(),
++                Some(LensRole::Main | LensRole::Macro)
++            )
++            && supported()
++    }
++
++    /// Portrait is on (and available here).
++    pub(crate) fn portrait_on(&self) -> bool {
++        ON.load(Relaxed) && self.portrait_available()
++    }
++
++    /// A photo taken now becomes a portrait.
++    pub(crate) fn portrait_capture(&self) -> bool {
++        self.portrait_on()
++            && self.current_lens_role() == Some(LensRole::Main)
++            && self.config.photo_output_format == crate::config::PhotoOutputFormat::Jpeg
++    }
++
++    pub(crate) fn handle_toggle_portrait(&mut self) -> Task<cosmic::Action<Message>> {
++        if !self.portrait_available() {
++            return Task::none();
++        }
++        let on = !ON.load(Relaxed);
++        ON.store(on, Relaxed);
++        info!(on, "portrait mode");
++        self.sync_portrait_helper();
++        let mut tasks = vec![self.show_toggle_feedback(ToggleKind::Portrait)];
++        if on && self.current_lens_role() == Some(LensRole::Macro) {
++            // portrait is a mode of the main camera: leave macro
++            if let Some(task) = self.set_logical_zoom(1.0) {
++                tasks.push(task);
++            }
++        }
++        // Motion Photo pre-roll is off in portrait mode
++        self.sync_motion_photo_recorder();
++        Task::batch(tasks)
++    }
++
++    /// Start or stop the depth helper to match the portrait state. Cheap:
++    /// called for every preview frame, on the toggle and on screen lock.
++    pub(crate) fn sync_portrait_helper(&self) {
++        let want = self.portrait_on()
++            && self.current_lens_role() == Some(LensRole::Main)
++            && !camera_paused_by_lock(self.recording.is_recording());
++        let mut h = HELPER.lock().unwrap_or_else(|e| e.into_inner());
++        if let Some(child) = h.child.as_mut()
++            && let Ok(Some(status)) = child.try_wait()
++        {
++            warn!(%status, "depth helper exited");
++            h.child = None;
++        }
++        if want && h.child.is_none() {
++            if h.started.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
++                return;
++            }
++            h.started = Some(Instant::now());
++            // The helper exits by itself when this process is gone.
++            match Command::new(DEPTHCAM)
++                .arg(socket_path())
++                .arg(std::process::id().to_string())
++                .stdin(Stdio::null())
++                .stdout(Stdio::null())
++                .spawn()
++            {
++                Ok(child) => {
++                    info!(pid = child.id(), "depth helper started");
++                    h.child = Some(child);
++                }
++                Err(error) => warn!(%error, "depth helper not started"),
++            }
++        } else if !want && let Some(mut child) = h.child.take() {
++            // SIGTERM: the wrapper stops the stream and gives the sensor
++            // link back to the first CAMSV block (libcamera's path).
++            // SAFETY: kill(2) on the PID of our own child.
++            unsafe {
++                libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
++            }
++            std::thread::spawn(move || {
++                let _ = child.wait();
++            });
++            h.started = None;
++            info!("depth helper stopped");
++        }
++    }
++
++    pub(crate) fn handle_portrait_saved(
++        &mut self,
++        id: u64,
++        result: Result<String, String>,
++    ) -> Task<cosmic::Action<Message>> {
++        match result {
++            // the newest photo is this one: show its portrait
++            Ok(path) if id >= self.last_published_photo_id => {
++                self.last_published_photo_id = id;
++                self.last_media_path = Some(path);
++                Task::done(cosmic::Action::App(Message::RefreshGalleryThumbnail))
++            }
++            Ok(_) => Task::none(),
++            Err(error) => {
++                warn!(%error, "portrait not made");
++                Task::none()
++            }
++        }
++    }
++}
++
++/// Save the depth frame closest to `ts_ns` (start of the main camera frame,
++/// CLOCK_MONOTONIC ns) to a temporary file.
++pub(crate) fn save_depth_frame(ts_ns: u64) -> Result<PathBuf, String> {
++    let dir = runtime_dir().join("begonia-portrait");
++    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
++    let path = dir.join(format!("{ts_ns}.raw"));
++    let mut s = UnixStream::connect(socket_path()).map_err(|e| format!("depth helper: {e}"))?;
++    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
++    let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
++    writeln!(s, "save {ts_ns} {}", path.display()).map_err(|e| format!("depth helper: {e}"))?;
++    let mut line = String::new();
++    BufReader::new(&s)
++        .read_line(&mut line)
++        .map_err(|e| format!("depth helper: {e}"))?;
++    let f: Vec<&str> = line.split_whitespace().collect();
++    let skew_us = match f.as_slice() {
++        ["ok", _, skew, ..] => skew.parse::<i64>().map_err(|_| line.trim().to_string())?,
++        _ => return Err(format!("depth helper: {}", line.trim())),
++    };
++    if skew_us.abs() > MAX_SKEW_US {
++        let _ = std::fs::remove_file(&path);
++        return Err(format!("nearest depth frame is {skew_us} us from the photo"));
++    }
++    info!(skew_us, "depth frame saved");
++    Ok(path)
++}
++
++/// Run the portrait tool on a saved photo; the depth file is removed by it.
++/// `focus` is the touch focus point (normalized raw frame, as the AF window).
++pub(crate) async fn make_portrait(
++    photo: String,
++    depth: PathBuf,
++    geo: PortraitGeometry,
++    focus: Option<(f32, f32)>,
++) -> Result<String, String> {
++    let p = PathBuf::from(&photo);
++    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
++    let out = p.with_file_name(format!("{stem}_portrait.jpg"));
++    let (x, y, w, h) = geo.region;
++    let mut cmd = tokio::process::Command::new(PORTRAIT);
++    cmd.arg(&photo)
++        .arg(&depth)
++        .arg("-o")
++        .arg(&out)
++        .arg("--raw-size")
++        .arg(format!("{}x{}", geo.raw.0, geo.raw.1))
++        .arg("--crop")
++        .arg(format!("{x},{y},{w},{h}"))
++        .arg("--remove-depth")
++        .arg("-q")
++        .stdin(Stdio::null());
++    if let Some((fx, fy)) = focus {
++        let px = (fx * geo.raw.0 as f32 - x as f32) / w.max(1) as f32;
++        let py = (fy * geo.raw.1 as f32 - y as f32) / h.max(1) as f32;
++        if (0.0..=1.0).contains(&px) && (0.0..=1.0).contains(&py) {
++            cmd.arg("--focus").arg(format!("{px:.4},{py:.4}"));
++        }
++    }
++    let started = Instant::now();
++    let status = cmd
++        .status()
++        .await
++        .map_err(|e| format!("{PORTRAIT}: {e}"))?;
++    if !status.success() {
++        let _ = std::fs::remove_file(&depth);
++        return Err(format!("{PORTRAIT}: {status}"));
++    }
++    info!(path = %out.display(), secs = started.elapsed().as_secs_f32(), "portrait saved");
++    Ok(out.display().to_string())
++}
 diff --git a/src/app/state.rs b/src/app/state.rs
-index f950992..8c5f43e 100644
+index f950992..06a72ef 100644
 --- a/src/app/state.rs
 +++ b/src/app/state.rs
-@@ -1639,6 +1639,18 @@ pub enum Message {
+@@ -1639,6 +1639,22 @@ pub enum Message {
      ZoomOut,
      /// Reset zoom to 1.0
      ResetZoom,
@@ -1020,6 +1470,10 @@ index f950992..8c5f43e 100644
 +    LensPreset(f32),
 +    /// Macro chip: leave macro / allow automatic macro again
 +    ToggleAutoMacro,
++    /// begonia: portrait mode (background blur by the depth sensor) on/off
++    TogglePortrait,
++    /// begonia: portrait of a photo made (capture id, path or error)
++    PortraitSaved(u64, Result<String, String>),
 +    /// Session lock state from org.freedesktop.ScreenSaver (true = locked)
 +    ScreenLockChanged(bool),
 +    /// Accelerometer poll for the horizon level
@@ -1031,6 +1485,41 @@ index f950992..8c5f43e 100644
      /// Toggle between Cover (fill) and Contain (fit) preview mode
      TogglePreviewFit,
      /// Show/hide all overlay chrome, leaving just the live preview
+diff --git a/src/app/toggle_feedback.rs b/src/app/toggle_feedback.rs
+index 5330594..32c2204 100644
+--- a/src/app/toggle_feedback.rs
++++ b/src/app/toggle_feedback.rs
+@@ -531,6 +531,7 @@ pub(crate) enum ToggleKind {
+     Flash,
+     MotionPhoto,
+     Hdr,
++    Portrait,
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -591,6 +592,7 @@ impl AppModel {
+         let available = match feedback.kind {
+             ToggleKind::Flash | ToggleKind::Hdr => self.should_show_flash_button(),
+             ToggleKind::MotionPhoto => self.should_show_motion_photo_button(),
++            ToggleKind::Portrait => self.portrait_available(),
+         };
+         if !available {
+             return None;
+@@ -620,6 +622,14 @@ impl AppModel {
+                 },
+                 self.would_use_burst_mode(),
+             ),
++            ToggleKind::Portrait => (
++                if self.portrait_on() {
++                    fl!("toggle-portrait-on")
++                } else {
++                    fl!("toggle-portrait-off")
++                },
++                self.portrait_on(),
++            ),
+         };
+         let mut insets = Self::map_bar_insets(
+             self.controls_bar_layout(),
 diff --git a/src/app/touch_focus.rs b/src/app/touch_focus.rs
 new file mode 100644
 index 0000000..934bf7a
@@ -1336,15 +1825,17 @@ index 0000000..934bf7a
 +    }
 +}
 diff --git a/src/app/update.rs b/src/app/update.rs
-index afc2dae..0a777fe 100644
+index afc2dae..986e128 100644
 --- a/src/app/update.rs
 +++ b/src/app/update.rs
-@@ -266,6 +266,15 @@ impl AppModel {
+@@ -266,6 +266,17 @@ impl AppModel {
              Message::ZoomIn => self.handle_zoom_in(),
              Message::ZoomOut => self.handle_zoom_out(),
              Message::ResetZoom => self.handle_reset_zoom(),
 +            Message::LensPreset(z) => self.handle_lens_preset(z),
 +            Message::ToggleAutoMacro => self.handle_toggle_auto_macro(),
++            Message::TogglePortrait => self.handle_toggle_portrait(),
++            Message::PortraitSaved(id, result) => self.handle_portrait_saved(id, result),
 +            Message::ScreenLockChanged(l) => self.handle_screen_lock_changed(l),
 +            Message::TapFocus(x, y, w, h) => self.handle_tap_focus(x, y, w, h),
 +            Message::ExposureSwipe(ev) => self.handle_exposure_swipe(ev),
@@ -1477,10 +1968,28 @@ index c171314..3ef446e 100644
                          pinch.initial_distance = None;
                          return;
 diff --git a/src/app/view.rs b/src/app/view.rs
-index ccf381a..7810d47 100644
+index ccf381a..91e005e 100644
 --- a/src/app/view.rs
 +++ b/src/app/view.rs
-@@ -914,6 +914,8 @@ impl AppModel {
+@@ -127,6 +127,8 @@ fn overlay_popup_padding(model: &AppModel) -> [f32; 4] {
+ /// Flash icon SVG (lightning bolt)
+ const FLASH_ICON: &[u8] = include_bytes!("../../resources/button_icons/flash.svg");
+ const MOTION_PHOTO_ICON: &[u8] = include_bytes!("../../resources/button_icons/motion-photo.svg");
++const PORTRAIT_ICON: &[u8] = include_bytes!("../../resources/button_icons/portrait.svg");
++const PORTRAIT_OFF_ICON: &[u8] = include_bytes!("../../resources/button_icons/portrait-off.svg");
+ const MOTION_PHOTO_OFF_ICON: &[u8] =
+     include_bytes!("../../resources/button_icons/motion-photo-off.svg");
+ /// Flash off icon SVG (lightning bolt with strike-through)
+@@ -520,7 +522,7 @@ fn top_bar_toggle_button<'a>(
+ ) -> Element<'a, Message> {
+     let capture_toggle = matches!(
+         message,
+-        Message::ToggleFlash | Message::ToggleMotionPhotoCapture
++        Message::ToggleFlash | Message::ToggleMotionPhotoCapture | Message::TogglePortrait
+     );
+     let mut button = widget::button::icon(handle).extra_small();
+     if capture_toggle {
+@@ -914,6 +916,8 @@ impl AppModel {
                  self.frosted_bars(),
                  self.build_crop_overlay(),
                  self.build_composition_overlay(),
@@ -1489,7 +1998,32 @@ index ccf381a..7810d47 100644
                  self.build_qr_overlay(),
                  self.build_privacy_warning(),
                  top_bar_layer,
-@@ -1532,6 +1534,9 @@ impl AppModel {
+@@ -1300,6 +1304,24 @@ impl AppModel {
+                 ));
+             }
+ 
++            // begonia: portrait (depth sensor) toggle
++            if self.portrait_available() {
++                capture_cells.push(axis_gap(5.0));
++                let portrait_active = self.portrait_on();
++                let portrait_icon = widget::icon::from_svg_bytes(if portrait_active {
++                    PORTRAIT_ICON
++                } else {
++                    PORTRAIT_OFF_ICON
++                })
++                .symbolic(true);
++                capture_cells.push(top_bar_toggle_button(
++                    portrait_icon,
++                    Message::TogglePortrait,
++                    portrait_active,
++                    is_disabled,
++                ));
++            }
++
+             if self.should_show_burst_button() {
+                 // Show moon-off icon when HDR+ is disabled (by override or setting)
+                 let is_hdr_active = self.would_use_burst_mode();
+@@ -1532,6 +1554,9 @@ impl AppModel {
      /// Rendered zoom level, e.g. "1x", "1.3x", "10x". Shared by the portrait
      /// zoom-label button and the sideways rotated chip widget.
      fn zoom_label_text(&self) -> String {
@@ -1499,7 +2033,7 @@ index ccf381a..7810d47 100644
          if self.zoom_level >= 10.0 {
              "10x".to_string()
          } else if (self.zoom_level - self.zoom_level.round()).abs() < 0.05 {
-@@ -1544,10 +1549,33 @@ impl AppModel {
+@@ -1544,10 +1569,33 @@ impl AppModel {
      /// Whether the preview is zoomed past 1x (drives the zoom chip's accent
      /// fill).
      fn is_zoomed(&self) -> bool {
@@ -1533,7 +2067,7 @@ index ccf381a..7810d47 100644
          let zoom_text = self.zoom_label_text();
          let is_zoomed = self.is_zoomed();
  
-@@ -1567,6 +1595,36 @@ impl AppModel {
+@@ -1567,6 +1615,36 @@ impl AppModel {
          }
      }
  
@@ -1817,10 +2351,10 @@ index 4fca7d4..2c5ad07 100644
          matches!(
              info.colour_encoding,
 diff --git a/src/backends/camera/libcamera/native/scaler_crop.rs b/src/backends/camera/libcamera/native/scaler_crop.rs
-index 8e00eaf..3aad65a 100644
+index 8e00eaf..e997aa7 100644
 --- a/src/backends/camera/libcamera/native/scaler_crop.rs
 +++ b/src/backends/camera/libcamera/native/scaler_crop.rs
-@@ -9,6 +9,10 @@ pub(super) struct NativeScalerCrop {
+@@ -9,6 +9,12 @@ pub(super) struct NativeScalerCrop {
      baseline_verified: bool,
      zoom_submitted: bool,
      warned_unverified: bool,
@@ -1828,10 +2362,12 @@ index 8e00eaf..3aad65a 100644
 +    /// has no ScalerCrop (the simple pipeline): ScalerCropMaximum, else the
 +    /// active pixel array.
 +    af_frame: Option<Rectangle>,
++    /// The camera has autofocus windows (only lenses with a focus motor).
++    af_windows: bool,
  }
  
  fn zoom_rect(rect: Rectangle) -> ZoomRect {
-@@ -36,8 +40,25 @@ impl NativeScalerCrop {
+@@ -36,8 +42,29 @@ impl NativeScalerCrop {
          height: u32,
      ) -> Self {
          use libcamera::{control::ControlEntry, properties};
@@ -1849,30 +2385,35 @@ index 8e00eaf..3aad65a 100644
 +                    .and_then(|a| a.0.first().copied())
 +            })
 +            .filter(|r| r.width > 0 && r.height > 0);
++        // begonia: a fixed-focus camera has no AfWindows; setting it in every
++        // request flooded the journal ("Control 0x00000025 not found")
++        let af_windows = cam.controls().find(controls::AfWindows::ID).is_ok();
          if primary_is_raw {
 -            return Self::default();
 +            return Self {
 +                af_frame,
++                af_windows,
 +                ..Self::default()
 +            };
          }
          let info = cam.controls().find(controls::ScalerCrop::ID).ok();
          let mut scaler = Self::from_values(
-@@ -53,6 +74,7 @@ impl NativeScalerCrop {
+@@ -53,6 +80,8 @@ impl NativeScalerCrop {
          scaler.bounds = scaler
              .bounds
              .and_then(|b| b.with_output_aspect(width, height));
 +        scaler.af_frame = af_frame;
++        scaler.af_windows = af_windows;
          scaler
      }
  
-@@ -77,19 +99,25 @@ impl NativeScalerCrop {
+@@ -77,19 +106,25 @@ impl NativeScalerCrop {
  
      /// Call for every submission, after reuse has cleared request controls.
      pub(super) fn apply(&mut self, controls: &mut ControlList, desired: &ZoomControl) {
 -        if let Some(bounds) = self.bounds {
 +        let Some(bounds) = self.bounds else {
-+            super::user_controls::apply(controls, self.af_frame);
++            super::user_controls::apply(controls, self.af_frame, self.af_windows);
 +            return;
 +        };
 +        {
@@ -1891,16 +2432,16 @@ index 8e00eaf..3aad65a 100644
 -            }));
 +            };
 +            let _ = controls.set(controls::ScalerCrop(rect));
-+            super::user_controls::apply(controls, Some(rect));
++            super::user_controls::apply(controls, Some(rect), self.af_windows);
          }
      }
  
 diff --git a/src/backends/camera/libcamera/native/user_controls.rs b/src/backends/camera/libcamera/native/user_controls.rs
 new file mode 100644
-index 0000000..0995922
+index 0000000..cd4bf3a
 --- /dev/null
 +++ b/src/backends/camera/libcamera/native/user_controls.rs
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,97 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +
 +//! Viewfinder touch controls passed to every libcamera request:
@@ -1950,12 +2491,20 @@ index 0000000..0995922
 +    af.generation += 1;
 +}
 +
++/// The touch focus point (normalized, sensor orientation), if any.
++pub fn focus_point() -> Option<(f32, f32)> {
++    AF.lock().unwrap().point
++}
++
 +/// Add the touch controls to a request. `crop` is the ScalerCrop of this
 +/// request (sensor coordinates), `None` if the camera has no ScalerCrop.
-+pub(super) fn apply(list: &mut ControlList, crop: Option<Rectangle>) {
++pub(super) fn apply(list: &mut ControlList, crop: Option<Rectangle>, af: bool) {
 +    let ev = exposure_value();
 +    if ev != 0.0 {
 +        let _ = list.set(controls::ExposureValue(ev));
++    }
++    if !af {
++        return;
 +    }
 +
 +    let (point, generation) = {
