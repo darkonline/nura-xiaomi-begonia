@@ -19,11 +19,13 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 | **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal ✅ · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
 | **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio ✅ · IR ✅ |
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
-| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 · Fingerprint 🟡 |
+| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ next · Fingerprint 🟡 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
 | **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU 🟡 |
 
-✅ works · 🟡 partly · ❌ not working · ⏳ not tested. What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
+✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **→ ✅ next** — fixed after beta 0.109.128: in the sources (the latest tag), not in the images yet. What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
+
+The next version also brings thermal protection that keeps working after deep sleep (in 0.109.128 it stops after the first one), the Bluetooth headset microphone (HFP) and the Tianma panel variant; the sources also have the portrait mode and neural networks on the AI processor (not in the images): **[Changelog → Next](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
@@ -46,7 +48,15 @@ How they work and where the sources are: **[Wi-Fi, Bluetooth and FM radio](docs/
 | `sources/begonia-config/` | Services, scripts and configs (sources of the `begonia-support` package) |
 | `sources/begonia-wifi/` | Wi-Fi/BT/FM tools and services (`wmt_tool`, `bt_bridge`, `fm_tool`, the FM app) |
 | `sources/begonia-modem/` | Open replacements for the MediaTek modem daemons (`md_fsd`, `md_rpcd`, `ccci_mdinit`) |
-| `sources/packages/` | Our other packages: the ModemManager plugin, libcamera, COSMIC Camera |
+| `sources/begonia-gps/` | GNSS: the stock `mnld` in a chroot, NMEA bridge to GeoClue |
+| `sources/begonia-audio/` | ALSA UCM for the sound card |
+| `sources/begonia-fp/` | Fingerprint service (runs the stock FPC trusted app) and the libfprint driver |
+| `sources/begonia-vcodec/` | Hardware video decoding service (the stock `vpud` in a chroot) |
+| `sources/begonia-vpu/` | AI processor: VPU tools and the NPU tools (neural networks, not in the image) |
+| `sources/begonia-camera/` | Portrait mode of COSMIC Camera (not in the image) |
+| `sources/packages/` | Our versions of Nura/Alpine packages: ModemManager, libcamera, COSMIC Camera, Mesa, libfprint, iio-sensor-proxy (compass), Discover, Plasma Mobile and others |
+
+What each path holds and how to build it: [sources/README.md](sources/README.md).
 
 The images and `.apk` packages are in [Releases](../../releases).
 

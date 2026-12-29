@@ -2,7 +2,7 @@
 
 [Русский](WHATS-NEW.ru.md) · [All versions](../CHANGELOG.md) · [What our changes touch](PATCHES.md)
 
-The previous release is 0.105.124 (25 December 2026). The level in brackets tells you which part of the system changed.
+The previous release is 0.105.124 (25 December 2026). The level in brackets tells you which part of the system changed. What changed after this release (sources only, no images yet) is in the Next section of the [changelog](../CHANGELOG.md).
 
 ## Now works
 
@@ -35,9 +35,11 @@ The previous release is 0.105.124 (25 December 2026). The level in brackets tell
 
 ## Known issues
 
-- Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full; the phone keeps running and the level comes back after a reboot. A fix is ready for the next kernel.
-- The compass can be far off (up to 150°).
+- Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full; the phone keeps running and the level comes back after a reboot. Fixed in the next version.
+- The compass can be far off (up to 150°). Fixed in the next version: within about 5° of an iPhone.
+- Thermal protection works only until the first deep sleep: after it the temperature sensors stop reading, so there is no throttling and no emergency shutdown until a reboot. Fixed in the next version.
+- FM radio under PipeWire: after a while the sound slows down and turns into noise.
 
 ## Still not working
 
-Enrolling a fingerprint and unlocking with it (not tested), full 64 MP on the main camera, a Bluetooth headset microphone (HFP). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).
+Enrolling a fingerprint and unlocking with it (not tested), full 64 MP on the main camera, a Bluetooth headset microphone (HFP; works in the next version). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).
