@@ -19,13 +19,13 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 | **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal 🟡 → ✅ 0.120.136 · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
 | **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio 🟡 → ✅ 0.125.144.1 · IR ✅ |
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
-| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ 0.125.144 · Fingerprint 🟡 |
+| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ 0.125.144 · Fingerprint 🟡 → ✅ 0.126.145 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
 | **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU 🟡 |
 
 ✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **🟡 → ✅ 0.120.136** — partly in beta 0.109.128, works since the version shown (sources, no images yet). What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144; FM radio with a new app — 0.125.144.1. Each version in full: **[Changelog](CHANGELOG.md)**.
+After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144; FM radio with a new app — 0.125.144.1; fingerprint unlock and USB PD at boot — 0.126.145. Each version in full: **[Changelog](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 

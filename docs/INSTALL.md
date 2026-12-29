@@ -106,7 +106,7 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 
 - A clean install from these images has not been tested end to end. The packages themselves (the kernel and the services) run on the developer's phone, and the image is built from the same packages.
 - About 10 `mtk-iommu ... fault` lines appear in the boot log: the display is still reading the bootloader's picture. They are harmless.
-- Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Re-plug the cable.
+- Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Re-plug the cable. Fixed in 0.126.145.
 - If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s. There is no boot splash yet: for about 20 s after the bootloader logo the screen stays black with the backlight on. This is normal.
 - The system USB mode panel disappears right after the cable is plugged in; change the mode with the “USB mode” app or tile instead.
 - Discover: the “All catalog” page first shows only a few apps; the full list is under “All catalog → More”.

@@ -39,7 +39,9 @@ The previous release is 0.105.124 (25 December 2026). The level in brackets tell
 - The compass can be far off (up to 150°). Fixed in 0.125.144: within about 5° of an iPhone.
 - Thermal protection works only until the first deep sleep: after it the temperature sensors stop reading, so there is no throttling and no emergency shutdown until a reboot. Fixed in 0.120.136.
 - FM radio under PipeWire: after a while the sound slows down and turns into noise. Fixed in 0.125.144.1: a new FM app plays through its own PipeWire source (checked by ear).
+- Fingerprint: enrolling a finger stopped after the first touch, so unlocking could not be used. Fixed in 0.126.145.
+- Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Fixed in 0.126.145.
 
 ## Still not working
 
-Enrolling a fingerprint and unlocking with it (not tested), full 64 MP on the main camera (the kernel mode is there since 0.123.142, apps cannot use it yet), a Bluetooth headset microphone (HFP; works since 0.120.136). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).
+Full 64 MP on the main camera (the kernel mode is there since 0.123.142, apps cannot use it yet), a Bluetooth headset microphone (HFP; works since 0.120.136). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).

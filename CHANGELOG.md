@@ -4,6 +4,11 @@
 
 Newest first. The betas come with images; the other versions are tags without images. The changes since the last beta, grouped by level: [What’s new](docs/WHATS-NEW.md).
 
+## 0.126.145 (2026-12-29)
+
+- Kernel 6.16.4-r126: USB PD agrees on 9 V at boot. During boot the kernel took up to 66 ms to publish the charger's offers in sysfs before it answered them; the charger waits about 30 ms, then resets PD, and the phone stayed at 5 V. The phone now answers first and publishes the offers after the contract. Checked: 3 of 3 reboots with a PD charger, 9 V / 3 A.
+- Fingerprint unlock on the lock screen works: enrol a finger once in a terminal (`fprintd-enroll`; about 13 touches), then a touch on the reader unlocks the screen in 0.1–1.5 s. Fixed in `begonia-fpcd`: fprintd starts the enrolment right after its duplicate check, while the service still waited for the finger to lift, and the service dropped that command — enrolment stopped after the first touch.
+
 ## 0.125.144.1 (2026-12-29)
 
 - FM radio works. The FM Radio app is rewritten as a Kirigami (Qt Quick) app in the KDE style and moved to its own package, `begonia-fm-radio` (`begonia-support` depends on it). Stations found by a scan and saved stations are separate lists: a star saves a station, a saved station stays even when a later scan misses it, deleting can be undone. The station name from RDS (also on stations that scroll it or alternate it with ads, phone numbers and the time), RadioText with the current track and the programme type; a sound spectrum while the window is active. The window fits narrow screens.

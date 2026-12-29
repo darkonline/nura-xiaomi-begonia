@@ -19,7 +19,7 @@ None of the changes has been submitted upstream yet.
 
 | Area | Level | What the change does | Where |
 |---|---|---|---|
-| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140 |
+| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145 |
 | Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049 |
 | CPU, GPU, thermal | Kernel | Temperature sensors and throttling (also after sleep), CPU idle, GPU capped at the stock 806 MHz, low battery throttling | 0018, 0020, 0023, 0066, 0132, 0136 |
 | Display and touch | Kernel | The touch firmware and the panel setup chosen by the panel the bootloader reports (CSOT or Tianma) | 0137–0139 |
@@ -56,6 +56,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0064** — the shown level does not lag far behind the real one after boot.
 - **0131** — the shown level returns to the real one after a voltage dip under heavy load (0.120.136).
 - **0140** — on discharge the shown level falls at the rate of the real one; it fell up to twice as fast (a unit error in MediaTek's algorithm) (0.121.140).
+- **0145** — USB PD at boot: the phone answers the charger's offers first and publishes them in sysfs after the contract; during boot publishing took up to 66 ms, the charger reset PD and the phone stayed at 5 V (0.126.145).
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
 - **0120–0123** — charging as stock: battery IR compensation and the main charger's own current (MT6360), the second charger's voltage limit above the main one, parallel charging ends at 0.75 A of the main charger; the SMB1351 is found when charging starts; end-of-charge voltage 4.33 V.

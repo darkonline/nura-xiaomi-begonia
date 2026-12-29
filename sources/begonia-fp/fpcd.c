@@ -28,6 +28,9 @@
 static int irq_fd = -1, rst_fd = -1, cl = -1;
 static char rbuf[512];
 static int rlen, cancelled;
+/* a command that arrived while an operation waited for the finger: run it next
+ * (fprintd sends ENROLL right after the NOMATCH of its duplicate check) */
+static char pending[128];
 
 static int req_line(int chip, int off, uint64_t flags, int val)
 {
@@ -160,6 +163,12 @@ static int wait_touch(void)
 				cancelled = 1;
 				return -1;
 			}
+			if (g == 1 && l[0]) {
+				/* a new command means the client gave up on this one */
+				snprintf(pending, sizeof pending, "%s", l);
+				cancelled = 1;
+				return -1;
+			}
 		}
 	}
 }
@@ -170,10 +179,14 @@ static void wait_lift(void)
 	for (int t = 0; t < 15000; t += 100) {
 		if (cmd(10, 1, 0x1000, NULL, 0) != 0)
 			break;
-		char l[64];
-		if (cl >= 0 && client_line(l, sizeof l, 100) == 1 && !strcmp(l, "CANCEL")) {
-			cancelled = 1;
-			break;
+		char l[128];
+		if (cl >= 0 && client_line(l, sizeof l, 100) == 1) {
+			if (!strcmp(l, "CANCEL")) {
+				cancelled = 1;
+				break;
+			}
+			if (l[0])
+				snprintf(pending, sizeof pending, "%s", l);
 		}
 		if (cl < 0)
 			msleep(100);
@@ -299,7 +312,7 @@ static void op_enroll(void)
 	}
 	if (cancelled || cl < 0) {
 		db_reset(); /* drop the half-done enrolment */
-		if (cancelled) say("CANCELLED");
+		if (cancelled && !pending[0]) say("CANCELLED");
 		return;
 	}
 	st = cmd(11, 3, 0x1000, NULL, 0);
@@ -342,7 +355,7 @@ static void op_identify(void)
 		wait_lift();
 		return;
 	}
-	if (cancelled) say("CANCELLED");
+	if (cancelled && !pending[0]) say("CANCELLED");
 }
 
 /* time spent suspended so far (BOOTTIME runs during suspend, MONOTONIC not) */
@@ -467,11 +480,18 @@ int main(int argc, char **argv)
 		if (cl < 0) {
 			cl = accept4(ls, NULL, NULL, SOCK_CLOEXEC);
 			rlen = 0;
+			pending[0] = 0;
 			if (cl < 0) continue;
 			fprintf(stderr, "client connected\n");
 		}
 		char line[128];
-		int g = client_line(line, sizeof line, -1);
+		int g;
+		if (pending[0]) {
+			snprintf(line, sizeof line, "%s", pending);
+			pending[0] = 0;
+			g = 1;
+		} else
+			g = client_line(line, sizeof line, -1);
 		if (g < 0) { fprintf(stderr, "client gone\n"); continue; }
 		if (g == 1 && line[0]) {
 			fprintf(stderr, "< %s\n", line);

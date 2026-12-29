@@ -1,0 +1,72 @@
+From 8562af346c4046b093994444277824297389bb3b Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:39:18 +0400
+Subject: [PATCH] usb: typec: tcpm: register the source caps of a sink's
+ partner after the negotiation
+
+tcpm_pd_data_request() registered the partner's Source_Capabilities
+(usb_power_delivery_register_capabilities(), sysfs devices) before moving
+to SNK_NEGOTIATE_CAPABILITIES. While the system boots that took 66 ms on
+MT6785 (begonia), longer than the source waits for the Request
+(tSenderResponse): the charger sent a hard reset, twice, and the port
+stayed on 5 V Type-C current without PD.
+
+A sink now registers them in SNK_READY, before the partner is connected
+(tcpm_typec_connect() links the partner to its power delivery object).
+---
+ drivers/usb/typec/tcpm/tcpm.c | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index 1f6fdfaa3..ff6da0c43 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -450,6 +450,7 @@ struct tcpm_port {
+ 	struct usb_power_delivery_capabilities *port_sink_caps;
+ 	struct usb_power_delivery *partner_pd;
+ 	struct usb_power_delivery_capabilities *partner_source_caps;
++	bool partner_source_caps_pending;
+ 	struct usb_power_delivery_capabilities *partner_sink_caps;
+ 	struct usb_power_delivery *selected_pd;
+ 
+@@ -3187,7 +3188,17 @@ static void tcpm_pd_data_request(struct tcpm_port *port,
+ 		tcpm_validate_caps(port, port->source_caps,
+ 				   port->nr_source_caps);
+ 
+-		tcpm_register_source_caps(port);
++		/*
++		 * Registering the capabilities adds sysfs devices. While the
++		 * system boots that can take tens of milliseconds (66 ms seen
++		 * on MT6785), longer than the source waits for the Request
++		 * (tSenderResponse), and the source answers with a hard reset.
++		 * A sink registers them in SNK_READY, after the negotiation.
++		 */
++		if (port->pwr_role == TYPEC_SINK)
++			port->partner_source_caps_pending = true;
++		else
++			tcpm_register_source_caps(port);
+ 
+ 		/*
+ 		 * Adjust revision in subsequent message headers, as required,
+@@ -4516,6 +4527,7 @@ static void tcpm_reset_port(struct tcpm_port *port)
+ 	tcpm_typec_disconnect(port);
+ 	port->attached = false;
+ 	port->pd_capable = false;
++	port->partner_source_caps_pending = false;
+ 	port->pps_data.supported = false;
+ 	tcpm_set_partner_usb_comm_capable(port, false);
+ 
+@@ -5315,6 +5327,10 @@ static void run_state_machine(struct tcpm_port *port)
+ 	case SNK_READY:
+ 		port->try_snk_count = 0;
+ 		port->update_sink_caps = false;
++		if (port->partner_source_caps_pending) {
++			port->partner_source_caps_pending = false;
++			tcpm_register_source_caps(port);
++		}
+ 		if (port->explicit_contract) {
+ 			typec_set_pwr_opmode(port->typec_port,
+ 					     TYPEC_PWR_MODE_PD);
+-- 
+2.53.0
+
