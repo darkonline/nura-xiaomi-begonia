@@ -25,7 +25,7 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 
 ✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **🟡 → ✅ 0.120.136** — partly in beta 0.109.128, works since the version shown (sources, no images yet). What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-After beta 0.109.128, in the sources: the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144. Each version in full: **[Changelog](CHANGELOG.md)**.
+After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144. Each version in full: **[Changelog](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
