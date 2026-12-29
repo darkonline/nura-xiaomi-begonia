@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: vicentolabs <vicentolabs@users.noreply.github.com>
+Date: Sat, 27 Dec 2026 22:00:00 +0400
+Subject: [PATCH] input: touchscreen: novatek-nvt-ts: clamp right/bottom
+ edge coordinates so the compositor's logical transform stays inside the
+ window (Slint off_panel / window bounds dropped the extreme edge)
+
+Rebased on top of 0146: the clamp sits after the out-of-range discard so
+points above max_x/max_y are still dropped by 0146; only a valid coordinate
+exactly at max_x/max_y is moved one pixel inside.
+---
+drivers/input/touchscreen/novatek-nvt-ts-core.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+"
+diff --git a/drivers/input/touchscreen/novatek-nvt-ts-core.c b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+--- a/drivers/input/touchscreen/novatek-nvt-ts-core.c
++++ b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+@@ -81,6 +81,13 @@
+ 		if (x > data->prop.max_x || y > data->prop.max_y)
+ 			continue;
+ 
++		/* keep the exact max edge inside the compositor window bounds; */
++		/* out-of-range points were already discarded above */
++		if (x >= data->prop.max_x && data->prop.max_x > 0)
++			x = data->prop.max_x - 1;
++		if (y >= data->prop.max_y && data->prop.max_y > 0)
++			y = data->prop.max_y - 1;
++
+ 		input_mt_slot(data->input, slot);
+ 		input_mt_report_slot_state(data->input, MT_TOOL_FINGER, active);
+ 		touchscreen_report_pos(data->input, &data->prop, x, y, true);

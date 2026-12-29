@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: vicentolabs <vicentolabs@users.noreply.github.com>
+Date: Sat, 27 Dec 2026 14:20:00 +0400
+Subject: [PATCH] input: touchscreen: novatek-nvt-ts: retry the SPI
+ read and discard out-of-range points (parse the frame from offset 0)
+
+Mainline parses the touch frame from offset 0 and has no retry. The first
+version of this patch copied the stock nt36xxx_spi framing and parsed from
+offset 1, but on begonia the SPI helper already reads the status byte in
+its own transfer, so buf[0] is the first point byte. The offset-1 version
+double-shifted every point: on the phone the parser only received garbage
+(slot out of range and unknown state messages flooding dmesg).
+Confirmed by disassembling the modules: kernel r111 (touch worked with the
+Tianma blob) reads max_touches*6 bytes and parses from buf[0]; r115-r118
+(same firmware, touch dead) read max_touches*6+1 and parse from buf[1].
+This is the only difference in nvt_ts_irq, so r118 goes back to offset 0.
+
+Keep the retry of regmap_raw_read (3 tries; stock retries the SPI read)
+and discard only the out-of-range point (x>abs_x_max || y>abs_y_max), so a
+valid finger in the same frame still reports. buf is not enlarged.
+---
+drivers/input/touchscreen/novatek-nvt-ts-core.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+"
+diff --git a/drivers/input/touchscreen/novatek-nvt-ts-core.c b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+--- a/drivers/input/touchscreen/novatek-nvt-ts-core.c
++++ b/drivers/input/touchscreen/novatek-nvt-ts-core.c
+@@ -22,16 +22,26 @@
+ 	IRQF_TRIGGER_HIGH
+ };
+ 
++/* Begonia: retry the SPI read and discard out-of-range points. The SPI */
++/* helper reads the status byte in its own transfer, so the point frame */
++/* starts at buf[0]. Parsing from offset 1 double-shifts the points and */
++/* feeds garbage to the parser (slot out of range / unknown state). */
+ static irqreturn_t nvt_ts_irq(int irq, void *dev_id)
+ {
+ 	struct nvt_ts_data *data = dev_id;
+ 	const struct device *dev = data->dev;
+-	int i, error, slot, x, y;
++	int i, error, slot, x, y, retries;
+ 	bool active;
+ 	u8 *touch;
+ 
+-	error = regmap_raw_read(data->regmap, NVT_TS_TOUCH_START, data->buf,
++	/* Stock retries the SPI read; mainline had no retry, so a short or */
++	/* partial read could feed garbage to the parser. */
++	for (retries = 0; retries < 3; retries++) {
++		error = regmap_raw_read(data->regmap, NVT_TS_TOUCH_START, data->buf,
+ 				data->max_touches * NVT_TS_TOUCH_SIZE);
++		if (!error)
++			break;
++	}
+ 	if (error)
+ 		return IRQ_HANDLED;
+ 
+@@ -64,6 +74,13 @@
+ 		x = (touch[1] << 4) | (touch[3] >> 4);
+ 		y = (touch[2] << 4) | (touch[3] & 0x0f);
+ 
++		/* Discard out-of-range points (x>abs_x_max || y>abs_y_max). */
++		/* Only the point is dropped, so a valid finger in the same frame */
++		/* still reports. max_x/max_y come from the controller parameter */
++		/* block read at probe (1079 x 2339 on begonia). */
++		if (x > data->prop.max_x || y > data->prop.max_y)
++			continue;
++
+ 		input_mt_slot(data->input, slot);
+ 		input_mt_report_slot_state(data->input, MT_TOOL_FINGER, active);
+ 		touchscreen_report_pos(data->input, &data->prop, x, y, true);

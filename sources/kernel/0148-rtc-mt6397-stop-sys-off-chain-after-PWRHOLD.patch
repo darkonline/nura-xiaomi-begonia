@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: vicentolabs <vicentolabs@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 14:45:00 +0100
+Subject: [PATCH] rtc: mt6397: stop the sys-off chain after PWRHOLD
+
+At shutdown the console fills with lines and the phone never
+turns off (reported on the phone, 2026-12-28). 0022 clears
+RG_PWRHOLD in PPCCTL0 (0xa08) at SYS_OFF_PRIO_HIGH, but
+mt6359_do_pwroff returned NOTIFY_DONE, so the chain continued
+to the legacy PSCI handler (SYS_OFF_PRIO_DEFAULT). In this
+TF-A, PSCI SYSTEM_OFF does not cut the PMIC, so the phone never powers
+off on this platform when PSCI is reached.
+
+Return NOTIFY_STOP after a successful PWRHOLD clear so PSCI is
+never invoked on this platform. If the regmap write fails,
+return NOTIFY_DONE and let PSCI try as fallback.
+
+---
+ drivers/rtc/rtc-mt6397.c | 8 +++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -44,14 +44,20 @@
+ 
+ 	ret = regmap_update_bits(rtc->regmap, MT6359_PPCCTL0,
+ 				 MT6359_RG_PWRHOLD, 0);
+-	if (ret)
++	if (ret) {
+ 		pr_err("mt6397-rtc: failed to clear PWRHOLD: %d\n", ret);
++		/* Fall back to the next handler (PSCI). */
++		return NOTIFY_DONE;
++	}
+ 
+-	/* Wait until system down, otherwise fall back to the next handler */
++	/*
++	 * PWRHOLD dropped: the PMIC is cutting power now. Stop the
++	 * chain so PSCI SYSTEM_OFF (which leaves the PMIC on in this
++	 * TF-A) is not invoked afterwards.
++	 */
+ 	mdelay(1000);
+-	pr_err("mt6397-rtc: PMIC power-off did not take effect\n");
+ 
+-	return NOTIFY_DONE;
++	return NOTIFY_STOP;
+ }
+ 
+ static int mtk_rtc_write_trigger(struct mt6397_rtc *rtc)

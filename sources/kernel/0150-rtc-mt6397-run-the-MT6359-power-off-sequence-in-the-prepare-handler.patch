@@ -1,0 +1,250 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: vicentolabs <vicentolabs@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:50:00 +0100
+Subject: [PATCH] rtc: mt6397: run the MT6359 power-off sequence in the prepare
+ handler
+
+The MT6359 power-off handler still never cuts power.  The console and
+console-ramoops of the r121 attempt (tested with the USB cable
+connected) show, right after "reboot: Power down":
+
+  Voluntary context switch within RCU read-side critical section!
+  WARNING: ... at rcu_note_context_switch
+  usleep_range_state -> pwrap_read16 -> pwrap_regmap_read -> _regmap_read
+  -> _regmap_update_bits -> regmap_update_bits -> mt6359_do_pwroff
+  mt6397-rtc: RTC_BBPU 0x3 stuck, mask 0x2
+  mt6397-rtc: dropping PWRHOLD
+  mt-pmic-pwrap 1000d000.pwrap: PMIC interface CRC error (int=0x2),
+  disabling CRC check
+  unexpected interrupt int1=0x0
+
+SYS_OFF_MODE_POWER_OFF runs from machine_power_off() with interrupts
+off, inside an RCU read-side critical section, and the pwrap regmap
+sleeps while it waits for the PMIC interface (usleep_range_state() in
+pwrap_read16()/pwrap_write16()).  Every register access from
+mt6359_do_pwroff() was invalid: RTC_BBPU never acked, the PWRHOLD write
+never reached the PMIC, the kernel hung there and the watchdog reset
+the phone 31 s later.
+
+Move the whole EOSC/F32KOB/alarm/RTC_BBPU/SDN_DLY/PWRHOLD sequence to
+the SYS_OFF_MODE_POWER_OFF_PREPARE handler, which runs in process
+context (blocking notifier from do_kernel_power_off_prepare(), before
+machine_power_off() disables interrupts), with the sleeping
+regmap_read_poll_timeout() and pr_emerg read-backs of PSEQ_ELR1,
+PPCCTL0 and RTC_BBPU around the PWRHOLD write.  Without a charger, wait
+up to 1.1 s there for the PMIC to cut power.
+
+The atomic handler now only logs and stops the chain.  With a charger
+it waits 100 ms and does the TOPRGU "charger" reset as before (the
+vendor's arch_reset(0, "charger") with the charger in).  Without one it
+no longer resets at all: that reset was what sent the phone into
+charger mode, which then powered off through the same broken handler.
+It returns NOTIFY_STOP so PSCI SYSTEM_OFF is not invoked; the watchdog
+then resets the phone if the PMIC did not cut power.
+---
+ drivers/rtc/rtc-mt6397.c | 138 ++++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 85 insertions(+), 53 deletions(-)
+
+
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -35,9 +35,13 @@
+  * (mt_power_off -> rtc_bbpu_power_down -> hal_rtc_bbpu_pwdn): the RTC
+  * shutdown sequence, the shutdown delay behind the TMA key and finally
+  * PWRHOLD. PSCI SYSTEM_OFF in the begonia TF-A leaves the PMIC powered, so
+- * the phone ends up hung half-on. With a charger plugged in the PMIC keeps
++ * the phone ends up hung half-on. The whole sequence runs in the
++ * SYS_OFF_MODE_POWER_OFF_PREPARE handler (process context, sleeping
++ * allowed): the pwrap regmap sleeps while it waits for the PMIC interface
++ * and must not be used from the atomic power-off handler, which only does
++ * the last-resort TOPRGU reset. With a charger plugged in the PMIC keeps
+  * running, as on stock: TOPRGU is reset the "charger" way (LK then enters
+- * charger mode) after ~100 ms, or after 1.1 s if power is somehow still on.
++ * charger mode) after ~100 ms.
+  *
+  * All register addresses are absolute MT6359 pwrap addresses, as in the
+  * vendor upmu_6785.h.
+@@ -109,8 +113,8 @@
+ {
+ 	unsigned int val;
+ 
+-	if (regmap_read_poll_timeout_atomic(mt6359_map, MT6359_RTC_BBPU, val,
+-					    !(val & mask), 100, 500000))
++	if (regmap_read_poll_timeout(mt6359_map, MT6359_RTC_BBPU, val,
++				     !(val & mask), 100, 500000))
+ 		pr_emerg("mt6397-rtc: RTC_BBPU 0x%x stuck, mask 0x%x\n",
+ 			 val, mask);
+ }
+@@ -122,9 +126,10 @@
+ }
+ 
+ /*
+- * TOPRGU software reset without the bypass-power-key flag (vendor
+- * wdt_arch_reset(0), arch_reset(0, "charger")): LK sees the reset as coming
+- * from a charger and enters charger mode instead of booting.
++ * TOPRGU software reset without the bypass-power-key flag, as the vendor
++ * kernel does for arch_reset(0, "charger") (wdt_arch_reset(0)).  With the
++ * charger in, the PMIC stays powered (PWRHOLD is clear) and LK boots with
++ * the USB boot reason, in charger mode.
+  */
+ static void mt6359_charger_reset(void)
+ {
+@@ -168,35 +173,22 @@
+ 	mb();
+ }
+ 
+-/* Process context, before the other CPUs are stopped: sample the charger. */
+-static int mt6359_pwroff_prepare(struct sys_off_data *data)
+-{
+-	unsigned int val = 0;
+-
+-	if (!mt6359_map)
+-		return NOTIFY_DONE;
+-	if (!regmap_read(mt6359_map, MT6359_CHR_CON0, &val)) {
+-		mt6359_charger = !!(val & MT6359_RGS_CHRDET);
+-		mt6359_charger_known = true;
+-		pr_info("mt6397-rtc: power-off prepare: CHR_CON0=0x%x charger=%d\n",
+-			val, mt6359_charger);
+-	}
+-	return NOTIFY_DONE;
+-}
+-
+ /*
+- * Runs with interrupts off and the other CPUs stopped, from
+- * machine_power_off().
++ * Process context, before the other CPUs are stopped and before interrupts
++ * are disabled: sample the charger and run the whole PMIC/RTC power-off
++ * sequence.  Every register goes through the pwrap regmap, which sleeps
++ * while it waits for the PMIC interface (usleep_range_state() in
++ * pwrap_read16()/pwrap_write16()), so it must not run from the atomic
++ * power-off handler below: doing that there gave "Voluntary context switch
++ * within RCU read-side critical section", RTC_BBPU stuck and pwrap CRC
++ * errors, and the PMIC never saw PWRHOLD clear.
+  */
+-static int mt6359_do_pwroff(struct sys_off_data *data)
++static void mt6359_pwroff_sequence(struct regmap *map)
+ {
+-	struct mt6397_rtc *rtc = data->cb_data;
+-	struct regmap *map = rtc->regmap;
+-	bool charger;
+-	int count;
++	int ret;
++	int i;
+ 
+-	mt6359_map = map;
+-	pr_emerg("mt6397-rtc: MT6359 power-off start\n");
++	pr_emerg("mt6397-rtc: MT6359 power-off sequence\n");
+ 
+ 	/* rtc_enable_k_eosc(): EOSC calibration clock on, DCXO to RTC mode. */
+ 	regmap_update_bits(map, MT6359_SCK_TOP_CKPDN_CON0_CLR,
+@@ -228,7 +220,8 @@
+ 
+ 	/* wk_pmic_enable_sdn_delay(): shutdown delay on, behind the TMA key. */
+ 	regmap_update_bits(map, MT6359_TOP_TMA_KEY, 0xffff, MT6359_TMA_KEY);
+-	regmap_update_bits(map, MT6359_PSEQ_ELR1, MT6359_RG_SDN_DLY_ENB, 0);
++	ret = regmap_update_bits(map, MT6359_PSEQ_ELR1,
++				 MT6359_RG_SDN_DLY_ENB, 0);
+ 	regmap_update_bits(map, MT6359_TOP_TMA_KEY, 0xffff, 0);
+ 
+ 	regmap_write(map, MT6359_RTC_BBPU,
+@@ -236,37 +229,76 @@
+ 		     MT6359_BBPU_RELOAD);
+ 	mt6359_rtc_trigger();
+ 
++	pr_emerg("mt6397-rtc: sdn_ret=%d PSEQ_ELR1=0x%x PPCCTL0=0x%x RTC_BBPU=0x%x\n",
++		 ret, mt6359_read(MT6359_PSEQ_ELR1),
++		 mt6359_read(MT6359_PPCCTL0), mt6359_read(MT6359_RTC_BBPU));
++
+ 	/* PMIC_POWER_HOLD(0): the PMIC turns off once this clears. */
+ 	pr_emerg("mt6397-rtc: dropping PWRHOLD\n");
+-	regmap_update_bits(map, MT6359_PPCCTL0, MT6359_RG_PWRHOLD, 0);
++	ret = regmap_update_bits(map, MT6359_PPCCTL0, MT6359_RG_PWRHOLD, 0);
++	pr_emerg("mt6397-rtc: PWRHOLD write ret=%d, PPCCTL0=0x%x RTC_BBPU=0x%x\n",
++		 ret, mt6359_read(MT6359_PPCCTL0),
++		 mt6359_read(MT6359_RTC_BBPU));
+ 
+ 	/*
+-	 * mt_power_off(): with a charger in, the PMIC stays on, so reset
+-	 * through TOPRGU at once; without one, give the PMIC time to cut
+-	 * power and reset anyway after 11 rounds (1.1 s) if still alive.
+-	 * If the PMIC does cut power, we never get past this loop.
++	 * mt_power_off(): with a charger in, the PMIC stays on and the
++	 * atomic handler resets to charger mode.  Without one, the PMIC cuts
++	 * power shortly after PWRHOLD clears; wait here (1.1 s, as the vendor
++	 * loop) and return still alive only if it did not.
+ 	 */
+-	charger = mt6359_charger_known && mt6359_charger;
+-	for (count = 0; count <= 10; count++) {
+-		mdelay(100);
+-		if (charger) {
+-			pr_emerg("mt6397-rtc: still powered after %d ms (charger)\n",
+-				 (count + 1) * 100);
+-			mt6359_charger_reset();
+-			break;
+-		}
++	if (mt6359_charger_known && mt6359_charger)
++		return;
++	for (i = 0; i <= 10; i++)
++		msleep(100);
++	pr_emerg("mt6397-rtc: still powered 1.1 s after PWRHOLD=0 (no charger)\n");
++}
++
++static int mt6359_pwroff_prepare(struct sys_off_data *data)
++{
++	struct mt6397_rtc *rtc = data->cb_data;
++	unsigned int val = 0;
++
++	if (!mt6359_map)
++		return NOTIFY_DONE;
++	mt6359_map = rtc->regmap;
++	if (!regmap_read(mt6359_map, MT6359_CHR_CON0, &val)) {
++		mt6359_charger = !!(val & MT6359_RGS_CHRDET);
++		mt6359_charger_known = true;
++		pr_info("mt6397-rtc: power-off prepare: CHR_CON0=0x%x charger=%d\n",
++			val, mt6359_charger);
+ 	}
+-	if (!charger) {
+-		pr_emerg("mt6397-rtc: still powered after 1.1 s without charger\n");
++
++	mt6359_pwroff_sequence(rtc->regmap);
++	return NOTIFY_DONE;
++}
++
++/*
++ * Runs with interrupts off and the other CPUs stopped, from
++ * machine_power_off(), inside an RCU read-side critical section: no
++ * sleeping and no regmap access.  The PMIC sequence has already run in
++ * mt6359_pwroff_prepare().
++ */
++static int mt6359_do_pwroff(struct sys_off_data *data)
++{
++	bool charger = mt6359_charger_known && mt6359_charger;
++
++	pr_emerg("mt6397-rtc: power-off handler (charger=%d)\n", charger);
++	if (charger) {
++		/* mt_power_off(): let the PMIC settle, then reset to charger mode. */
++		mdelay(100);
++		pr_emerg("mt6397-rtc: still powered after 100 ms (charger)\n");
+ 		mt6359_charger_reset();
+ 	}
+ 
+ 	/*
+-	 * Last resort if the reset did not take: stop the sys-off chain so
+-	 * PSCI SYSTEM_OFF (which leaves the PMIC on in this TF-A) is not
+-	 * invoked afterwards.
++	 * No charger and still alive: PWRHOLD did not cut power.  Do not reset
++	 * through TOPRGU here: that is the vendor's charger-mode reset, used
++	 * with a charger in, and without one the phone must either cut power
++	 * or come back to Linux, not boot charger mode (which would power off
++	 * through this same path).  Stop the sys-off chain so PSCI SYSTEM_OFF
++	 * (which leaves the PMIC on in this TF-A) is not invoked; the
++	 * watchdog then resets the phone.
+ 	 */
+-	mdelay(5000);
+ 	pr_emerg("mt6397-rtc: still alive after power-off, stopping\n");
+ 	return NOTIFY_STOP;
+ }
+
+-- 
+2.53.0
+

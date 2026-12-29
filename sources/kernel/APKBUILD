@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=126
+pkgrel=127
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -180,6 +180,11 @@ source="
 	0143-media-mediatek-camsv-links-to-the-second-node-start-.patch
 	0144-iio-magnetometer-ak8975-AK09918-has-no-fuse-ROM.patch
 	0145-usb-typec-tcpm-register-the-source-caps-of-a-sink-partner-after-the-negotiation.patch
+	0146-input-touchscreen-novatek-nvt-ts-offset0-range-retry.patch
+	0147-input-touchscreen-novatek-nvt-ts-clamp-coords.patch
+	0148-rtc-mt6397-stop-sys-off-chain-after-PWRHOLD.patch
+	0149-rtc-mt6397-TMA-unlock-and-clear-SDN-DLY-before-PWRHOLD.patch
+	0150-rtc-mt6397-run-the-MT6359-power-off-sequence-in-the-prepare-handler.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -366,5 +371,10 @@ f9c5ed98298e3407f59a4c3635667df61ff77c829d84c01fb2e430a85175a98561707d8cb84b2ec8
 172b6274a37085d0d03a991321daac2e3a4411e30bb73dce9da6d19c0ae86c12b082a10fafb9422c8d7ad678781b71539ba694b8e807bb7310a89f7aefa3079d  0143-media-mediatek-camsv-links-to-the-second-node-start-.patch
 13c6c963e96dd0bef2952c19e538ffa08bb7003a2098963d5131656668ad7bb6ba22aa0a72f700d714412df876586e87f845fb6820d348612d7d1e568e589a30  0144-iio-magnetometer-ak8975-AK09918-has-no-fuse-ROM.patch
 9d5814d74ebe915badc2ec5bb32eaa1aa6388237261e20437a038e5087cf5fbebb1bd7f7cda900a031784b354ce7c2b6aa0e68f0c90c1bb1893a421953db1113  0145-usb-typec-tcpm-register-the-source-caps-of-a-sink-partner-after-the-negotiation.patch
+d602a2cf607bbb5453928bee9eeec65297acf8d84834582fc35556fa1fb639ad997ab37f80f765d8813a962665437a97e9f235cec159f0f2c5e6f3df6802f58a  0146-input-touchscreen-novatek-nvt-ts-offset0-range-retry.patch
+41281839b3112ee3cce0dae26875096862d4c0c8a6fa58643065e81895679ce44d9034b90c567889cd286b9f6a0bbf370c26a53556d8c51ab0aab9bc4c4f4571  0147-input-touchscreen-novatek-nvt-ts-clamp-coords.patch
+aa945c0b368ecc69b654d746c914ae75c4e8054a2fc465cc0c589162909388e95047bfe658d9551630e7b64e68c564f644242346a73f8601e662af422b965086  0148-rtc-mt6397-stop-sys-off-chain-after-PWRHOLD.patch
+567478779332c036fe351ceec13e404e93d9636b6f6aaf3f9d5d41d13acb8e0b336a261b293ee75740ff9daf7f172a95062c078b1d084661f0d4102df475cab5  0149-rtc-mt6397-TMA-unlock-and-clear-SDN-DLY-before-PWRHOLD.patch
+dca3eef3af3134d31c4bf4b567b3d8c567eeee313a8931b5bea0f24b5ad0f4c30c8f25122a74420b9209e24a2262c51a1bc6fe2b289a2b70a679b00a5fa10421  0150-rtc-mt6397-run-the-MT6359-power-off-sequence-in-the-prepare-handler.patch
 aad090f012ec0c411b38cc204be58e2b97d111fffd82a1cb3233610db9e857cc587f2ab8cc897ce6b2360a8258a1e77d3aab49b2c03c15c3f0a70522e452892b  begonia-extmod-20261229.tar.xz
 "
