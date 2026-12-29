@@ -1,9 +1,9 @@
-# begonia: compass from a raw IIO magnetometer (0001), based on Alpine aports
+# begonia: compass from a raw IIO magnetometer (0001), calibration file and fit checks (0002), calibration points not from the fastest flips (0003), points near a magnet left out (0004), based on Alpine aports
 # Contributor: Rasmus Thomsen <oss@cogitri.dev>
 # Maintainer: Natanael Copa <ncopa@alpinelinux.org>
 pkgname=iio-sensor-proxy
 pkgver=3.9
-pkgrel=51
+pkgrel=54
 pkgdesc="IIO sensors to D-Bus proxy"
 url="https://gitlab.freedesktop.org/hadess/iio-sensor-proxy"
 arch="all"
@@ -20,6 +20,9 @@ subpackages="$pkgname-openrc $pkgname-systemd $pkgname-udev $pkgname-dbg"
 source="https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/$pkgver/iio-sensor-proxy-$pkgver.tar.gz
 	iio-sensor-proxy.initd
 	0001-compass-from-raw-magnetometer.patch
+	0002-iio-poll-magn-calibration-file-after-the-DT-node-fit.patch
+	0003-iio-poll-magn-calibration-points-not-from-the-fastes.patch
+	0004-iio-poll-magn-leave-points-near-a-magnet-out-of-the-.patch
 	"
 
 prepare() {
@@ -49,4 +52,7 @@ sha512sums="
 a89c842f8db2a1a36c1c7c990434bb57fd905224459170cba2ec56e79f1272acc4cac4221937704d5e9247f957d86fde716d25e2d1ccb80d88fa643b47edfda6  iio-sensor-proxy-3.9.tar.gz
 b25df94e249ca46fe96926e5a866c20dc913fa52a2d9259fb7a3594861c6b2f246fc7fef8a21f5b021f3a71401f734ae27210137b0b1917a7daaffb5e3221f2e  iio-sensor-proxy.initd
 360d3f8ef09718424f01a3c5ac2c516dff17df11f168f708c266d3324a72bf712cfd87f3c36b3046858cb1bad51731a57877b195a336c65afd8dce9881285192  0001-compass-from-raw-magnetometer.patch
+d90cc338d0426c29c002fac20146461435606f698f0d88b817029d2cc14dc57c3c417438550a9e6f382c2923b800ff0299925bed87cb4cef35dc94ab5b693aeb  0002-iio-poll-magn-calibration-file-after-the-DT-node-fit.patch
+7b701076857eb5f4e84a47beec340bf887099e7d5c366b3f1afb31b24cd2eecf50e67a0208a4a9303477d77b9025b68a0fc1c44aa1234345a84d0b45ac74706c  0003-iio-poll-magn-calibration-points-not-from-the-fastes.patch
+a3921e1cad19ab0bf49b53398104246a00088106608da17fc1b0b29d0395d4b42abda94541df670d67fcb876cdabfdefd84e2ad0bb1e870f440cb169683dcccf  0004-iio-poll-magn-leave-points-near-a-magnet-out-of-the-.patch
 "

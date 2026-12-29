@@ -80,7 +80,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
 | Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (the display settings page does not fit the screen). Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
-| Magnetometer (compass) — AKM AK09918 | 🟡 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. The heading can be far off (up to 150°): the self-calibration rejects the measurements — to be fixed |
+| Magnetometer (compass) — AKM AK09918 | ✅ next version | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Next version: checked against an iPhone — within about 5° in all four directions. The self-calibration needs 1–2 minutes of turning the phone every way (screen down too) with the Compass open and leaves out the points taken next to a magnet; the field strength is right (it read 1.5 times too strong). The heading is magnetic north. In 0.109.128 the heading can be far off (up to 150°): the self-calibration rejects the measurements |
 | Fingerprint reader — FPC (rear, capacitive) | 🟡 | The service and the fprintd driver are done: touch, capture and the “no match” answer are tested, also after sleep. Enrolling a finger and unlocking are not tested yet. The stock reader program is taken from the phone's own vendor partition on first boot |
 
 ## Cameras

@@ -1,0 +1,50 @@
+From 4984fcd533ba58fc8937bf2d22357e9c8a383770 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 14:54:21 +0400
+Subject: [PATCH] iio: magnetometer: ak8975: AK09918 has no fuse ROM
+
+The AK09918 was set up like the AK09912: fuse ROM access mode, then the
+sensitivity adjustment (ASA) read from 0x60. The AK09918 has neither: the
+registers read 0xff, so the scale became (255 + 128) * 1500 / 256 = 2244
+instead of 1500 (0.15 uT/LSB, the fixed sensitivity of the part) and the
+field read 1.5 times too strong (the Earth's field of ~49 uT as 73 uT).
+Skip the fuse ROM for the AK09918 and use the neutral ASA value 128.
+Raw values are not affected.
+---
+ drivers/iio/magnetometer/ak8975.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/iio/magnetometer/ak8975.c b/drivers/iio/magnetometer/ak8975.c
+index a1e92b2ab..cd23d41a4 100644
+--- a/drivers/iio/magnetometer/ak8975.c
++++ b/drivers/iio/magnetometer/ak8975.c
+@@ -604,6 +604,17 @@ static int ak8975_setup(struct i2c_client *client)
+ 	struct ak8975_data *data = iio_priv(indio_dev);
+ 	int ret;
+ 
++	if (data->def->type == AK09918) {
++		/*
++		 * The AK09918 has no fuse ROM: there is no fuse ROM access
++		 * mode and no ASA registers (they read 0xff, which made the
++		 * scale 1.5 times too large). Its sensitivity is a fixed
++		 * 0.15 uT/LSB, what the neutral ASA value 128 gives.
++		 */
++		memset(data->asa, 128, sizeof(data->asa));
++		goto power_down;
++	}
++
+ 	/* Write the fused rom access mode. */
+ 	ret = ak8975_set_mode(data, FUSE_ROM);
+ 	if (ret < 0) {
+@@ -620,6 +631,8 @@ static int ak8975_setup(struct i2c_client *client)
+ 		return ret;
+ 	}
+ 
++power_down:
++
+ 	/* After reading fuse ROM data set power-down mode */
+ 	ret = ak8975_set_mode(data, POWER_DOWN);
+ 	if (ret < 0) {
+-- 
+2.53.0
+

@@ -28,12 +28,12 @@ None of the changes has been submitted upstream yet.
 | Wi-Fi, Bluetooth, FM, GPS | Kernel + kernel module | Memory and pins for the connectivity chip (device tree); MediaTek's Wi-Fi, Bluetooth, FM and GPS drivers ported to 6.16 | 0026, 0027, 0054, 0070, 0072, 0129, 0130; `sources/extmod` |
 | Modem | Kernel + kernel module + library | Modem memory and power; MediaTek CCCI driver ported to 6.16; open replacements for the modem daemons; a ModemManager plugin for this modem | 0048, 0050, 0051; `sources/extmod`, `sources/begonia-modem`, ModemManager |
 | Audio | Kernel + kernel module | Audio front end and machine driver for MT6785, headset jack, microphones, the loudspeaker amplifier (TFA9874) | 0031, 0032, 0037, 0038, 0040–0046, 0063, 0078, 0094; `sources/extmod` |
-| Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112 |
+| Sensors, IR, LEDs, NFC | Kernel | Light and proximity calibration, sensor mounting, IR blaster, flash LED name, an NFC fix; next version: the magnetometer scale | 0033, 0036, 0047, 0052, 0053, 0067, 0079, 0112, 0144 |
 | Cameras | Kernel + library + app | MediaTek CAMSV capture driver; drivers for the five sensors and the focus motor; libcamera support for them, autofocus and GPU processing; lens buttons in COSMIC Camera | 0071, 0073–0077, 0080–0093, 0095–0099, 0114, 0116–0118, 0124–0128, 0134, 0135, 0141–0143; libcamera; COSMIC Camera |
 | Video decoding | Kernel + kernel module + library | Video decoder hardware in the device tree; MediaTek decoder driver ported to 6.16 (with the stock `vpud` daemon); Mesa converts MediaTek tiled frames on the GPU | 0100–0102; `sources/extmod`; Mesa |
 | AI processor (VPU) | Kernel + kernel module | VPU node and supply in the device tree; a driver that powers the VPU on demand, starts the stock firmware and runs its algorithms through `/dev/vpu`; next version: buffer mappings and raw requests for MediaTek's stock NeuroPilot runtime (neural networks) with our NPU tools | 0119; `sources/extmod`, `sources/begonia-vpu` |
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
-| Compass | Library + app | iio-sensor-proxy reads the raw magnetometer; the “Compass” app | iio-sensor-proxy; `begonia-support` |
+| Compass | Library + app | iio-sensor-proxy reads the raw magnetometer and calibrates itself (next version: a working self-calibration); the “Compass” app | 0144; iio-sensor-proxy; `begonia-support` |
 | System services | OS | Starting Wi-Fi/BT/FM/GPS/modem, autosleep, the power-off charging screen, first-boot copy of the phone's own calibration data, mobile APN by carrier, crash log collection, USB tethering fixes | `begonia-support` |
 | Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode and auto brightness tiles, PIN unlock without “Next”, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages | `begonia-support`, plasma-mobile, plasma-keyboard, Discover |
 | Apps | App | FM Radio, NFC, Torch, Level, Compass, USB mode, IR remote | `begonia-support` |
@@ -134,6 +134,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0067** — NFC: cards with several protocols (e.g. bank cards) could not be read.
 - **0079** — the flash LED name for the standard torch.
 - **0112** — accelerometer and compass mounting matrices.
+- **0144** — the compass: the AK09918 has no fuse ROM, its sensitivity is a fixed 0.15 µT per unit; the field read 1.5 times too strong (next version).
 
 ### Cameras
 
@@ -174,7 +175,7 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 | libfprint | Library | `begonia_fpc` driver: fingerprint enrolment and matching through the `begonia-fpcd` service |
 | libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera; next version: stock tuning for all five cameras, autofocus on a chosen area, GPU noise reduction and sharpening, white balance on every frame |
 | ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
-| iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918) |
+| iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918); next version: the calibration is kept under the device-tree node and checked against the Earth's field, without the fastest flips and the points next to a magnet |
 | Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
 | plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |

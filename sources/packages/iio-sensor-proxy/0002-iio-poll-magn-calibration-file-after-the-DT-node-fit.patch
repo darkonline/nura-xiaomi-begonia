@@ -1,0 +1,195 @@
+From 4683380178f7353bc41db1f3d4459a8d7b15e78c Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 14:59:04 +0400
+Subject: [PATCH 2/3] iio-poll-magn: calibration file after the DT node, fits
+ checked in uT
+
+The calibration file was named after the IIO device name, which for the
+AK09918 is the I2C client name (7-000c): when the I2C buses were numbered
+differently (8-000c) the saved calibration was lost and the compass ran on
+the start offset. Name it after OF_FULLNAME when the device has a DT node
+(the old name is still read once).
+
+A sphere fit of points collected by hand had a residual of 10.5 % of the
+radius and was refused (8 %): allow 12 %. Check the radius against the
+Earth's field in uT (20-70, from in_magn_*_scale) instead of 0.6-1.6
+times the previous radius, so that a fit next to a computer or a magnet
+is not taken and a bad start value does not block a good fit.
+---
+ src/drv-iio-poll-magn.c | 92 ++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 82 insertions(+), 10 deletions(-)
+
+diff --git a/src/drv-iio-poll-magn.c b/src/drv-iio-poll-magn.c
+index e0d47e4..9485ff4 100644
+--- a/src/drv-iio-poll-magn.c
++++ b/src/drv-iio-poll-magn.c
+@@ -7,6 +7,11 @@
+  * hard-iron offset of the phone's own magnets (calibrated on the fly by a
+  * sphere fit and kept in /var/lib/iio-sensor-proxy), compensates the tilt with
+  * the accelerometer and reports the heading of the top edge of the device.
++ * A fit is taken when the points surround the centre, lie close to the sphere
++ * and the sphere is the Earth's field (20-70 uT by in_magn_*_scale): a fit
++ * near a computer or a magnet is not. The calibration file is named after the
++ * device tree node (OF_FULLNAME), which does not change with the I2C bus
++ * numbering, else after the IIO device name.
+  *
+  * udev properties (all optional) on the magnetometer:
+  *   MAGN_MOUNT_MATRIX  maps the field into the device frame (x right, y top,
+@@ -34,6 +39,9 @@
+ #define MAX_POINTS	96
+ #define MIN_POINTS	24
+ #define STATE_DIR	"/var/lib/iio-sensor-proxy"
++#define FIT_MAX_RMS	0.12	/* sphere fit residual, of the radius */
++#define FIELD_MIN_UT	20.0	/* the Earth's field is 22-67 uT */
++#define FIELD_MAX_UT	70.0
+ 
+ typedef struct DrvData {
+ 	GUdevDevice *dev;
+@@ -44,11 +52,13 @@ typedef struct DrvData {
+ 	double       soft[9];
+ 	double       off[3];
+ 	double       radius;		/* field strength in raw units, 0 = unknown */
++	double       scale_ut;		/* uT per raw unit, 0 = unknown */
+ 	double       pts[MAX_POINTS][3];
+ 	guint        npts, next;
+ 	double       e_avg[3], n_avg[3];
+ 	gboolean     have_avg;
+ 	char        *state_file;
++	char        *legacy_file;	/* older name of the file, read only */
+ 	guint        timeout_id;
+ } DrvData;
+ 
+@@ -112,20 +122,28 @@ save_calibration (DrvData *d)
+ 		g_debug ("Could not save the magnetometer calibration to %s", d->state_file);
+ }
+ 
+-static void
+-load_calibration (DrvData *d)
++static gboolean
++load_calibration_file (DrvData *d, const char *file)
+ {
+ 	g_autofree char *s = NULL;
+ 	double o[4];
+ 
+-	if (!g_file_get_contents (d->state_file, &s, NULL, NULL))
+-		return;
++	if (!file || !g_file_get_contents (file, &s, NULL, NULL))
++		return FALSE;
+ 	if (sscanf (s, "%lf %lf %lf %lf", &o[0], &o[1], &o[2], &o[3]) != 4 || o[3] <= 0)
+-		return;
++		return FALSE;
+ 	memcpy (d->off, o, sizeof (d->off));
+ 	d->radius = o[3];
+ 	g_debug ("Magnetometer calibration from %s: %.1f %.1f %.1f r %.1f",
+-		 d->state_file, o[0], o[1], o[2], o[3]);
++		 file, o[0], o[1], o[2], o[3]);
++	return TRUE;
++}
++
++static void
++load_calibration (DrvData *d)
++{
++	if (!load_calibration_file (d, d->state_file))
++		load_calibration_file (d, d->legacy_file);
+ }
+ 
+ /* Solve the 4x4 system m x = b in place (Gaussian elimination) */
+@@ -196,13 +214,19 @@ recalibrate (DrvData *d)
+ 		}
+ 	}
+ 	rms = sqrt (rms / d->npts);
+-	if (rms > 0.08 * r)
++	if (rms > FIT_MAX_RMS * r)
+ 		return;
+ 	for (int a = 0; a < 3; a++)
+ 		if (lo[a] > -0.5 * r || hi[a] < 0.5 * r)
+ 			return;		/* not seen from enough sides yet */
+-	if (d->radius > 0 && (r < 0.6 * d->radius || r > 1.6 * d->radius))
++	if (d->scale_ut > 0) {
++		if (r * d->scale_ut < FIELD_MIN_UT || r * d->scale_ut > FIELD_MAX_UT) {
++			g_debug ("Magnetometer fit ignored: field %.1f uT", r * d->scale_ut);
++			return;
++		}
++	} else if (d->radius > 0 && (r < 0.6 * d->radius || r > 1.6 * d->radius)) {
+ 		return;
++	}
+ 
+ 	if (fabs (c[0] - d->off[0]) + fabs (c[1] - d->off[1]) + fabs (c[2] - d->off[2]) > 0.02 * r ||
+ 	    d->radius == 0) {
+@@ -328,6 +352,51 @@ find_accel (void)
+ 	return found;
+ }
+ 
++/* uT per raw unit: the mean of the axis scales (IIO: gauss), 0 if unknown */
++static double
++read_scale_ut (GUdevDevice *device)
++{
++	const char *sysfs = g_udev_device_get_sysfs_path (device);
++	const char *axes = "xyz";
++	double sum = 0, v;
++	guint n = 0;
++
++	for (int i = 0; i < 3; i++) {
++		g_autofree char *p = g_strdup_printf ("%s/in_magn_%c_scale", sysfs, axes[i]);
++		if (read_int (p, &v) && v > 0) {
++			sum += v;
++			n++;
++		}
++	}
++	if (n == 0) {
++		g_autofree char *p = g_build_filename (sysfs, "in_magn_scale", NULL);
++		if (read_int (p, &v) && v > 0) {
++			sum = v;
++			n = 1;
++		}
++	}
++	return n ? 100.0 * sum / n : 0;
++}
++
++/* the calibration file: after the device tree node, which stays the same
++ * when the I2C buses are numbered differently, else after the IIO name */
++static void
++setup_state_files (DrvData *d, GUdevDevice *device)
++{
++	const char *name = g_udev_device_get_sysfs_attr (device, "name");
++	const char *of = g_udev_device_get_property (device, "OF_FULLNAME");
++	g_autofree char *id = NULL;
++
++	if (of && of[0] != '\0') {
++		id = g_strdup (of[0] == '/' ? of + 1 : of);
++		g_strdelimit (id, "/", '_');
++		d->state_file = g_strdup_printf (STATE_DIR "/magnetometer-%s", id);
++		d->legacy_file = g_strdup_printf (STATE_DIR "/magnetometer-%s", name ?: "default");
++	} else {
++		d->state_file = g_strdup_printf (STATE_DIR "/magnetometer-%s", name ?: "default");
++	}
++}
++
+ static void
+ parse_doubles (const char *s, double *v, guint n)
+ {
+@@ -389,9 +458,11 @@ iio_poll_magn_open (GUdevDevice *device)
+ 		d->radius = hi[3];
+ 	}
+ 
+-	d->state_file = g_strdup_printf (STATE_DIR "/magnetometer-%s",
+-					 g_udev_device_get_sysfs_attr (device, "name") ?: "default");
++	d->scale_ut = read_scale_ut (device);
++	setup_state_files (d, device);
+ 	load_calibration (d);
++	g_debug ("Magnetometer %.4f uT per unit, calibration file %s",
++		 d->scale_ut, d->state_file);
+ 
+ 	return sensor_device;
+ }
+@@ -408,6 +479,7 @@ iio_poll_magn_close (SensorDevice *sensor_device)
+ 	g_free (d->magn_mm);
+ 	g_free (d->accel_mm);
+ 	g_free (d->state_file);
++	g_free (d->legacy_file);
+ 	g_clear_pointer (&sensor_device->priv, g_free);
+ 	g_free (sensor_device);
+ }
+-- 
+2.53.0
+

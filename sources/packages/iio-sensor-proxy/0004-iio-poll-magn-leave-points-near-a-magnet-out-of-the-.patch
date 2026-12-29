@@ -1,0 +1,197 @@
+From c447e1422e89d594e4fe5d35d2734dd12207be31 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 15:58:33 +0400
+Subject: [PATCH] iio-poll-magn: leave points near a magnet out of the
+ calibration
+
+In a calibration session turned by hand the phone lay next to a magnet for
+3 s (the field doubled, to ~100 uT): the few points from there moved the
+centre of the sphere by 28 raw units (4 uT) along z, which turns the
+heading by up to ~7 degrees when the phone is held at 45 degrees.
+
+Fit the sphere, leave out the points off it by more than 4 median
+residuals (and more than 10 % of the radius), fit again, up to three
+times; the residual, coverage and field checks use the points that are
+left. Replayed over the samples of that session (the replay of the old
+code gives the same 21 calibrations as the service did), the centre stays
+within -1695..-1720 along z instead of jumping to -1737.
+---
+ src/drv-iio-poll-magn.c | 102 ++++++++++++++++++++++++++++++++--------
+ 1 file changed, 82 insertions(+), 20 deletions(-)
+
+diff --git a/src/drv-iio-poll-magn.c b/src/drv-iio-poll-magn.c
+index 087a74c..d2bded4 100644
+--- a/src/drv-iio-poll-magn.c
++++ b/src/drv-iio-poll-magn.c
+@@ -9,7 +9,8 @@
+  * the accelerometer and reports the heading of the top edge of the device.
+  * A fit is taken when the points surround the centre, lie close to the sphere
+  * and the sphere is the Earth's field (20-70 uT by in_magn_*_scale): a fit
+- * near a computer or a magnet is not. The calibration file is named after the
++ * near a computer or a magnet is not, and the few points taken near a magnet
++ * during a calibration are left out of it. The calibration file is named after the
+  * device tree node (OF_FULLNAME), which does not change with the I2C bus
+  * numbering, else after the IIO device name.
+  *
+@@ -33,6 +34,7 @@
+ 
+ #include <math.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #define POLL_MS		100
+@@ -43,6 +45,8 @@
+ #define FIELD_MIN_UT	20.0	/* the Earth's field is 22-67 uT */
+ #define FIELD_MAX_UT	70.0
+ #define STILL_STEP	0.4	/* calibration points: change per poll, of the radius */
++#define FIT_TRIM	4.0	/* points off the sphere by more than 4 medians ... */
++#define FIT_TRIM_MIN	0.1	/* ... and more than 10 % of the radius are left out */
+ 
+ typedef struct DrvData {
+ 	GUdevDevice *dev;
+@@ -178,55 +182,113 @@ solve4 (double m[4][5])
+ 	return TRUE;
+ }
+ 
+-/* Hard-iron offset: sphere through the collected raw points, accepted only
+- * when the points surround the centre and lie close to the sphere. */
+-static void
+-recalibrate (DrvData *d)
++static int
++cmp_double (const void *a, const void *b)
++{
++	double x = *(const double *) a, y = *(const double *) b;
++
++	return (x > y) - (x < y);
++}
++
++/* Sphere through the collected raw points with keep[i] set (least squares) */
++static gboolean
++fit_sphere (DrvData *d, const gboolean *keep, double c[3], double *r)
+ {
+ 	double m[4][5] = { { 0 } };
+-	double c[3], r, rms = 0, lo[3], hi[3];
++	guint n = 0;
+ 
+ 	for (guint i = 0; i < d->npts; i++) {
+ 		const double *p = d->pts[i];
+ 		double row[4] = { 2 * p[0], 2 * p[1], 2 * p[2], 1 };
+ 		double y = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
++		if (!keep[i])
++			continue;
+ 		for (int a = 0; a < 4; a++) {
+ 			for (int b = 0; b < 4; b++)
+ 				m[a][b] += row[a] * row[b];
+ 			m[a][4] += row[a] * y;
+ 		}
++		n++;
+ 	}
+-	if (!solve4 (m))
+-		return;
++	if (n < MIN_POINTS || !solve4 (m))
++		return FALSE;
+ 	c[0] = m[0][4]; c[1] = m[1][4]; c[2] = m[2][4];
+-	r = m[3][4] + c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+-	if (r <= 0)
+-		return;
+-	r = sqrt (r);
++	*r = m[3][4] + c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
++	if (*r <= 0)
++		return FALSE;
++	*r = sqrt (*r);
++	return TRUE;
++}
++
++/* Hard-iron offset: sphere through the collected raw points, accepted only
++ * when the points surround the centre and lie close to the sphere. Points
++ * taken near a magnet (a case, a holder, another phone) lie far off the
++ * sphere and pull its centre: they are left out and the sphere is fitted
++ * again, up to three times. */
++static void
++recalibrate (DrvData *d)
++{
++	gboolean keep[MAX_POINTS];
++	double res[MAX_POINTS], sorted[MAX_POINTS];
++	double c[3], r, rms = 0, lo[3], hi[3];
++	guint n = 0, dropped = 0;
++
++	for (guint i = 0; i < d->npts; i++)
++		keep[i] = TRUE;
++	for (int pass = 0; ; pass++) {
++		guint k = 0, out = 0;
++		double median, limit;
++
++		if (!fit_sphere (d, keep, c, &r))
++			return;
++		if (pass == 3)
++			break;
++		for (guint i = 0; i < d->npts; i++) {
++			double v[3] = { d->pts[i][0] - c[0], d->pts[i][1] - c[1], d->pts[i][2] - c[2] };
++			res[i] = fabs (norm (v) - r);
++			if (keep[i])
++				sorted[k++] = res[i];
++		}
++		qsort (sorted, k, sizeof (sorted[0]), cmp_double);
++		median = k % 2 ? sorted[k / 2] : 0.5 * (sorted[k / 2 - 1] + sorted[k / 2]);
++		limit = MAX (FIT_TRIM * median, FIT_TRIM_MIN * r);
++		for (guint i = 0; i < d->npts; i++)
++			if (keep[i] && res[i] > limit) {
++				keep[i] = FALSE;
++				out++;
++			}
++		if (out == 0)
++			break;
++		dropped += out;
++	}
+ 
+ 	for (int a = 0; a < 3; a++) {
+ 		lo[a] = G_MAXDOUBLE; hi[a] = -G_MAXDOUBLE;
+ 	}
+ 	for (guint i = 0; i < d->npts; i++) {
+ 		double v[3] = { d->pts[i][0] - c[0], d->pts[i][1] - c[1], d->pts[i][2] - c[2] };
+-		double e = norm (v) - r;
++		double e;
++		if (!keep[i])
++			continue;
++		e = norm (v) - r;
+ 		rms += e * e;
++		n++;
+ 		for (int a = 0; a < 3; a++) {
+ 			lo[a] = MIN (lo[a], v[a]);
+ 			hi[a] = MAX (hi[a], v[a]);
+ 		}
+ 	}
+-	rms = sqrt (rms / d->npts);
++	rms = sqrt (rms / n);
+ 	if (rms > FIT_MAX_RMS * r) {
+-		g_debug ("Magnetometer fit ignored: %u points, r %.1f, rms %.1f %% of r",
+-			 d->npts, r, 100 * rms / r);
++		g_debug ("Magnetometer fit ignored: %u of %u points, r %.1f, rms %.1f %% of r",
++			 n, d->npts, r, 100 * rms / r);
+ 		return;
+ 	}
+ 	for (int a = 0; a < 3; a++)
+ 		if (lo[a] > -0.5 * r || hi[a] < 0.5 * r) {
+ 			/* not seen from enough sides yet */
+-			g_debug ("Magnetometer fit ignored: %u points, axis %c seen %.2f..%.2f of r",
+-				 d->npts, "xyz"[a], lo[a] / r, hi[a] / r);
++			g_debug ("Magnetometer fit ignored: %u of %u points, axis %c seen %.2f..%.2f of r",
++				 n, d->npts, "xyz"[a], lo[a] / r, hi[a] / r);
+ 			return;
+ 		}
+ 	if (d->scale_ut > 0) {
+@@ -240,8 +302,8 @@ recalibrate (DrvData *d)
+ 
+ 	if (fabs (c[0] - d->off[0]) + fabs (c[1] - d->off[1]) + fabs (c[2] - d->off[2]) > 0.02 * r ||
+ 	    d->radius == 0) {
+-		g_debug ("Magnetometer calibrated: offset %.1f %.1f %.1f, r %.1f, rms %.1f",
+-			 c[0], c[1], c[2], r, rms);
++		g_debug ("Magnetometer calibrated: offset %.1f %.1f %.1f, r %.1f, rms %.1f, %u of %u points",
++			 c[0], c[1], c[2], r, rms, n, n + dropped);
+ 		memcpy (d->off, c, sizeof (c));
+ 		d->radius = r;
+ 		save_calibration (d);
+-- 
+2.53.0
+

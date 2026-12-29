@@ -1,0 +1,97 @@
+From 3d9272b4067d9fa2e04010aab506a20507566cc9 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 15:30:09 +0400
+Subject: [PATCH] iio-poll-magn: calibration points not from the fastest flips,
+ debug output
+
+iio-sensor-proxy reads in_magn_{x,y,z}_raw one after the other, and the
+AK09918 driver takes a new measurement for each (~25 ms for the three): in
+a fast turn the three values belong to different directions and the
+sphere residual grows. Take a point only when the field changed by less
+than 40 % of the radius since the previous poll (turns below ~200 deg/s):
+on a calibration session turned by hand the residual went from 9.5 to
+7.0 % of the radius. A stricter limit left too few points for a fit.
+
+Debug messages give the raw samples and why a fit was not taken.
+---
+ src/drv-iio-poll-magn.c | 34 +++++++++++++++++++++++++++++-----
+ 1 file changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/src/drv-iio-poll-magn.c b/src/drv-iio-poll-magn.c
+index 9485ff4..087a74c 100644
+--- a/src/drv-iio-poll-magn.c
++++ b/src/drv-iio-poll-magn.c
+@@ -42,6 +42,7 @@
+ #define FIT_MAX_RMS	0.12	/* sphere fit residual, of the radius */
+ #define FIELD_MIN_UT	20.0	/* the Earth's field is 22-67 uT */
+ #define FIELD_MAX_UT	70.0
++#define STILL_STEP	0.4	/* calibration points: change per poll, of the radius */
+ 
+ typedef struct DrvData {
+ 	GUdevDevice *dev;
+@@ -57,6 +58,8 @@ typedef struct DrvData {
+ 	guint        npts, next;
+ 	double       e_avg[3], n_avg[3];
+ 	gboolean     have_avg;
++	double       prev[3];		/* raw field of the previous poll */
++	gboolean     have_prev;
+ 	char        *state_file;
+ 	char        *legacy_file;	/* older name of the file, read only */
+ 	guint        timeout_id;
+@@ -214,11 +217,18 @@ recalibrate (DrvData *d)
+ 		}
+ 	}
+ 	rms = sqrt (rms / d->npts);
+-	if (rms > FIT_MAX_RMS * r)
++	if (rms > FIT_MAX_RMS * r) {
++		g_debug ("Magnetometer fit ignored: %u points, r %.1f, rms %.1f %% of r",
++			 d->npts, r, 100 * rms / r);
+ 		return;
++	}
+ 	for (int a = 0; a < 3; a++)
+-		if (lo[a] > -0.5 * r || hi[a] < 0.5 * r)
+-			return;		/* not seen from enough sides yet */
++		if (lo[a] > -0.5 * r || hi[a] < 0.5 * r) {
++			/* not seen from enough sides yet */
++			g_debug ("Magnetometer fit ignored: %u points, axis %c seen %.2f..%.2f of r",
++				 d->npts, "xyz"[a], lo[a] / r, hi[a] / r);
++			return;
++		}
+ 	if (d->scale_ut > 0) {
+ 		if (r * d->scale_ut < FIELD_MIN_UT || r * d->scale_ut > FIELD_MAX_UT) {
+ 			g_debug ("Magnetometer fit ignored: field %.1f uT", r * d->scale_ut);
+@@ -267,8 +277,21 @@ poll_compass (gpointer user_data)
+ 
+ 	if (!read_vec (d->magn_path, raw) || !read_vec (d->accel_path, g))
+ 		return G_SOURCE_CONTINUE;
+-
+-	add_point (d, raw);
++	g_debug ("Magnetometer raw %.0f %.0f %.0f, accel %.0f %.0f %.0f",
++		 raw[0], raw[1], raw[2], g[0], g[1], g[2]);
++
++	/* The axes are read one after the other, a measurement each (~25 ms
++	 * for the three): in a fast turn they do not belong to one direction
++	 * and the residual of the sphere grows. Leave out the fastest flips:
++	 * points only when the field changed by less than 40 % of the radius
++	 * since the previous poll (turns below ~200 deg/s). */
++	if (d->have_prev) {
++		double v[3] = { raw[0] - d->prev[0], raw[1] - d->prev[1], raw[2] - d->prev[2] };
++		if (norm (v) < STILL_STEP * (d->radius > 0 ? d->radius : 300))
++			add_point (d, raw);
++	}
++	memcpy (d->prev, raw, sizeof (d->prev));
++	d->have_prev = TRUE;
+ 
+ 	for (int i = 0; i < 3; i++)
+ 		t[i] = raw[i] - d->off[i];
+@@ -329,6 +352,7 @@ iio_poll_magn_set_polling (SensorDevice *sensor_device,
+ 	}
+ 	if (state) {
+ 		d->have_avg = FALSE;
++		d->have_prev = FALSE;
+ 		d->timeout_id = g_timeout_add (POLL_MS, poll_compass, sensor_device);
+ 		g_source_set_name_by_id (d->timeout_id, "[iio_poll_magn] poll_compass");
+ 	}
+-- 
+2.53.0
+

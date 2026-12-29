@@ -4,11 +4,12 @@ What changed since the previous release, grouped by level: [What’s new](docs/W
 
 ## Next / следующая — sources only, no images yet / только исходники, образов ещё нет
 
-Changes since beta 0.109.128 (the latest release with images). They are already in the source tags `v0.120.136` … `v0.124.143` (the latest has all of them) and will be in the images of the next beta.
+Changes since beta 0.109.128 (the latest release with images). They are already in the source tags `v0.120.136` … `v0.125.144` (the latest has all of them) and will be in the images of the next beta.
 
-Изменения после беты 0.109.128 (последней с образами). Они уже есть в тегах исходников `v0.120.136` … `v0.124.143` (в последнем — все) и войдут в образы следующей беты.
+Изменения после беты 0.109.128 (последней с образами). Они уже есть в тегах исходников `v0.120.136` … `v0.125.144` (в последнем — все) и войдут в образы следующей беты.
 
-- Kernel 6.16.4-r124:
+- Kernel 6.16.4-r125:
+  - compass: the AK09918 magnetometer reads the field at its fixed 0.15 µT per unit — it has no fuse ROM, and the values read there made the field 1.5 times too strong;
   - cameras: with the second capture block on (module option `mtk_camsv_mt6785 camsv1=1`) libcamera keeps all five cameras — the depth camera's link to the second block started enabled, so it listed four;
   - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
   - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
@@ -24,6 +25,7 @@ Changes since beta 0.109.128 (the latest release with images). They are already 
   - main camera (S5KGW1): the full 64 MP mode (9280×6944, 15 fps) in the kernel, behind the module option `s5kgw1 modes_64m=1` — the capture block takes 4 pixels per clock for it; apps cannot use it yet;
   - AI processor (VPU): the driver now serves MediaTek's stock NeuroPilot runtime — neural networks on both VPU cores (see the NPU tools below);
   - video decoder: a broken stream ends with end-of-stream instead of waiting forever.
+- Compass (iio-sensor-proxy): the self-calibration works — a fit is checked against the Earth's field in µT, the fastest flips and the points taken next to a magnet are left out, and the result is kept under the device-tree node (it was lost when the I2C bus numbers changed). Checked against an iPhone: within about 5° in all four directions after 1–2 minutes of turning the phone every way (screen down too) with the Compass open. The heading is magnetic north; an iPhone set to true north differs by the local declination.
 - Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps); photos are no longer green now and then (white balance is reported on every frame); lens shading without a colour cast.
 - COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); photos from the MediaTek packed RAW, processed on the GPU (Vulkan): the main camera at 16 MP, the ultra-wide at 8 MP (in 0.109.128 the main camera ran as one 2048×1536 stream with 3 MP photos); the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep); a Portrait button for the portrait mode below (shown only when its tools and the calibration are installed); a tap on a camera without autofocus no longer floods the journal with “Control 0x00000025 not found”.
 - Portrait mode (`sources/begonia-camera`, not in the image): background blur by the depth camera. The depth camera streams on the second capture block next to the main one; for each photo the frame taken at the same moment (within 25 ms) is matched with OpenCV and a `_portrait.jpg` is written next to the photo (EXIF kept), 4–9 s later. The subject is a tap, else the largest face, else the centre; the in-focus zone covers the face from the nose to the ears. Needs a one-time stereo calibration of your phone (a ChArUco board on a PC monitor; tools in `stereo/`).
@@ -32,7 +34,8 @@ Changes since beta 0.109.128 (the latest release with images). They are already 
 
 ---
 
-- Ядро 6.16.4-r124:
+- Ядро 6.16.4-r125:
+  - компас: магнитометр AK09918 читает поле со своей постоянной чувствительностью 0,15 мкТл на единицу — fuse ROM у него нет, и прочитанные оттуда значения завышали поле в 1,5 раза;
   - камеры: со вторым блоком захвата (параметр модуля `mtk_camsv_mt6785 camsv1=1`) libcamera видит все пять камер — связь камеры глубины со вторым блоком создавалась включённой, и камер было видно четыре;
   - голос Bluetooth-гарнитур (HFP): звуковое устройство «BTCVSD» для голоса через память чипа связи; вместе с новым `bt_bridge` CVSD и mSBC работают в обе стороны (проверено на слух с Bluetooth-гарнитурой);
   - батарея: после просадки напряжения под большой нагрузкой показ возвращается к измеренному заряду (раньше мог упасть до 0 % и остаться так до зарядки);
@@ -48,6 +51,7 @@ Changes since beta 0.109.128 (the latest release with images). They are already 
   - основная камера (S5KGW1): полный режим 64 Мп (9280×6944, 15 к/с) в ядре за параметром модуля `s5kgw1 modes_64m=1` — блок захвата берёт для него 4 пикселя за такт; программы его пока не используют;
   - нейропроцессор (VPU): драйвер теперь обслуживает стоковую среду NeuroPilot MediaTek — нейросети на обоих ядрах VPU (см. инструменты NPU ниже);
   - видеодекодер: испорченный поток завершается концом потока, а не вечным ожиданием.
+- Компас (iio-sensor-proxy): автокалибровка работает — подгонка проверяется по земному полю в мкТл, самые быстрые перевороты и точки рядом с магнитом отбрасываются, результат хранится по узлу дерева устройств (терялся при смене номеров шин I2C). Сверено с iPhone: в пределах ~5° во всех четырёх направлениях после 1–2 минут вращения телефона во все стороны (и экраном вниз) при открытом «Компасе». Курс — по магнитному северу; iPhone с «истинным севером» отличается на местное склонение.
 - Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с); снимки больше не бывают зелёными (баланс белого сообщается на каждом кадре); затенение без цветного оттенка.
 - COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); снимки из упакованного RAW MediaTek с обработкой на видеоядре (Vulkan): основная — 16 Мп, сверхширокая — 8 Мп (в 0.109.128 основная шла одним потоком 2048×1536 со снимками 3 Мп); буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал); кнопка «Портрет» для режима ниже (видна, только если поставлены его инструменты и калибровка); касание на камере без автофокуса больше не засыпает журнал ошибкой «Control 0x00000025 not found».
 - Режим «Портрет» (`sources/begonia-camera`, не в образе): размытие фона по камере глубины. Камера глубины снимает на втором блоке захвата рядом с основной; к каждому снимку берётся её кадр того же момента (в пределах 25 мс), OpenCV считает по паре глубину, и рядом со снимком появляется `_portrait.jpg` (EXIF сохраняется) через 4–9 с. Сюжет — касание, иначе самое крупное лицо, иначе центр; зона резкости охватывает лицо от носа до ушей. Нужна однократная стереокалибровка вашего телефона (доска ChArUco на мониторе ПК; инструменты в `stereo/`).
