@@ -15,8 +15,8 @@ This document explains how Wi-Fi, Bluetooth and FM radio work in the beta and wh
 | Bluetooth (BR/EDR, LE), A2DP, AVRCP | ✅ |
 | Bluetooth headset voice (HFP: CVSD, mSBC) | ✅ since 0.120.136 (not in the 0.109.128 images) |
 | FM radio: tuning, station scan | ✅ |
-| FM radio sound under PipeWire | 🟡 in 0.109.128 it slows down and turns into noise after a while; the app’s new audio path (since 0.120.136) is not finished |
-| RDS | 🟡 does not always arrive |
+| FM radio sound under PipeWire | ✅ since 0.125.144.1 (in 0.109.128 it slows down and turns into noise after a while) |
+| RDS: station name, RadioText, programme type | ✅ since 0.125.144.1, on stations that broadcast RDS (in 0.109.128 the name does not always arrive) |
 
 Everything runs on kernel **6.16.4** (mainline plus patches), with no Android and no closed MediaTek daemons. Only the chip firmware stays closed: it is loaded into the chip itself and does not run on the phone's CPU.
 
@@ -26,7 +26,7 @@ Wi-Fi, Bluetooth, FM and GNSS on the MT6785 are one block, **CONNSYS** (the MT66
 
 ```
                user space
- NetworkManager      BlueZ            FM Radio (GTK4)
+ NetworkManager      BlueZ            FM Radio (Kirigami)
       │                │                    │
    nl80211        hci_vhci ◄── bt_bridge    fm_tool
       │                          │          │
@@ -78,7 +78,7 @@ Kernel package patches `0026`, `0027` and `0070`:
 
 - **`wmt_tool`** replaces the closed `wmt_loader` and `wmt_launcher`. The protocol was recovered from the kernel sources and by disassembling the stock binaries. It sends ioctls to `/dev/wmtdetect` (chip id → HW init → module init), then to `/dev/stpwmt`: the STP mode, `WMT_SOC.cfg`, and the ROM and MCU patch lists. The daemon answers the kernel's `srh_patch` / `srh_rom_patch` requests.
 - **`bt_bridge`** connects `/dev/stpbt` to `/dev/vhci`, so BlueZ sees an ordinary HCI controller. On start the bridge sets the address from NVRAM and sends the stock `0xFC7A` command (sleep timeout). Without that command Bluetooth keeps CONNSYS from sleeping. Since 0.120.136 the bridge also carries headset voice: the MT6631 does not send SCO over HCI, it exchanges voice through CONNSYS memory, which the kernel exposes as the sound device "BTCVSD" (`hw:0,8`); while a synchronous link is up, the bridge moves the voice between that device and the SCO packets BlueZ expects (CVSD and mSBC).
-- **`fm_tool`** is the tuner, scan and RDS tool on top of `/dev/fm`. The `begonia-fm-radio` app (GTK4/libadwaita) runs on top of `fm_tool daemon`. Audio goes through PipeWire.
+- **`fm_tool`** is the tuner, scan and RDS tool on top of `/dev/fm`. Since 0.125.144.1 it assembles RadioText and the programme type from the raw RDS groups itself. The FM Radio app (`begonia-fm-radio`: Kirigami, its own package since 0.125.144.1, sources in `fmapp/`) runs on top of `fm_tool daemon`. The sound goes through PipeWire: an ALSA source of the FM capture and a `pw-loopback` node named `begonia-fm`. Keep that name ASCII: with other characters pw-loopback 1.6 drops all its properties, and WirePlumber links the microphone into it.
 - **systemd services**:
   - `begonia-wmt` — the modules and `wmt_tool launcher`;
   - `begonia-wifi` — NVRAM and Wi-Fi power-up;
@@ -99,7 +99,7 @@ Kernel package patches `0026`, `0027` and `0070`:
 
 - Modules and tools:
   - [`sources/extmod`](../sources/extmod) — the archive the kernel package builds its modules from;
-  - [`sources/begonia-wifi`](../sources/begonia-wifi) — `wmt_tool`, `bt_bridge`, `fm_tool`, the services and the FM app.
+  - [`sources/begonia-wifi`](../sources/begonia-wifi) — `wmt_tool`, `bt_bridge`, `fm_tool`, the services and the FM app (`fmapp/`, built by [`sources/packages/begonia-fm-radio`](../sources/packages/begonia-fm-radio)).
 - Kernel patches: [`sources/kernel`](../sources/kernel).
 - The BSP sources the port started from:
   - [MiCode/MTK_kernel_modules](https://github.com/MiCode/MTK_kernel_modules) (branch `bsp-warhol-w-oss`);

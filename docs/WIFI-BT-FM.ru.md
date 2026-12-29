@@ -15,8 +15,8 @@
 | Bluetooth (BR/EDR, LE), A2DP, AVRCP | ✅ |
 | Голос Bluetooth-гарнитур (HFP: CVSD, mSBC) | ✅ с 0.120.136 (в образах 0.109.128 нет) |
 | FM-радио: настройка, поиск станций | ✅ |
-| Звук FM-радио под PipeWire | 🟡 в 0.109.128 через некоторое время замедляется и переходит в шум; новый путь звука приложения (с 0.120.136) не доделан |
-| RDS | 🟡 приходит не всегда |
+| Звук FM-радио под PipeWire | ✅ с 0.125.144.1 (в 0.109.128 через некоторое время замедляется и переходит в шум) |
+| RDS: название станции, RadioText, тип программы | ✅ с 0.125.144.1, на станциях, которые передают RDS (в 0.109.128 название приходит не всегда) |
 
 Всё работает на ядре **6.16.4** (mainline с патчами), без Android и без закрытых демонов MediaTek. Закрытыми остаются только прошивки чипа: они грузятся в сам чип, на процессоре телефона не исполняются.
 
@@ -26,7 +26,7 @@ Wi-Fi, Bluetooth, FM и GNSS в MT6785 — один блок **CONNSYS** (ком
 
 ```
              пространство пользователя
- NetworkManager      BlueZ            FM-радио (GTK4)
+ NetworkManager      BlueZ            FM-радио (Kirigami)
       │                │                    │
    nl80211        hci_vhci ◄── bt_bridge    fm_tool
       │                          │          │
@@ -78,7 +78,7 @@ Wi-Fi, Bluetooth, FM и GNSS в MT6785 — один блок **CONNSYS** (ком
 
 - **`wmt_tool`** заменяет закрытые `wmt_loader` и `wmt_launcher`. Протокол восстановлен по исходникам ядра и дизассемблеру стоковых программ. Ioctl к `/dev/wmtdetect` (порядок: chip id → HW init → module init), затем к `/dev/stpwmt`: режим STP, `WMT_SOC.cfg`, список ROM- и MCU-патчей; демон отвечает ядру на запросы `srh_patch` / `srh_rom_patch`.
 - **`bt_bridge`** связывает `/dev/stpbt` с `/dev/vhci`, и BlueZ видит обычный HCI-контроллер. При старте мост задаёт адрес из NVRAM и отправляет стоковую команду `0xFC7A` (тайм-аут сна). Без неё Bluetooth не даёт CONNSYS уснуть. С 0.120.136 мост передаёт и голос гарнитур: MT6631 не шлёт SCO по HCI, голос идёт через память CONNSYS, которую ядро показывает как звуковое устройство «BTCVSD» (`hw:0,8`); пока есть синхронное соединение, мост перекладывает голос между этим устройством и пакетами SCO, которых ждёт BlueZ (CVSD и mSBC).
-- **`fm_tool`** — тюнер, поиск, RDS через `/dev/fm`. Приложение `begonia-fm-radio` (GTK4/libadwaita) работает поверх `fm_tool daemon`. Звук идёт через PipeWire.
+- **`fm_tool`** — тюнер, поиск, RDS через `/dev/fm`. С 0.125.144.1 он сам собирает RadioText и тип программы из сырых групп RDS. Программа «FM-радио» (`begonia-fm-radio`: Kirigami, свой пакет с 0.125.144.1, исходники в `fmapp/`) работает поверх `fm_tool daemon`. Звук идёт через PipeWire: ALSA-источник захвата FM и узел `pw-loopback` с именем `begonia-fm`. Имя должно быть в ASCII: с другими символами pw-loopback 1.6 теряет все свойства, и WirePlumber подключает к нему микрофон.
 - **Службы systemd**:
   - `begonia-wmt` — модули и `wmt_tool launcher`;
   - `begonia-wifi` — NVRAM и включение Wi-Fi;
@@ -97,7 +97,7 @@ Wi-Fi, Bluetooth, FM и GNSS в MT6785 — один блок **CONNSYS** (ком
 
 ## Исходники
 
-- Модули и программы: [`sources/extmod`](../sources/extmod) — архив, из которого собираются модули в пакете ядра; [`sources/begonia-wifi`](../sources/begonia-wifi) — `wmt_tool`, `bt_bridge`, `fm_tool`, службы, приложение FM.
+- Модули и программы: [`sources/extmod`](../sources/extmod) — архив, из которого собираются модули в пакете ядра; [`sources/begonia-wifi`](../sources/begonia-wifi) — `wmt_tool`, `bt_bridge`, `fm_tool`, службы и программа FM (`fmapp/`, собирается пакетом [`sources/packages/begonia-fm-radio`](../sources/packages/begonia-fm-radio)).
 - Патчи ядра: [`sources/kernel`](../sources/kernel).
 - Исходники BSP, с которых начинался перенос: [MiCode/MTK_kernel_modules](https://github.com/MiCode/MTK_kernel_modules) (ветка `bsp-warhol-w-oss`), [MiCode/MTK_kernel_device_modules](https://github.com/MiCode/MTK_kernel_device_modules) и [опубликованное ядро Xiaomi begonia](https://github.com/MiCode/Xiaomi_Kernel_OpenSource) (Android 11).
 

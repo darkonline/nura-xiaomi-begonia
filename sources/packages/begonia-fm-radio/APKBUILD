@@ -1,0 +1,47 @@
+# Maintainer: Begonia Beta <begonia@example.org>
+# FM radio for the Xiaomi Redmi Note 8 Pro (begonia): a Kirigami (Qt Quick)
+# application over fm_tool of begonia-support (MediaTek MT6631, /dev/fm).
+# Source: fmapp/ of the begonia-wifi repository.
+pkgname=begonia-fm-radio
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="FM radio for the Xiaomi Redmi Note 8 Pro (begonia)"
+url="https://github.com/darkonline/nura-xiaomi-begonia"
+arch="aarch64"
+license="GPL-2.0-only"
+depends="
+	alsa-utils
+	kirigami
+	kirigami-addons
+	pipewire-tools
+	pulseaudio-utils
+	"
+makedepends="
+	cmake
+	extra-cmake-modules
+	gettext
+	kdbusaddons-dev
+	ki18n-dev
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	samurai
+	"
+# /usr/bin/begonia-fm-radio was the GTK version, in begonia-support
+replaces="begonia-support"
+source="$pkgname-$pkgver.tar.gz"
+options="!check"
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=None \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DBUILD_TESTING=OFF
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+sha512sums="
+565202f128f1d69e2a6178d98bb75f676b9b3f7ee76b87477fd082b1cda7a718d31595bec471df3dcbf0d6ba37d83936a751ced4fc9641f4d5b0e34287d97f3e  begonia-fm-radio-1.0.0.tar.gz
+"

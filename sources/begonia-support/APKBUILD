@@ -19,6 +19,7 @@ depends="
 	$pkgname-firmware=$pkgver-r$pkgrel
 	linux-postmarketos-mediatek-mt6785>=6.16.4-r109
 	modemmanager-plugin-mtk-ccci
+	begonia-fm-radio
 	e2fsprogs-extra
 	iw
 	networkmanager-cli

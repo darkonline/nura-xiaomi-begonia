@@ -35,8 +35,8 @@ None of the changes has been submitted upstream yet.
 | Fingerprint reader | Kernel + service + library | SPI bus for the reader; the `begonia-fpcd` service runs the stock reader program (taken from the phone's own vendor partition, not shipped in the release); a libfprint driver for fprintd and the lock screen | 0115; `begonia-fpcd`, libfprint |
 | Compass | Library + app | iio-sensor-proxy reads the raw magnetometer and calibrates itself (since 0.125.144: a working self-calibration); the “Compass” app | 0144; iio-sensor-proxy; `begonia-support` |
 | System services | OS | Starting Wi-Fi/BT/FM/GPS/modem, autosleep, the power-off charging screen, first-boot copy of the phone's own calibration data, mobile APN by carrier, crash log collection, USB tethering fixes | `begonia-support` |
-| Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode and auto brightness tiles, PIN unlock without “Next”, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages | `begonia-support`, plasma-mobile, plasma-keyboard, Discover |
-| Apps | App | FM Radio, NFC, Torch, Level, Compass, USB mode, IR remote | `begonia-support` |
+| Plasma Mobile | DE | Torch tile opens brightness on long press, USB mode and auto brightness tiles, PIN unlock without “Next”, power management without network loss in sleep, keyboard language key and word suggestions, Discover catalog for Alpine packages; since 0.125.144.1: a headphones icon in the status bar | `begonia-support`, plasma-mobile, plasma-keyboard, Discover |
+| Apps | App | FM Radio (since 0.125.144.1: a Kirigami app in its own package), NFC, Torch, Level, Compass, USB mode, IR remote | `begonia-support`, `begonia-fm-radio` |
 
 ## Kernel patches by area
 
@@ -177,7 +177,7 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 | ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
 | iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918); since 0.125.144: the calibration is kept under the device-tree node and checked against the Earth's field, without the fastest flips and the points next to a magnet |
 | Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
-| plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored) |
+| plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored); since 0.125.144.1: a headphones icon in the status bar while the sound goes to headphones (the jack, Bluetooth, USB) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |
 | COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; since 0.120.136: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU; since 0.121.140: the live-photo buffer stops while the screen is locked; since 0.124.143: the Portrait button (background blur by the depth camera, `sources/begonia-camera`) |
@@ -186,7 +186,7 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 
 - **`begonia-support`** (OS): system services for Wi-Fi/BT/FM, GNSS, the modem, the video daemon, autosleep, the charging screen, first-boot import of calibration data from the phone's own partitions (read-only), mobile APN by carrier, crash logs; configuration for NetworkManager, PipeWire, the firewall, udev and polkit. Sources: [`sources/begonia-config`](../sources/begonia-config).
 - **Plasma Mobile settings** (DE): the torch tile opens brightness on long press; USB mode and auto brightness tiles; power management uses our sleep, so Wi-Fi stays connected in sleep; Discover is the app store.
-- **Apps** (App): FM Radio, NFC, Torch (brightness), Level, Compass, USB mode, IR remote.
+- **Apps** (App): FM Radio (since 0.125.144.1 a Kirigami app, the package `begonia-fm-radio`: found and saved stations, the RDS name, RadioText and programme type, a sound spectrum; sources in [`sources/begonia-wifi/fmapp`](../sources/begonia-wifi/fmapp)), NFC, Torch (brightness), Level, Compass, USB mode, IR remote.
 - **Open replacements for MediaTek daemons**: the Wi-Fi/BT launcher, the Bluetooth bridge, the FM tool ([`sources/begonia-wifi`](../sources/begonia-wifi)); the modem file and RPC daemons and init ([`sources/begonia-modem`](../sources/begonia-modem)).
 - **`begonia-fpcd`** (OS): the fingerprint service — runs the stock FPC reader program outside the TEE and gives libfprint a simple socket protocol; fingerprint templates stay on the phone, readable by root only ([`sources/begonia-fp`](../sources/begonia-fp)).
 - **NPU tools** (since 0.123.142, not in the image): neural networks on the VPU with MediaTek's stock NeuroPilot libraries — a library that gives them the stock VPU interface on top of our driver, a TensorFlow Lite runner, checks against the CPU, a photo demo; the libraries come from a backup of your phone ([`sources/begonia-vpu`](../sources/begonia-vpu)).

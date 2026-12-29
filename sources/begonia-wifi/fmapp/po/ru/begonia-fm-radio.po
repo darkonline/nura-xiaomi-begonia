@@ -1,0 +1,308 @@
+# Russian translation of begonia-fm-radio.
+# SPDX-License-Identifier: GPL-2.0
+msgid ""
+msgstr ""
+"Project-Id-Version: begonia-fm-radio\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "FM Radio"
+msgstr "FM-радио"
+
+msgid "FM radio"
+msgstr "FM-радио"
+
+msgid "FM radio (tuner)"
+msgstr "FM-радио (тюнер)"
+
+msgid "FM radio: spectrum"
+msgstr "FM-радио: спектр"
+
+msgid "Spectrum"
+msgstr "Спектр"
+
+msgctxt "@action:button"
+msgid "Find stations"
+msgstr "Найти станции"
+
+msgctxt "@action:button"
+msgid "Listen"
+msgstr "Слушать"
+
+msgctxt "@action:button"
+msgid "Next station"
+msgstr "Следующая станция"
+
+msgctxt "@action:button"
+msgid "Previous station"
+msgstr "Предыдущая станция"
+
+msgctxt "@action:button"
+msgid "Remove from saved"
+msgstr "Убрать из сохранённых"
+
+msgctxt "@action:button"
+msgid "Save station"
+msgstr "Сохранить станцию"
+
+msgctxt "@action:button"
+msgid "Scanning…"
+msgstr "Идёт поиск…"
+
+msgctxt "@action:button"
+msgid "Stop"
+msgstr "Стоп"
+
+msgctxt "@action:button"
+msgid "Undo"
+msgstr "Вернуть"
+
+msgctxt "@info"
+msgid "Connect wired headphones: they are the antenna."
+msgstr "Подключите проводные наушники — они служат антенной."
+
+msgctxt "@info"
+msgid "“%1” removed from saved"
+msgstr "«%1» удалена из сохранённых"
+
+msgctxt "@info station list"
+msgid "not found by the last scan"
+msgstr "не найдена при последнем поиске"
+
+msgctxt "@info station list"
+msgid "signal %1 dBm"
+msgstr "сигнал %1 дБм"
+
+msgctxt "@info:placeholder"
+msgid "Check the headphones: they are the antenna."
+msgstr "Проверьте наушники: они служат антенной."
+
+msgctxt "@info:placeholder"
+msgid "Find stations and mark the ones you like with a star."
+msgstr "Найдите станции и отметьте нужные звёздочкой."
+
+msgctxt "@info:placeholder"
+msgid "No saved stations"
+msgstr "Нет сохранённых станций"
+
+msgctxt "@info:placeholder"
+msgid "No scan yet"
+msgstr "Станции ещё не искали"
+
+msgctxt "@info:placeholder"
+msgid "Nothing found"
+msgstr "Ничего не найдено"
+
+msgctxt "@info:status"
+msgid "FM stopped (tuner error)"
+msgstr "FM выключилось (ошибка тюнера)"
+
+msgctxt "@info:status"
+msgid "Off"
+msgstr "Выключено"
+
+msgctxt "@info:status"
+msgid "Scanning…"
+msgstr "Поиск…"
+
+msgctxt "@info:status"
+msgid "Scanning… found %1 (%2)"
+msgstr "Поиск… найдено %1 (%2)"
+
+msgctxt "@info:status"
+msgid "Signal %1 dBm"
+msgstr "Сигнал %1 дБм"
+
+msgctxt "@info:status"
+msgid "Starting…"
+msgstr "Включается…"
+
+msgctxt "@info:status"
+msgid "mono"
+msgstr "моно"
+
+msgctxt "@info:status"
+msgid "no RDS"
+msgstr "без RDS"
+
+msgctxt "@info:status"
+msgid "stereo"
+msgstr "стерео"
+
+msgctxt "@info:status"
+msgid "weak RDS"
+msgstr "слабый RDS"
+
+msgctxt "@info:tooltip"
+msgid "%1 higher"
+msgstr "на %1 выше"
+
+msgctxt "@info:tooltip"
+msgid "%1 lower"
+msgstr "на %1 ниже"
+
+msgctxt "@label frequency"
+msgid "%1 MHz"
+msgstr "%1 МГц"
+
+msgctxt "@title"
+msgid "FM Radio"
+msgstr "FM-радио"
+
+msgctxt "@title audio stream name"
+msgid "FM %1"
+msgstr "FM %1"
+
+msgctxt "@title:tab"
+msgid "Found"
+msgstr "Найденные"
+
+msgctxt "@title:tab"
+msgid "Found (%1)"
+msgstr "Найденные (%1)"
+
+msgctxt "@title:tab"
+msgid "Saved"
+msgstr "Сохранённые"
+
+msgctxt "@title:tab"
+msgid "Saved (%1)"
+msgstr "Сохранённые (%1)"
+
+msgctxt "@title:window"
+msgid "FM Radio"
+msgstr "FM-радио"
+
+msgctxt "RDS programme type"
+msgid "Alarm"
+msgstr "Оповещение"
+
+msgctxt "RDS programme type"
+msgid "Alarm test"
+msgstr "Проверка оповещения"
+
+msgctxt "RDS programme type"
+msgid "Children's programmes"
+msgstr "Детям"
+
+msgctxt "RDS programme type"
+msgid "Country music"
+msgstr "Кантри"
+
+msgctxt "RDS programme type"
+msgid "Culture"
+msgstr "Культура"
+
+msgctxt "RDS programme type"
+msgid "Current affairs"
+msgstr "Текущие события"
+
+msgctxt "RDS programme type"
+msgid "Documentary"
+msgstr "Документальное"
+
+msgctxt "RDS programme type"
+msgid "Drama"
+msgstr "Радиоспектакль"
+
+msgctxt "RDS programme type"
+msgid "Easy listening"
+msgstr "Лёгкая музыка"
+
+msgctxt "RDS programme type"
+msgid "Education"
+msgstr "Образование"
+
+msgctxt "RDS programme type"
+msgid "Finance"
+msgstr "Финансы"
+
+msgctxt "RDS programme type"
+msgid "Folk music"
+msgstr "Фолк"
+
+msgctxt "RDS programme type"
+msgid "Information"
+msgstr "Информация"
+
+msgctxt "RDS programme type"
+msgid "Jazz music"
+msgstr "Джаз"
+
+msgctxt "RDS programme type"
+msgid "Leisure"
+msgstr "Досуг"
+
+msgctxt "RDS programme type"
+msgid "Light classical"
+msgstr "Лёгкая классика"
+
+msgctxt "RDS programme type"
+msgid "National music"
+msgstr "Национальная музыка"
+
+msgctxt "RDS programme type"
+msgid "News"
+msgstr "Новости"
+
+msgctxt "RDS programme type"
+msgid "Oldies music"
+msgstr "Ретро"
+
+msgctxt "RDS programme type"
+msgid "Other music"
+msgstr "Другая музыка"
+
+msgctxt "RDS programme type"
+msgid "Phone-in"
+msgstr "Звонки в эфир"
+
+msgctxt "RDS programme type"
+msgid "Pop music"
+msgstr "Поп-музыка"
+
+msgctxt "RDS programme type"
+msgid "Religion"
+msgstr "Религия"
+
+msgctxt "RDS programme type"
+msgid "Rock music"
+msgstr "Рок-музыка"
+
+msgctxt "RDS programme type"
+msgid "Science"
+msgstr "Наука"
+
+msgctxt "RDS programme type"
+msgid "Serious classical"
+msgstr "Классика"
+
+msgctxt "RDS programme type"
+msgid "Social affairs"
+msgstr "Общество"
+
+msgctxt "RDS programme type"
+msgid "Sport"
+msgstr "Спорт"
+
+msgctxt "RDS programme type"
+msgid "Travel"
+msgstr "Путешествия"
+
+msgctxt "RDS programme type"
+msgid "Varied"
+msgstr "Разное"
+
+msgctxt "RDS programme type"
+msgid "Weather"
+msgstr "Погода"
+
+msgctxt "@info:status"
+msgid "Found %1 station"
+msgid_plural "Found %1 stations"
+msgstr[0] "Найдена %1 станция"
+msgstr[1] "Найдено %1 станции"
+msgstr[2] "Найдено %1 станций"

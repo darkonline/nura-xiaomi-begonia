@@ -36,8 +36,8 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Bluetooth — MediaTek MT6631 | ✅ | Scanning, pairing, A2DP headphones, AVRCP, mouse |
 | └ Headset microphone and calls (HFP) | ✅ since 0.120.136 | On this chip the Bluetooth voice goes through the connectivity chip's memory, not over HCI (MediaTek BT-CVSD): the kernel gets a "BTCVSD" sound device and `bt_bridge` moves the voice between it and BlueZ. CVSD and mSBC, both directions, checked by ear |
 | └ Keyboard | ⏳ | No device to test with |
-| FM radio — MediaTek MT6631 | 🟡 | "FM Radio" app: tuning and station scan work, RDS does not always arrive; the headphone cable is the antenna. Known issue — the sound under PipeWire: in 0.109.128 it slows down and turns into noise after a while; the app’s new audio path (since 0.120.136) is not finished |
-| └ RDS | ✅ | The station name arrives when the station broadcasts RDS (plug in headphones — they are the antenna). Many stations send no RDS |
+| FM radio — MediaTek MT6631 | ✅ since 0.125.144.1 | “FM Radio” app (a Kirigami app since 0.125.144.1): tuning, station scan, found and saved stations; the headphone cable is the antenna. In 0.109.128 the sound under PipeWire slows down and turns into noise after a while; since 0.125.144.1 the app plays through its own PipeWire source (checked by ear) |
+| └ RDS | ✅ | The station name arrives when the station broadcasts RDS (plug in headphones — they are the antenna); since 0.125.144.1 also RadioText (the current track) and the programme type. Many stations send no RDS |
 | NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
 | GPS / GLONASS / Galileo / BeiDou — MediaTek MT6631 (GNSS) | ✅ | Through GeoClue (maps, weather). Needs open sky |
@@ -69,7 +69,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 |---|---|---|
 | Loudspeaker — NXP TFA9874 amplifier | ✅ | TFA9874 amplifier. The stock speaker-protection algorithm is missing, so volume is capped (≈ −6 dB from stock) |
 | Earpiece — MediaTek MT6359 codec | ✅ | |
-| 3.5 mm headphones, auto switching — MT6359 (ACCDET) | ✅ | |
+| 3.5 mm headphones, auto switching — MT6359 (ACCDET) | ✅ | Since 0.125.144.1 the status bar shows a headphones icon while the sound goes to them |
 | └ Headset buttons and microphone | ⏳ | Not tested |
 | Microphones (2) — MT6359 | ✅ | |
 

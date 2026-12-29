@@ -4,6 +4,13 @@
 
 Newest first. The betas come with images; the other versions are tags without images. The changes since the last beta, grouped by level: [What’s new](docs/WHATS-NEW.md).
 
+## 0.125.144.1 (2026-12-29)
+
+- FM radio works. The FM Radio app is rewritten as a Kirigami (Qt Quick) app in the KDE style and moved to its own package, `begonia-fm-radio` (`begonia-support` depends on it). Stations found by a scan and saved stations are separate lists: a star saves a station, a saved station stays even when a later scan misses it, deleting can be undone. The station name from RDS (also on stations that scroll it or alternate it with ads, phone numbers and the time), RadioText with the current track and the programme type; a sound spectrum while the window is active. The window fits narrow screens.
+- FM sound under PipeWire: the app plays through its own PipeWire source (the FM capture of the sound card); checked by ear on stations with good reception. Fixed: the microphone got into the FM sound — PipeWire's `pw-loopback` drops all its properties when its node name is not ASCII, and WirePlumber linked the microphone into it; the node is named `begonia-fm` now.
+- `fm_tool`: RadioText (groups 2A/2B) and the programme type are assembled from the raw RDS groups (the driver's own assembly never completed the text); the scan reports the level in dBm.
+- Plasma Mobile r51: a headphones icon in the status bar while the sound goes to headphones (the jack, a Bluetooth or a USB headset); muted, the status bar shows the muted icon as before.
+
 ## 0.125.144 (2026-12-29)
 
 - Kernel 6.16.4-r125: compass — the AK09918 magnetometer reads the field at its fixed 0.15 µT per unit; it has no fuse ROM, and the values read there made the field 1.5 times too strong.

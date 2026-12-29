@@ -17,7 +17,7 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 | | |
 |---|---|
 | **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal 🟡 → ✅ 0.120.136 · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
-| **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio 🟡 · IR ✅ |
+| **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio 🟡 → ✅ 0.125.144.1 · IR ✅ |
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
 | **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ 0.125.144 · Fingerprint 🟡 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
@@ -25,7 +25,7 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 
 ✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **🟡 → ✅ 0.120.136** — partly in beta 0.109.128, works since the version shown (sources, no images yet). What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144. Each version in full: **[Changelog](CHANGELOG.md)**.
+After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144; FM radio with a new app — 0.125.144.1. Each version in full: **[Changelog](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
@@ -46,7 +46,7 @@ How they work and where the sources are: **[Wi-Fi, Bluetooth and FM radio](docs/
 | `sources/extmod/` | Out-of-tree modules (MediaTek Wi-Fi/BT/FM/GPS, CCCI modem, TFA98xx amplifier) |
 | `sources/begonia-support/` | The package with the system services |
 | `sources/begonia-config/` | Services, scripts and configs (sources of the `begonia-support` package) |
-| `sources/begonia-wifi/` | Wi-Fi/BT/FM tools and services (`wmt_tool`, `bt_bridge`, `fm_tool`, the FM app) |
+| `sources/begonia-wifi/` | Wi-Fi/BT/FM tools and services (`wmt_tool`, `bt_bridge`, `fm_tool`, the FM app sources) |
 | `sources/begonia-modem/` | Open replacements for the MediaTek modem daemons (`md_fsd`, `md_rpcd`, `ccci_mdinit`) |
 | `sources/begonia-gps/` | GNSS: the stock `mnld` in a chroot, NMEA bridge to GeoClue |
 | `sources/begonia-audio/` | ALSA UCM for the sound card |
@@ -54,7 +54,7 @@ How they work and where the sources are: **[Wi-Fi, Bluetooth and FM radio](docs/
 | `sources/begonia-vcodec/` | Hardware video decoding service (the stock `vpud` in a chroot) |
 | `sources/begonia-vpu/` | AI processor: VPU tools and the NPU tools (neural networks, not in the image) |
 | `sources/begonia-camera/` | Portrait mode of COSMIC Camera (not in the image) |
-| `sources/packages/` | Our versions of Nura/Alpine packages: ModemManager, libcamera, COSMIC Camera, Mesa, libfprint, iio-sensor-proxy (compass), Discover, Plasma Mobile and others |
+| `sources/packages/` | Our versions of Nura/Alpine packages: ModemManager, libcamera, COSMIC Camera, Mesa, libfprint, iio-sensor-proxy (compass), Discover, Plasma Mobile, the FM radio app and others |
 
 What each path holds and how to build it: [sources/README.md](sources/README.md).
 

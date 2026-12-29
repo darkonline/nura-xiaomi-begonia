@@ -1,0 +1,39 @@
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Subject: [PATCH] statusbar: headphones icon while the sound goes to headphones
+
+The audio indicator shows the volume level of the preferred output. When
+that output is headphones - the active port is of type Headphones or
+Headset (a plugged-in jack), or the device's form factor is headphone or
+headset (Bluetooth, USB) - show audio-headphones-symbolic instead, as
+phones usually do. Muted or zero volume still shows the muted icon.
+---
+--- a/components/mobileshell/qml/dataproviders/AudioInfo.qml
++++ b/components/mobileshell/qml/dataproviders/AudioInfo.qml
+@@ -18,9 +18,25 @@
+     // whether the audio icon should be visible in the status bar
+     readonly property bool isVisible: PreferredDevice.sink
+ 
+-    // the icon that should be displayed in the status bar
++    // the port the preferred output plays through
++    readonly property var activePort: PreferredDevice.sink ? PreferredDevice.sink.ports[PreferredDevice.sink.activePortIndex] : null
++
++    // whether the sound goes to headphones: a plugged-in jack, or a Bluetooth or USB headset
++    readonly property bool isHeadphones: {
++        if (!PreferredDevice.sink || isDummyOutput(PreferredDevice.sink)) {
++            return false;
++        }
++        if (activePort && (activePort.type === Port.Headphones || activePort.type === Port.Headset)) {
++            return true;
++        }
++        return PreferredDevice.sink.formFactor === "headphone" || PreferredDevice.sink.formFactor === "headset";
++    }
++
++    // the icon that should be displayed in the status bar (headphones unless muted)
+     readonly property string icon: PreferredDevice.sink && !isDummyOutput(PreferredDevice.sink)
+-                                    ? iconName(PreferredDevice.sink.volume, PreferredDevice.sink.muted)
++                                    ? (isHeadphones && !PreferredDevice.sink.muted && PreferredDevice.sink.volume > 0
++                                       ? "audio-headphones-symbolic"
++                                       : iconName(PreferredDevice.sink.volume, PreferredDevice.sink.muted))
+                                     : iconName(0, true)
+ 
+     // the name of the audio device when it isn't valid

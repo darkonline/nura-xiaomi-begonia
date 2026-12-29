@@ -38,7 +38,7 @@ The previous release is 0.105.124 (25 December 2026). The level in brackets tell
 - Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full; the phone keeps running and the level comes back after a reboot. Fixed in 0.120.136.
 - The compass can be far off (up to 150°). Fixed in 0.125.144: within about 5° of an iPhone.
 - Thermal protection works only until the first deep sleep: after it the temperature sensors stop reading, so there is no throttling and no emergency shutdown until a reboot. Fixed in 0.120.136.
-- FM radio under PipeWire: after a while the sound slows down and turns into noise. Not fixed yet: the app has a new audio path since 0.120.136, still unfinished.
+- FM radio under PipeWire: after a while the sound slows down and turns into noise. Fixed in 0.125.144.1: a new FM app plays through its own PipeWire source (checked by ear).
 
 ## Still not working
 

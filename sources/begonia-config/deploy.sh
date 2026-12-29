@@ -87,9 +87,8 @@ for f in "$HERE"/irapp/remotes/*.toml; do put 644 "$f" /usr/share/begonia-ir-rem
 put 755 "$(bin "$W/tools/fm_tool")" /usr/lib/begonia-wifi
 put 755 "$W/dist/fm-radio" /usr/bin
 put 644 "$W/dist/70-begonia-fm.rules" /etc/udev/rules.d
-put 755 "$W/fmapp/begonia-fm-radio" /usr/bin
-put 644 "$W/fmapp/org.begonia.FmRadio.desktop" /usr/share/applications
-put 644 "$W/fmapp/org.begonia.FmRadio.svg" /usr/share/icons/hicolor/scalable/apps
+# the FM radio application (Kirigami, since 29.12.2026) is the package
+# begonia-fm-radio (pmaports device/testing, source fmapp/ of begonia-wifi)
 for f in fm_cust.cfg mt6631_fm_v1_patch.bin mt6631_fm_v1_coeff.bin; do
 	put 644 "$S/begonia-fm/stock/$f" /lib/firmware
 done
