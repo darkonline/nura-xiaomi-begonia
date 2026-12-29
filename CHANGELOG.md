@@ -1,62 +1,98 @@
 # Changelog / Изменения
 
-What changed since the previous release, grouped by level: [What’s new](docs/WHATS-NEW.md) · [Что нового](docs/WHATS-NEW.ru.md)
+Newest first. **Sources** — a tag with the sources only; the betas also have images. The changes since the last beta grouped by level: [What’s new](docs/WHATS-NEW.md).
 
-## Next / следующая — sources only, no images yet / только исходники, образов ещё нет
+Новые сверху. **Исходники** — тег только с исходниками; у бет есть и образы. Изменения после последней беты по уровням: [Что нового](docs/WHATS-NEW.ru.md).
 
-Changes since beta 0.109.128 (the latest release with images). They are already in the source tags `v0.120.136` … `v0.125.144` (the latest has all of them) and will be in the images of the next beta.
+## 0.125.144 — sources / исходники (2026-12-29)
 
-Изменения после беты 0.109.128 (последней с образами). Они уже есть в тегах исходников `v0.120.136` … `v0.125.144` (в последнем — все) и войдут в образы следующей беты.
-
-- Kernel 6.16.4-r125:
-  - compass: the AK09918 magnetometer reads the field at its fixed 0.15 µT per unit — it has no fuse ROM, and the values read there made the field 1.5 times too strong;
-  - cameras: with the second capture block on (module option `mtk_camsv_mt6785 camsv1=1`) libcamera keeps all five cameras — the depth camera's link to the second block started enabled, so it listed four;
-  - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
-  - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
-  - low battery: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, back above 3.4 V — as in stock;
-  - Wi-Fi: a Wi-Fi Direct search no longer cuts off the Wi-Fi connection;
-  - video decoder: plain NV12 output by default, so ffmpeg (`h264_v4l2m2m` and others) decodes correctly too, not only GStreamer; Xvid in MP4/AVI is decoded as MPEG-4;
-  - modem: all channels of the call multiplexer are available as `wwan0at3`–`wwan0at5` (for diagnostics);
-  - quieter kernel log from the Wi-Fi, modem and video drivers;
-  - thermal protection after sleep: the temperature sensors are set up again on resume — before, they stopped reading after the first deep sleep, so throttling and the emergency shutdown worked only until then (also in 0.109.128);
-  - battery: on discharge the shown level falls at the rate of the measured charge (it could fall up to twice as fast);
-  - display: the touch firmware and the panel setup follow the panel the bootloader reports, so the CSOT and Tianma variants use the same image (the Tianma setup comes from the mt6785-mainline tree by Dinolek; not tested on a Tianma phone);
-  - ultra-wide camera (OV8856): the full 3264×2448 at 30 fps (was 1632×1224);
-  - main camera (S5KGW1): the full 64 MP mode (9280×6944, 15 fps) in the kernel, behind the module option `s5kgw1 modes_64m=1` — the capture block takes 4 pixels per clock for it; apps cannot use it yet;
-  - AI processor (VPU): the driver now serves MediaTek's stock NeuroPilot runtime — neural networks on both VPU cores (see the NPU tools below);
-  - video decoder: a broken stream ends with end-of-stream instead of waiting forever.
-- Compass (iio-sensor-proxy): the self-calibration works — a fit is checked against the Earth's field in µT, the fastest flips and the points taken next to a magnet are left out, and the result is kept under the device-tree node (it was lost when the I2C bus numbers changed). Checked against an iPhone: within about 5° in all four directions after 1–2 minutes of turning the phone every way (screen down too) with the Compass open. The heading is magnetic north; an iPhone set to true north differs by the local declination.
-- Cameras (libcamera): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain (all five cameras keep 30 fps); photos are no longer green now and then (white balance is reported on every frame); lens shading without a colour cast.
-- COSMIC Camera: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); photos from the MediaTek packed RAW, processed on the GPU (Vulkan): the main camera at 16 MP, the ultra-wide at 8 MP (in 0.109.128 the main camera ran as one 2048×1536 stream with 3 MP photos); the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep); a Portrait button for the portrait mode below (shown only when its tools and the calibration are installed); a tap on a camera without autofocus no longer floods the journal with “Control 0x00000025 not found”.
-- Portrait mode (`sources/begonia-camera`, not in the image): background blur by the depth camera. The depth camera streams on the second capture block next to the main one; for each photo the frame taken at the same moment (within 25 ms) is matched with OpenCV and a `_portrait.jpg` is written next to the photo (EXIF kept), 4–9 s later. The subject is a tap, else the largest face, else the centre; the in-focus zone covers the face from the nose to the ears. Needs a one-time stereo calibration of your phone (a ChArUco board on a PC monitor; tools in `stereo/`).
-- NPU tools (`sources/begonia-vpu/npu`, not in the image): neural networks on the VPU with MediaTek's own NeuroPilot libraries, which the tools take from a backup of your phone — a TensorFlow Lite model runner (8-bit models through the stock Neuron delegate), checks against the CPU, and a demo that names what is in each new photo. MobileNet v1: ≈ 16 ms on the VPU with the same result as on the CPU, which stays free.
-- Known issues: FM radio under PipeWire: after a while the sound slows down and turns into noise (also in 0.109.128); a new audio path for the FM app is in progress.
+- Kernel 6.16.4-r125: compass — the AK09918 magnetometer reads the field at its fixed 0.15 µT per unit; it has no fuse ROM, and the values read there made the field 1.5 times too strong.
+- Compass (iio-sensor-proxy r54): the self-calibration works — a fit is checked against the Earth's field in µT, the fastest flips and the points taken next to a magnet are left out, and the result is kept under the device-tree node (it was lost when the I2C bus numbers changed). Checked against an iPhone: within about 5° in all four directions after 1–2 minutes of turning the phone every way (screen down too) with the Compass open. The heading is magnetic north; an iPhone set to true north differs by the local declination.
+- Known issues: FM radio — the new audio path of the FM app (since 0.120.136) is not finished: in the last test there was no sound; in 0.109.128 the sound slowed down and turned into noise after a while.
 
 ---
 
-- Ядро 6.16.4-r125:
-  - компас: магнитометр AK09918 читает поле со своей постоянной чувствительностью 0,15 мкТл на единицу — fuse ROM у него нет, и прочитанные оттуда значения завышали поле в 1,5 раза;
-  - камеры: со вторым блоком захвата (параметр модуля `mtk_camsv_mt6785 camsv1=1`) libcamera видит все пять камер — связь камеры глубины со вторым блоком создавалась включённой, и камер было видно четыре;
+- Ядро 6.16.4-r125: компас — магнитометр AK09918 читает поле со своей постоянной чувствительностью 0,15 мкТл на единицу; fuse ROM у него нет, и прочитанные оттуда значения завышали поле в 1,5 раза.
+- Компас (iio-sensor-proxy r54): автокалибровка работает — подгонка проверяется по земному полю в мкТл, самые быстрые перевороты и точки рядом с магнитом отбрасываются, результат хранится по узлу дерева устройств (терялся при смене номеров шин I2C). Сверено с iPhone: в пределах ~5° во всех четырёх направлениях после 1–2 минут вращения телефона во все стороны (и экраном вниз) при открытом «Компасе». Курс — по магнитному северу; iPhone с «истинным севером» отличается на местное склонение.
+- Известные проблемы: FM-радио — новый путь звука программы FM (с 0.120.136) не доделан: в последней проверке звука не было; в 0.109.128 звук через некоторое время замедлялся и переходил в шум.
+
+## 0.124.143 — sources / исходники (2026-12-29)
+
+- Kernel 6.16.4-r124: cameras — with the second capture block on (module option `mtk_camsv_mt6785 camsv1=1`) libcamera sees all five cameras; the depth camera's link to the second block started enabled, so it listed four. The portrait mode enables that link only while it runs.
+- COSMIC Camera r15: a Portrait button for the portrait mode below (shown only when its tools and the calibration are installed); a tap on a camera without autofocus no longer floods the journal with “Control 0x00000025 not found”.
+- Portrait mode (`sources/begonia-camera`, not in the image): background blur by the depth camera. The depth camera streams on the second capture block next to the main one; for each photo the frame taken at the same moment (within 25 ms) is matched with OpenCV and a `_portrait.jpg` is written next to the photo (EXIF kept), 4–9 s later. The subject is a tap, else the largest face, else the centre; the in-focus zone covers the face from the nose to the ears. Needs a one-time stereo calibration of your phone (a ChArUco board on a PC monitor; tools in `stereo/`).
+
+---
+
+- Ядро 6.16.4-r124: камеры — со вторым блоком захвата (параметр модуля `mtk_camsv_mt6785 camsv1=1`) libcamera видит все пять камер; связь камеры глубины со вторым блоком создавалась включённой, и камер было видно четыре. Режим «Портрет» включает её только на время своей работы.
+- COSMIC Camera r15: кнопка «Портрет» для режима ниже (видна, только если поставлены его инструменты и калибровка); касание на камере без автофокуса больше не засыпает журнал ошибкой «Control 0x00000025 not found».
+- Режим «Портрет» (`sources/begonia-camera`, не в образе): размытие фона по камере глубины. Камера глубины снимает на втором блоке захвата рядом с основной; к каждому снимку берётся её кадр того же момента (в пределах 25 мс), OpenCV считает по паре глубину, и рядом со снимком появляется `_portrait.jpg` (EXIF сохраняется) через 4–9 с. Сюжет — касание, иначе самое крупное лицо, иначе центр; зона резкости охватывает лицо от носа до ушей. Нужна однократная стереокалибровка вашего телефона (доска ChArUco на мониторе ПК; инструменты в `stereo/`).
+
+## 0.123.142 — sources / исходники (2026-12-29)
+
+- Kernel 6.16.4-r123: main camera (S5KGW1) — the full 64 MP mode (9280×6944, 15 fps) behind the module option `s5kgw1 modes_64m=1`; the capture block takes 4 pixels per clock for it (the other cameras as before); apps cannot use it yet.
+- NPU tools (`sources/begonia-vpu/npu`, not in the image): neural networks on the VPU with MediaTek's own NeuroPilot libraries, which the tools take from a backup of your phone — a TensorFlow Lite model runner (8-bit models through the stock Neuron delegate), checks against the CPU, a demo that names what is in each new photo, and the `begonia-npu` launcher. MobileNet v1: ≈ 16 ms on the VPU with the same result as on the CPU.
+
+---
+
+- Ядро 6.16.4-r123: основная камера (S5KGW1) — полный режим 64 Мп (9280×6944, 15 к/с) за параметром модуля `s5kgw1 modes_64m=1`; блок захвата берёт для него 4 пикселя за такт (остальные камеры — как раньше); программы его пока не используют.
+- Инструменты NPU (`sources/begonia-vpu/npu`, не в образе): нейросети на VPU с родными библиотеками NeuroPilot MediaTek, которые инструменты берут из бэкапа вашего телефона, — запуск моделей TensorFlow Lite (8-битные модели через стоковый делегат Neuron), проверки против процессора, показ, который называет, что на каждом новом фото, и программа запуска `begonia-npu`. MobileNet v1: ≈ 16 мс на VPU с тем же результатом, что на процессоре.
+
+## 0.122.140 — sources / исходники (2026-12-29)
+
+- Kernel 6.16.4-r122: AI processor (VPU) — the driver now serves MediaTek's stock NeuroPilot runtime: persistent buffer mappings and the runtime's own requests, on both VPU cores at once (the tools that use it came in 0.123.142).
+
+---
+
+- Ядро 6.16.4-r122: нейропроцессор (VPU) — драйвер теперь обслуживает стоковую среду NeuroPilot MediaTek: постоянные отображения буферов и собственные запросы среды, на обоих ядрах VPU сразу (инструменты для неё — в 0.123.142).
+
+## 0.121.140 — sources / исходники (2026-12-29)
+
+- Kernel 6.16.4-r121:
+  - display: the touch firmware and the panel setup follow the panel the bootloader reports, so the CSOT and Tianma variants use the same image (the Tianma setup comes from the mt6785-mainline tree by Dinolek; not tested on a Tianma phone);
+  - battery: on discharge the shown level falls at the rate of the measured charge (it could fall up to twice as fast).
+- firmware-xiaomi-begonia (Dinolek's package from mt6785-mainline): the touchscreen firmware of both panel variants.
+- COSMIC Camera r13: the live-photo buffer stops while the screen is locked (it kept the microphone open, so the phone did not sleep).
+
+---
+
+- Ядро 6.16.4-r121:
+  - экран: прошивка тача и настройка панели выбираются по панели, о которой сообщает загрузчик, — варианты с CSOT и Tianma работают с одним образом (настройка Tianma — из дерева mt6785-mainline, автор Dinolek; на телефоне с Tianma не проверено);
+  - батарея: при разряде показ падает со скоростью измеренного заряда (мог падать до двух раз быстрее).
+- firmware-xiaomi-begonia (пакет Dinolek из mt6785-mainline): прошивки тачскрина обоих вариантов панели.
+- COSMIC Camera r13: буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал).
+
+## 0.120.136 — sources / исходники (2026-12-28)
+
+- Kernel 6.16.4-r120:
+  - Bluetooth headset voice (HFP): the sound device "BTCVSD" for the voice path through the connectivity chip's memory; together with the new `bt_bridge`, CVSD and mSBC work in both directions (checked by ear with a Bluetooth headset);
+  - thermal protection after sleep: the temperature sensors are set up again on resume — before, they stopped reading after the first deep sleep, so throttling and the emergency shutdown worked only until then (also in 0.109.128);
+  - battery: after a voltage dip under heavy load the shown level returns to the measured charge (it could fall to 0 % and stay there until charging);
+  - low battery: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, back above 3.4 V — as in stock;
+  - Wi-Fi: a Wi-Fi Direct search no longer cuts off the Wi-Fi connection;
+  - video decoder: plain NV12 output by default, so ffmpeg (`h264_v4l2m2m` and others) decodes correctly too, not only GStreamer; Xvid in MP4/AVI is decoded as MPEG-4; a stream that ends right after its header (a short `.m4v`) now ends instead of hanging;
+  - ultra-wide camera (OV8856): the full 3264×2448 at 30 fps, so 8 MP photos (was 1632×1224);
+  - modem: three more channels of the modem multiplexer are available as `wwan0at3`–`wwan0at5` (for diagnostics);
+  - quieter kernel log: routine messages of the Wi-Fi, Bluetooth, GPS, modem and video drivers moved to the debug level; the sleep controller's watchdog latches are logged at boot (to find a rare sleep hang).
+- Cameras (libcamera r66): stock colour and lens shading tuning for the ultra-wide, front, macro and depth cameras; autofocus on a chosen area; noise reduction and sharpening on the GPU, stronger at high gain; photos are no longer green now and then (the white balance is applied to frames without statistics too); lens shading without a colour cast.
+- COSMIC Camera r12: a horizon level, tap to focus (cameras with a focus motor), exposure by swiping up and down (±2 EV), a black and yellow look, no separate “Macro” button (auto-macro stays); the main camera takes 16 MP photos from its MediaTek packed RAW, processed on the GPU (Vulkan) (in 0.109.128 it ran as one 2048×1536 stream with 3 MP photos).
+- FM app: a new audio path — its own PipeWire source while it plays, linked to the output by the app; the scan runs muted (sound in the headphones disturbs the reception: their cable is the antenna); station names from the scrolling RDS text. Not finished — see the known issues of 0.125.144.
+
+---
+
+- Ядро 6.16.4-r120:
   - голос Bluetooth-гарнитур (HFP): звуковое устройство «BTCVSD» для голоса через память чипа связи; вместе с новым `bt_bridge` CVSD и mSBC работают в обе стороны (проверено на слух с Bluetooth-гарнитурой);
+  - термозащита после сна: датчики температуры заново настраиваются при выходе из сна — раньше после первого глубокого сна они переставали читаться, и троттлинг с аварийным выключением работали только до него (так и в 0.109.128);
   - батарея: после просадки напряжения под большой нагрузкой показ возвращается к измеренному заряду (раньше мог упасть до 0 % и остаться так до зарядки);
   - низкий заряд: ниже 3,25 В замедляется процессор, ниже 3,1 В — видеоядро, выше 3,4 В ограничение снимается — как в стоке;
   - Wi-Fi: поиск Wi-Fi Direct больше не обрывает подключение Wi-Fi;
-  - видеодекодер: по умолчанию обычный NV12 — верно декодирует и ffmpeg (`h264_v4l2m2m` и др.), а не только GStreamer; Xvid в MP4/AVI декодируется как MPEG-4;
-  - модем: все каналы мультиплексора вызовов доступны как `wwan0at3`–`wwan0at5` (для диагностики);
-  - тише журнал ядра от драйверов Wi-Fi, модема и видео;
-  - термозащита после сна: датчики температуры заново настраиваются при выходе из сна — раньше после первого глубокого сна они переставали читаться, и троттлинг с аварийным выключением работали только до него (так и в 0.109.128);
-  - батарея: при разряде показ падает со скоростью измеренного заряда (мог падать до двух раз быстрее);
-  - экран: прошивка тача и настройка панели выбираются по панели, о которой сообщает загрузчик, — варианты с CSOT и Tianma работают с одним образом (настройка Tianma — из дерева mt6785-mainline, автор Dinolek; на телефоне с Tianma не проверено);
-  - сверхширокая камера (OV8856): полные 3264×2448 при 30 к/с (было 1632×1224);
-  - основная камера (S5KGW1): полный режим 64 Мп (9280×6944, 15 к/с) в ядре за параметром модуля `s5kgw1 modes_64m=1` — блок захвата берёт для него 4 пикселя за такт; программы его пока не используют;
-  - нейропроцессор (VPU): драйвер теперь обслуживает стоковую среду NeuroPilot MediaTek — нейросети на обоих ядрах VPU (см. инструменты NPU ниже);
-  - видеодекодер: испорченный поток завершается концом потока, а не вечным ожиданием.
-- Компас (iio-sensor-proxy): автокалибровка работает — подгонка проверяется по земному полю в мкТл, самые быстрые перевороты и точки рядом с магнитом отбрасываются, результат хранится по узлу дерева устройств (терялся при смене номеров шин I2C). Сверено с iPhone: в пределах ~5° во всех четырёх направлениях после 1–2 минут вращения телефона во все стороны (и экраном вниз) при открытом «Компасе». Курс — по магнитному северу; iPhone с «истинным севером» отличается на местное склонение.
-- Камеры (libcamera): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении (все пять камер держат 30 к/с); снимки больше не бывают зелёными (баланс белого сообщается на каждом кадре); затенение без цветного оттенка.
-- COSMIC Camera: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); снимки из упакованного RAW MediaTek с обработкой на видеоядре (Vulkan): основная — 16 Мп, сверхширокая — 8 Мп (в 0.109.128 основная шла одним потоком 2048×1536 со снимками 3 Мп); буфер «живого фото» останавливается, пока экран заблокирован (он держал микрофон, и телефон не засыпал); кнопка «Портрет» для режима ниже (видна, только если поставлены его инструменты и калибровка); касание на камере без автофокуса больше не засыпает журнал ошибкой «Control 0x00000025 not found».
-- Режим «Портрет» (`sources/begonia-camera`, не в образе): размытие фона по камере глубины. Камера глубины снимает на втором блоке захвата рядом с основной; к каждому снимку берётся её кадр того же момента (в пределах 25 мс), OpenCV считает по паре глубину, и рядом со снимком появляется `_portrait.jpg` (EXIF сохраняется) через 4–9 с. Сюжет — касание, иначе самое крупное лицо, иначе центр; зона резкости охватывает лицо от носа до ушей. Нужна однократная стереокалибровка вашего телефона (доска ChArUco на мониторе ПК; инструменты в `stereo/`).
-- Инструменты NPU (`sources/begonia-vpu/npu`, не в образе): нейросети на VPU с родными библиотеками NeuroPilot MediaTek, которые инструменты берут из бэкапа вашего телефона, — запуск моделей TensorFlow Lite (8-битные модели через стоковый делегат Neuron), проверки против процессора и показ, который называет, что на каждом новом фото. MobileNet v1: ≈ 16 мс на VPU с тем же результатом, что на процессоре, а процессор свободен.
-- Известные проблемы: FM-радио под PipeWire: через некоторое время звук замедляется и переходит в шум (так и в 0.109.128); новый путь звука для программы FM в работе.
+  - видеодекодер: по умолчанию обычный NV12 — верно декодирует и ffmpeg (`h264_v4l2m2m` и др.), а не только GStreamer; Xvid в MP4/AVI декодируется как MPEG-4; поток, который кончается сразу после заголовка (короткий `.m4v`), теперь завершается, а не зависает;
+  - сверхширокая камера (OV8856): полные 3264×2448 при 30 к/с — снимки 8 Мп (было 1632×1224);
+  - модем: ещё три канала мультиплексора модема доступны как `wwan0at3`–`wwan0at5` (для диагностики);
+  - тише журнал ядра: рутинные сообщения драйверов Wi-Fi, Bluetooth, GPS, модема и видео — на уровне отладки; защёлки сторожевого таймера контроллера сна пишутся в журнал при загрузке (чтобы найти редкое зависание во сне).
+- Камеры (libcamera r66): стоковая настройка цвета и затенения для сверхширокой, фронтальной, макро и камеры глубины; автофокус по выбранной области; шумоподавление и резкость на видеоядре, сильнее при большом усилении; снимки больше не бывают зелёными (баланс белого применяется и к кадрам без статистики); затенение без цветного оттенка.
+- COSMIC Camera r12: уровень горизонта, фокус касанием (у камер с мотором фокуса), экспозиция свайпом вверх-вниз (±2 EV), чёрно-жёлтое оформление, без отдельной кнопки «Макро» (автомакро осталось); основная снимает 16 Мп из своего упакованного RAW MediaTek с обработкой на видеоядре (Vulkan) (в 0.109.128 она шла одним потоком 2048×1536 со снимками 3 Мп).
+- Программа FM: новый путь звука — свой источник PipeWire, пока играет, программа сама соединяет его с выходом; поиск идёт без звука (звук в наушниках мешает приёму: их провод — антенна); названия станций из прокручиваемого текста RDS. Не доделано — см. известные проблемы 0.125.144.
 
 ## 0.109.128 — third beta / третья бета (2026-12-26)
 
@@ -72,7 +108,7 @@ Changes since beta 0.109.128 (the latest release with images). They are already 
 - Lock screen: after one unlock with the button the PIN is checked as soon as its last digit is typed — no “Next” tap (only the PIN length is remembered, never the PIN).
 - Discover: the “no internet” warning closes by itself once the network is up.
 - Tested: a Bluetooth USB dongle (CSR8510) works over OTG as a second adapter.
-- Known issues: the battery level can drop to 0 % within minutes under a very heavy load (about 2.5 A, e.g. two camera apps at once) while the battery is half full: the stock low-voltage rule takes the level down and it then rises only while charging; a reboot shows the right level. A fix is ready for the next kernel. The compass can be far off (up to 150°) — its self-calibration rejects the measurements.
+- Known issues: the battery level can drop to 0 % within minutes under a very heavy load (about 2.5 A, e.g. two camera apps at once) while the battery is half full: the stock low-voltage rule takes the level down and it then rises only while charging; a reboot shows the right level (fixed in 0.120.136). The compass can be far off (up to 150°) — its self-calibration rejects the measurements (fixed in 0.125.144). Thermal protection works only until the first deep sleep (fixed in 0.120.136).
 
 ---
 
@@ -88,7 +124,7 @@ Changes since beta 0.109.128 (the latest release with images). They are already 
 - Экран блокировки: после одной разблокировки кнопкой PIN проверяется сразу после последней цифры — без «Далее» (запоминается только длина PIN, сам PIN — никогда).
 - Discover: предупреждение «нет интернета» закрывается само, когда сеть появилась.
 - Проверено: Bluetooth-донгл USB (CSR8510) работает через OTG как второй адаптер.
-- Известные проблемы: при очень большой нагрузке (около 2,5 А, например две программы камеры сразу) уровень заряда может за несколько минут упасть до 0 % при наполовину заряженной батарее: стоковое правило низкого напряжения уводит показ вниз, а растёт он потом только при зарядке; после перезагрузки уровень верный. Исправление готово для следующего ядра. Компас может сильно ошибаться (до 150°) — автокалибровка отвергает измерения.
+- Известные проблемы: при очень большой нагрузке (около 2,5 А, например две программы камеры сразу) уровень заряда может за несколько минут упасть до 0 % при наполовину заряженной батарее: стоковое правило низкого напряжения уводит показ вниз, а растёт он потом только при зарядке; после перезагрузки уровень верный (исправлено в 0.120.136). Компас может сильно ошибаться (до 150°) — автокалибровка отвергает измерения (исправлено в 0.125.144). Термозащита работает только до первого глубокого сна (исправлено в 0.120.136).
 
 ## 0.105.124 — second beta / вторая бета (2026-12-25)
 

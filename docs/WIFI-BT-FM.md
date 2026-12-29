@@ -13,8 +13,9 @@ This document explains how Wi-Fi, Bluetooth and FM radio work in the beta and wh
 | Wake-on-WLAN during sleep | ✅ |
 | Recovery after a chip crash | ✅ (~9 s, no reboot) |
 | Bluetooth (BR/EDR, LE), A2DP, AVRCP | ✅ |
-| Bluetooth headset voice (HFP: CVSD, mSBC) | ✅ next version (in the sources, not in the 0.109.128 images) |
-| FM radio, station scan | ✅ |
+| Bluetooth headset voice (HFP: CVSD, mSBC) | ✅ since 0.120.136 (not in the 0.109.128 images) |
+| FM radio: tuning, station scan | ✅ |
+| FM radio sound under PipeWire | 🟡 in 0.109.128 it slows down and turns into noise after a while; the app’s new audio path (since 0.120.136) is not finished |
 | RDS | 🟡 does not always arrive |
 
 Everything runs on kernel **6.16.4** (mainline plus patches), with no Android and no closed MediaTek daemons. Only the chip firmware stays closed: it is loaded into the chip itself and does not run on the phone's CPU.
@@ -76,7 +77,7 @@ Kernel package patches `0026`, `0027` and `0070`:
 ### User space (open replacements for the MediaTek daemons)
 
 - **`wmt_tool`** replaces the closed `wmt_loader` and `wmt_launcher`. The protocol was recovered from the kernel sources and by disassembling the stock binaries. It sends ioctls to `/dev/wmtdetect` (chip id → HW init → module init), then to `/dev/stpwmt`: the STP mode, `WMT_SOC.cfg`, and the ROM and MCU patch lists. The daemon answers the kernel's `srh_patch` / `srh_rom_patch` requests.
-- **`bt_bridge`** connects `/dev/stpbt` to `/dev/vhci`, so BlueZ sees an ordinary HCI controller. On start the bridge sets the address from NVRAM and sends the stock `0xFC7A` command (sleep timeout). Without that command Bluetooth keeps CONNSYS from sleeping. In the next version the bridge also carries headset voice: the MT6631 does not send SCO over HCI, it exchanges voice through CONNSYS memory, which the kernel exposes as the sound device "BTCVSD" (`hw:0,8`); while a synchronous link is up, the bridge moves the voice between that device and the SCO packets BlueZ expects (CVSD and mSBC).
+- **`bt_bridge`** connects `/dev/stpbt` to `/dev/vhci`, so BlueZ sees an ordinary HCI controller. On start the bridge sets the address from NVRAM and sends the stock `0xFC7A` command (sleep timeout). Without that command Bluetooth keeps CONNSYS from sleeping. Since 0.120.136 the bridge also carries headset voice: the MT6631 does not send SCO over HCI, it exchanges voice through CONNSYS memory, which the kernel exposes as the sound device "BTCVSD" (`hw:0,8`); while a synchronous link is up, the bridge moves the voice between that device and the SCO packets BlueZ expects (CVSD and mSBC).
 - **`fm_tool`** is the tuner, scan and RDS tool on top of `/dev/fm`. The `begonia-fm-radio` app (GTK4/libadwaita) runs on top of `fm_tool daemon`. Audio goes through PipeWire.
 - **systemd services**:
   - `begonia-wmt` — the modules and `wmt_tool launcher`;

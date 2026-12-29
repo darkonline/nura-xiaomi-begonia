@@ -1,8 +1,8 @@
-# Hardware status — beta 0.109.128
+# Hardware status — 0.125.144
 
 [Русский](HARDWARE.ru.md)
 
-Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. **Next version** — done after beta 0.109.128: it is in the sources (the latest tag) and will be in the next beta images, not in the 0.109.128 ones.
+Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. Status of the latest version, 0.125.144. “Since 0.120.136” and the like mark what changed after beta 0.109.128; each version’s changes are in the [changelog](../CHANGELOG.md).
 
 Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/Russian variant, with MIUI 12.5 (Android 11) before installation. Other units may differ. Please report in Issues.
 
@@ -10,12 +10,12 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 
 | Device | Status | Details |
 |---|---|---|
-| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Next version: the touch firmware and the panel setup follow the panel the bootloader reports, so the Tianma variant uses the same image (not tested on a Tianma phone). Other panels are untested |
+| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Since 0.121.140: the touch firmware and the panel setup follow the panel the bootloader reports, so the Tianma variant uses the same image (not tested on a Tianma phone). Other panels are untested |
 | GPU — ARM Mali-G76 MC4 | ✅ | Panfrost. Clock capped at 806 MHz, like stock for the G90T |
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
-| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C. Known issue in 0.109.128: after the first deep sleep the sensors stop reading, so throttling and the emergency shutdown work only until then — fixed in the next version |
-| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in the next version (the level returns to the measured charge). Next version: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock; on discharge the level falls at the real rate (it could fall up to twice as fast) |
+| Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C. Known issue in 0.109.128: after the first deep sleep the sensors stop reading, so throttling and the emergency shutdown work only until then — fixed in 0.120.136 |
+| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue in 0.109.128: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in 0.120.136 (the level returns to the measured charge). Since 0.120.136: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock. Since 0.121.140: on discharge the level falls at the real rate (it could fall up to twice as fast) |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
 | └ 18 W fast charging | 🟡 | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules; the second charger stops as in stock (when the main charger's current falls to 0.75 A; above 80 % only the main charger). The full 18 W is not measured yet. PE+ is not done. Sometimes PD is not agreed at boot and the phone charges at 5 V: re-plug the cable |
 | └ End-of-charge voltage | ✅ | 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V as the battery wears; the cycle count of a used battery is unknown, so the gentlest step is used). Higher only with your own build |
@@ -34,9 +34,9 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Wi-Fi 2.4/5 GHz — MediaTek MT6631 (CONNSYS) | ✅ | Connecting, power saving, recovery after a chip crash. Details: [Wi-Fi, Bluetooth, FM](WIFI-BT-FM.md) |
 | └ Hotspot | ✅ | The standard Plasma/NetworkManager hotspot. No client Wi-Fi while it is on |
 | Bluetooth — MediaTek MT6631 | ✅ | Scanning, pairing, A2DP headphones, AVRCP, mouse |
-| └ Headset microphone and calls (HFP) | ✅ next version | On this chip the Bluetooth voice goes through the connectivity chip's memory, not over HCI (MediaTek BT-CVSD): the kernel gets a "BTCVSD" sound device and `bt_bridge` moves the voice between it and BlueZ. CVSD and mSBC, both directions, checked by ear |
+| └ Headset microphone and calls (HFP) | ✅ since 0.120.136 | On this chip the Bluetooth voice goes through the connectivity chip's memory, not over HCI (MediaTek BT-CVSD): the kernel gets a "BTCVSD" sound device and `bt_bridge` moves the voice between it and BlueZ. CVSD and mSBC, both directions, checked by ear |
 | └ Keyboard | ⏳ | No device to test with |
-| FM radio — MediaTek MT6631 | ✅ | "FM Radio" app. The headphone cable is the antenna |
+| FM radio — MediaTek MT6631 | 🟡 | "FM Radio" app: tuning and station scan work, RDS does not always arrive; the headphone cable is the antenna. Known issue — the sound under PipeWire: in 0.109.128 it slows down and turns into noise after a while; the app’s new audio path (since 0.120.136) is not finished |
 | └ RDS | ✅ | The station name arrives when the station broadcasts RDS (plug in headphones — they are the antenna). Many stations send no RDS |
 | NFC — NXP (NCI, nxp-nci-i2c driver) | ✅ | "NFC" app: card type and UID, reading and writing NDEF tags |
 | └ Contactless payments | ❌ | Impossible: they need closed keys in the TEE |
@@ -80,19 +80,19 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
 | Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (the display settings page does not fit the screen). Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
-| Magnetometer (compass) — AKM AK09918 | ✅ next version | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Next version: checked against an iPhone — within about 5° in all four directions. The self-calibration needs 1–2 minutes of turning the phone every way (screen down too) with the Compass open and leaves out the points taken next to a magnet; the field strength is right (it read 1.5 times too strong). The heading is magnetic north. In 0.109.128 the heading can be far off (up to 150°): the self-calibration rejects the measurements |
+| Magnetometer (compass) — AKM AK09918 | ✅ since 0.125.144 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Since 0.125.144: checked against an iPhone — within about 5° in all four directions. The self-calibration needs 1–2 minutes of turning the phone every way (screen down too) with the Compass open and leaves out the points taken next to a magnet; the field strength is right (it read 1.5 times too strong). The heading is magnetic north. In 0.109.128 the heading can be far off (up to 150°): the self-calibration rejects the measurements |
 | Fingerprint reader — FPC (rear, capacitive) | 🟡 | The service and the fprintd driver are done: touch, capture and the “no match” answer are tested, also after sleep. Enrolling a finger and unlocking are not tested yet. The stock reader program is taken from the phone's own vendor partition on first boot |
 
 ## Cameras
 
-All cameras work through libcamera with software processing. The app is **COSMIC Camera**, with "0.5 · 1× · 2" buttons and auto-macro; in the next version also a horizon level, tap to focus, exposure by swiping up and down, noise reduction and sharpening on the GPU, and stock colour tuning for all five cameras. There is no stock-style processing (HDR, night mode): it needs MediaTek's closed ISP and APU. Next version: a portrait mode of our own, see the depth camera below.
+All cameras work through libcamera with software processing. The app is **COSMIC Camera**, with "0.5 · 1× · 2" buttons and auto-macro; since 0.120.136 also a horizon level, tap to focus, exposure by swiping up and down, noise reduction and sharpening on the GPU, and stock colour tuning for all five cameras. There is no stock-style processing (HDR, night mode): it needs MediaTek's closed ISP and APU. Since 0.124.143: a portrait mode of our own, see the depth camera below.
 
 | Camera | Status | Details |
 |---|---|---|
-| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. Known issue in 0.109.128: COSMIC Camera does not know the packed 10-bit RAW format yet, so it runs the main camera as a single 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (16 MP works with libcamera's `cam`); fixed in the next version (16 MP photos from the RAW, processed on the GPU). Full 64 MP: in the next version the kernel has the 9280×6944 mode (15 fps) behind the module option `s5kgw1 modes_64m=1`; apps cannot use it yet |
-| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated. Next version: the full 3264×2448 at 30 fps (8 MP photos) and the stock colour tuning |
+| Main 64 MP — Samsung S5KGW1, DW9800 focus motor | 🟡 | Photos and RAW 4640×3472 (16 MP), viewfinder and video 2320×1736 (4 MP), 30 fps; autofocus (quiet focus motor); 10 bits per pixel; stock colour and lens shading tuning. Known issue in 0.109.128: COSMIC Camera does not know the packed 10-bit RAW format yet, so it runs the main camera as a single 2048×1536 stream — the viewfinder stutters and photos are only 3 MP (16 MP works with libcamera's `cam`); fixed in 0.120.136 (16 MP photos from the RAW, processed on the GPU). Full 64 MP: since 0.123.142 the kernel has the 9280×6944 mode (15 fps) behind the module option `s5kgw1 modes_64m=1`; apps cannot use it yet |
+| Ultra-wide 8 MP — OmniVision OV8856 | ✅ | 1632×1224, 30 fps, 10 bits. Colour correction not calibrated. Since 0.120.136: the full 3264×2448 at 30 fps (8 MP photos) and the stock colour tuning |
 | Macro 2 MP — GalaxyCore GC2375 | ✅ | 10 bits |
-| Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams. Next version: the portrait mode of COSMIC Camera — background blur by depth, the face stays sharp; it needs a one-time stereo calibration of your phone, the tools are in the sources (`begonia-camera`), not in the image |
+| Depth 2 MP — GalaxyCore GC5035 | 🟡 | Streams. Since 0.124.143: the portrait mode of COSMIC Camera — background blur by depth, the face stays sharp; it needs a one-time stereo calibration of your phone, the tools are in the sources (`begonia-camera`), not in the image |
 | Front 20 MP — Samsung S5K3T1 | ✅ | 2592×1940, 30 fps, 10 bits |
 | Flash / torch — MT6360 LEDs | ✅ | Torch in quick settings |
 | Video recording | ✅ | In COSMIC Camera |
@@ -101,7 +101,7 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 
 | Item | Status | Details |
 |---|---|---|
-| Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. Next version: the decoder outputs plain NV12 by default, so ffmpeg (`h264_v4l2m2m` and others) works too, bit for bit; Xvid in MP4/AVI plays as MPEG-4 |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries. Next version: neural networks run on it with MediaTek's own NeuroPilot libraries — TensorFlow Lite models (8-bit), MobileNet v1 in ≈ 16 ms with the same result as on the CPU — through the NPU tools in the sources; the libraries are not in the image, the tools take them from a backup of your phone. The VPU runs at 312 MHz (stock: up to 750 MHz) |
+| Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. Since 0.120.136: the decoder outputs plain NV12 by default, so ffmpeg (`h264_v4l2m2m` and others) works too, bit for bit; Xvid in MP4/AVI plays as MPEG-4 |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries. Since 0.123.142: neural networks run on it with MediaTek's own NeuroPilot libraries — TensorFlow Lite models (8-bit), MobileNet v1 in ≈ 16 ms with the same result as on the CPU — through the NPU tools in the sources; the libraries are not in the image, the tools take them from a backup of your phone. The VPU runs at 312 MHz (stock: up to 750 MHz) |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |

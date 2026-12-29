@@ -16,16 +16,16 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 
 | | |
 |---|---|
-| **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal ✅ · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
-| **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio ✅ · IR ✅ |
+| **Core** | Display and touch ✅ · GPU ✅ · CPU and thermal 🟡 → ✅ 0.120.136 · Battery ✅ · Charging ✅ · Fast charging 🟡 · Deep sleep ✅ |
+| **Wireless** | Wi-Fi ✅ · Bluetooth ✅ · LTE and SMS ✅ · Mobile data 🟡 · Calls ⏳ · GPS ✅ · NFC ✅ · FM radio 🟡 · IR ✅ |
 | **Audio** | Speaker ✅ · Earpiece ✅ · Headphones ✅ · Microphones ✅ |
-| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ next · Fingerprint 🟡 |
+| **Sensors** | Motion ✅ · Light ✅ · Proximity ✅ · Compass 🟡 → ✅ 0.125.144 · Fingerprint 🟡 |
 | **Cameras** | Main 🟡 · Ultra-wide ✅ · Macro ✅ · Depth 🟡 · Front ✅ · Flash ✅ |
 | **Other** | Video decoding 🟡 · USB and OTG ✅ · SD card ✅ · NPU 🟡 |
 
-✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **→ ✅ next** — fixed after beta 0.109.128: in the sources (the latest tag), not in the images yet. What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
+✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **🟡 → ✅ 0.120.136** — partly in beta 0.109.128, works since the version shown (sources, no images yet). What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-The next version also brings thermal protection that keeps working after deep sleep (in 0.109.128 it stops after the first one), the Bluetooth headset microphone (HFP) and the Tianma panel variant; the sources also have the portrait mode and neural networks on the AI processor (not in the images): **[Changelog → Next](CHANGELOG.md)**.
+After beta 0.109.128, in the sources: the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144. Each version in full: **[Changelog](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
