@@ -2,8 +2,6 @@
 
 [English](README.md) · [Русский](README.ru.md) · Español · [Português (Brasil)](README.pt-BR.md)
 
-A quienes construyen CheipOS: por favor, menciónenme como autor.
-
 Una compilación no oficial de [postmarketOS](https://postmarketos.org) (Nura) para el **Redmi Note 8 Pro (begonia, MediaTek Helio G90T / MT6785)**: un kernel mainline 6.16.4 con un centenar de parches y el entorno Plasma Mobile.
 
 <p align="center">
