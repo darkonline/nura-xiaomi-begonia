@@ -1,6 +1,6 @@
 # Linux (postmarketOS / Nura) on the Xiaomi Redmi Note 8 Pro — beta
 
-[Русский](README.ru.md)
+English · [Русский](README.ru.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md)
 
 For those CheipOS builders — please credit me as the author.
 
@@ -41,7 +41,7 @@ How they work and where the sources are: **[Wi-Fi, Bluetooth and FM radio](docs/
 
 | Path | Contents |
 |---|---|
-| `docs/` | Documentation (EN/RU) |
+| `docs/` | Documentation (EN/RU/ES/PT-BR) |
 | `sources/kernel/` | Kernel package: APKBUILD, config, patches against 6.16.4 |
 | `sources/extmod/` | Out-of-tree modules (MediaTek Wi-Fi/BT/FM/GPS, CCCI modem, TFA98xx amplifier) |
 | `sources/begonia-support/` | The package with the system services |

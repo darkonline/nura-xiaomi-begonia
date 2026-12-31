@@ -1,8 +1,8 @@
-# Hardware status — 0.125.144
+# Hardware status — 0.127.146
 
-[Русский](HARDWARE.ru.md)
+English · [Русский](HARDWARE.ru.md) · [Español](HARDWARE.es.md) · [Português (Brasil)](HARDWARE.pt-BR.md)
 
-Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. Status of the latest version, 0.125.144. “Since 0.120.136” and the like mark what changed after beta 0.109.128; each version’s changes are in the [changelog](../CHANGELOG.md).
+Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. Status of the latest version, 0.127.146. “Since 0.120.136” and the like mark what changed after beta 0.109.128; each version’s changes are in the [changelog](../CHANGELOG.md).
 
 Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/Russian variant, with MIUI 12.5 (Android 11) before installation. Other units may differ. Please report in Issues.
 
@@ -10,7 +10,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 
 | Device | Status | Details |
 |---|---|---|
-| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Since 0.121.140: the touch firmware and the panel setup follow the panel the bootloader reports, so the Tianma variant uses the same image (not tested on a Tianma phone). Other panels are untested |
+| Display, backlight, touch — CSOT panel (DSI), TI LM36274 backlight, Novatek NT36672A touch | ✅ | CSOT panel. Since 0.121.140: the touch firmware and the panel setup follow the panel the bootloader reports, so the Tianma variant uses the same image (touch and display checked on a Tianma phone by a tester of the Cheip OS port). Other panels are untested |
 | GPU — ARM Mali-G76 MC4 | ✅ | Panfrost. Clock capped at 806 MHz, like stock for the G90T |
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
@@ -23,7 +23,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Sleep | ✅ | Deep sleep ≈ 13–16 mA with Wi-Fi, Bluetooth and modem on. Autosleep 20 s after the screen turns off |
 | └ Wake on network | ✅ | Wi-Fi Wake-on-WLAN: incoming connections wake the phone |
 | └ Alarm from sleep | ✅ | KClock wakes the phone |
-| Power off, reboot | ✅ | Including `reboot bootloader` and `reboot recovery` |
+| Power off, reboot | ✅ | Including `reboot bootloader` and `reboot recovery`. Since 0.127.146 the power-off follows the vendor kernel: with a charger attached the phone comes back to the charging screen |
 | Real-time clock — MT6359P RTC | ✅ | |
 | Crash logs (pstore) | ✅ | After a crash: `/var/lib/pstore-archive/` |
 
@@ -78,7 +78,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Sensor | Status | Details |
 |---|---|---|
 | Accelerometer, gyroscope — Bosch BMI120 | ✅ | Auto-rotation |
-| Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (the display settings page does not fit the screen). Calibrated against a lux meter |
+| Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (and, since 0.127.146, on the display settings page, which now fits the screen). Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
 | Magnetometer (compass) — AKM AK09918 | ✅ since 0.125.144 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Since 0.125.144: checked against an iPhone — within about 5° in all four directions. The self-calibration needs 1–2 minutes of turning the phone every way (screen down too) with the Compass open and leaves out the points taken next to a magnet; the field strength is right (it read 1.5 times too strong). The heading is magnetic north. In 0.109.128 the heading can be far off (up to 150°): the self-calibration rejects the measurements |
 | Fingerprint reader — FPC (rear, capacitive) | ✅ since 0.126.145 | Enrolling a finger and unlocking the lock screen work (fprintd; a touch unlocks in 0.1–1.5 s), also after sleep. The reader does not wake a dark screen. The stock reader program is taken from the phone's own vendor partition on first boot |

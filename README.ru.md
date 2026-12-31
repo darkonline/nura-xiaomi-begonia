@@ -1,6 +1,6 @@
 # Linux (postmarketOS / Nura) на Xiaomi Redmi Note 8 Pro — бета
 
-[English](README.md)
+[English](README.md) · Русский · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md)
 
 Неофициальная сборка [postmarketOS](https://postmarketos.org) (Nura) для **Redmi Note 8 Pro (begonia, MediaTek Helio G90T / MT6785)**. Mainline-ядро 6.16.4 с сотней патчей, оболочка Plasma Mobile.
 
@@ -39,7 +39,7 @@
 
 | Путь | Что |
 |---|---|
-| `docs/` | Документация (RU/EN) |
+| `docs/` | Документация (RU/EN/ES/PT-BR) |
 | `sources/kernel/` | Пакет ядра: APKBUILD, конфиг, патчи к 6.16.4 |
 | `sources/extmod/` | Модули вне дерева (Wi-Fi/BT/FM/GPS MediaTek, модем CCCI, усилитель TFA98xx) |
 | `sources/begonia-support/` | Пакет со службами системы |

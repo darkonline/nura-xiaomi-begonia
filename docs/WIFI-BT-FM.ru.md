@@ -1,6 +1,6 @@
 # Wi-Fi, Bluetooth и FM-радио на MT6785 (begonia)
 
-[English](WIFI-BT-FM.md)
+[English](WIFI-BT-FM.md) · Русский · [Español](WIFI-BT-FM.es.md) · [Português (Brasil)](WIFI-BT-FM.pt-BR.md)
 
 Здесь описано, как устроены Wi-Fi, Bluetooth и FM-радио в бете и где лежат исходники. Документ для тех, кто хочет перенести эту работу на другое ядро, дистрибутив или другой телефон на MT6785.
 

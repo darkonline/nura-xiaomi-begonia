@@ -1,6 +1,6 @@
 # Changelog
 
-[Русский](CHANGELOG.ru.md)
+English · [Русский](CHANGELOG.ru.md) · [Español](CHANGELOG.es.md) · [Português (Brasil)](CHANGELOG.pt-BR.md)
 
 Newest first. The betas come with images; the other versions are tags without images. The changes since the last beta, grouped by level: [What’s new](docs/WHATS-NEW.md).
 

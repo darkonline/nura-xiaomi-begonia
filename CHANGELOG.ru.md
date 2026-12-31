@@ -1,6 +1,6 @@
 # Изменения
 
-[English](CHANGELOG.md)
+[English](CHANGELOG.md) · Русский · [Español](CHANGELOG.es.md) · [Português (Brasil)](CHANGELOG.pt-BR.md)
 
 Новые сверху. Беты выходят с образами, остальные версии — теги без образов. Изменения после последней беты по уровням: [Что нового](docs/WHATS-NEW.ru.md).
 

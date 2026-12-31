@@ -1,6 +1,6 @@
 # What's new in 0.109.128 since 0.105.124
 
-[Русский](WHATS-NEW.ru.md) · [All versions](../CHANGELOG.md) · [What our changes touch](PATCHES.md)
+English · [Русский](WHATS-NEW.ru.md) · [Español](WHATS-NEW.es.md) · [Português (Brasil)](WHATS-NEW.pt-BR.md) · [All versions](../CHANGELOG.md) · [What our changes touch](PATCHES.md)
 
 The previous release is 0.105.124 (25 December 2026). The level in brackets tells you which part of the system changed. What changed after this release, version by version (no images yet): [changelog](../CHANGELOG.md).
 

@@ -1,6 +1,6 @@
 # What our changes do and where they go
 
-[Русский](PATCHES.ru.md)
+English · [Русский](PATCHES.ru.md) · [Español](PATCHES.es.md) · [Português (Brasil)](PATCHES.pt-BR.md)
 
 This beta is postmarketOS (Nura) v26.12 with Plasma Mobile, plus our changes. They sit at different levels of the system. The level decides who would have to accept a change for it to reach everyone (the Linux kernel, Mesa, KDE, the distribution, an app author) and what has to be rebuilt when that project releases a new version.
 
@@ -84,7 +84,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 ### Display and touch
 
 - **0137, 0138** — the touchscreen firmware is chosen by the panel the bootloader reports, CSOT or Tianma (0.121.140).
-- **0139** — the Tianma panel variant: its setup sequence from the mt6785-mainline tree by Dinolek, chosen the same way, so one image serves both variants; not tested on a Tianma phone (0.121.140).
+- **0139** — the Tianma panel variant: its setup sequence from the mt6785-mainline tree by Dinolek, chosen the same way, so one image serves both variants (0.121.140; touch and display later checked on a Tianma phone by a tester of the Cheip OS port).
 
 ### Deep sleep
 

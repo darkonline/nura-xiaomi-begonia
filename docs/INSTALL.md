@@ -1,6 +1,6 @@
 # Installing beta 0.109.128
 
-[Русский](INSTALL.ru.md)
+English · [Русский](INSTALL.ru.md) · [Español](INSTALL.es.md) · [Português (Brasil)](INSTALL.pt-BR.md)
 
 > **This is a beta.** Installing erases everything on the phone. Only go ahead if you are ready to return to Android by flashing MIUI through fastboot. A clean install from these images has not been tested end to end (see [known issues](#known-issues)). If something goes wrong, open an Issue.
 
@@ -110,8 +110,8 @@ Usually you do not need this: once per SIM, the `begonia-apn` service looks up t
 - If the phone was turned on by plugging in a charger, it shows the charging screen. To boot the system, hold the power button for 2 s. There is no boot splash yet: for about 20 s after the bootloader logo the screen stays black with the backlight on. This is normal.
 - The system USB mode panel disappears right after the cable is plugged in; change the mode with the “USB mode” app or tile instead.
 - Discover: the “All catalog” page first shows only a few apps; the full list is under “All catalog → More”.
-- The display settings page does not fit the screen; automatic brightness has its own quick settings tile.
-- Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full. The phone keeps running; the level comes back after a reboot.
+- The display settings page does not fit the screen; automatic brightness has its own quick settings tile. Fixed in 0.127.146.
+- Under a very heavy load (about 2.5 A, e.g. two camera apps at once) the battery level can fall to 0 % within minutes while the battery is half full. The phone keeps running; the level comes back after a reboot. Fixed in 0.120.136.
 - SSH is enabled and open on every network, Wi-Fi included, with the password `147147`. **Change the password before joining Wi-Fi**, or turn SSH off: `sudo systemctl disable --now sshd`.
 
 ## Back to Android
