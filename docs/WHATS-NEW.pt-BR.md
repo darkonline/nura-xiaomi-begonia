@@ -41,7 +41,9 @@ A versão anterior é a 0.105.124 (25 de dezembro de 2026). O nível entre colch
 - Rádio FM com PipeWire: depois de um tempo o som fica lento e vira ruído. Corrigido na 0.125.144.1: um novo app de FM toca por uma fonte própria do PipeWire (conferido de ouvido).
 - Impressão digital: o cadastro de um dedo parava depois do primeiro toque, então não dava para usar o desbloqueio. Corrigido na 0.126.145.
 - Às vezes o carregador USB PD não negocia 9 V na inicialização, e o aparelho carrega a 5 V. Corrigido na 0.126.145.
-- Firefox (0.127.146): o HEVC perde mais quadros que H.264 e VP9; quando uma página troca a fonte de um vídeo em reprodução, HEVC e VP9 são decodificados pela CPU. Ainda não corrigido.
+- Firefox (0.127.146): o HEVC perde mais quadros que H.264 e VP9; quando uma página troca a fonte de um vídeo em reprodução, HEVC e VP9 são decodificados pela CPU. HEVC corrigido na 0.129.148 (18 de 735 quadros); a troca de fonte é um problema do Firefox, não corrigido.
+- Sob carga, por volta de 20 %, o nível da bateria podia cair para 1 % em minutos e o celular desligar (uma verificação de tensão baixa lia a tensão dez vezes menor); um carregador parava isso. Corrigido na 0.129.148.
+- Digital: a tela de bloqueio escutava o dedo só nos primeiros 30 s. Corrigido na 0.129.148 (ainda não confirmado na tela).
 
 ## Ainda não funciona
 

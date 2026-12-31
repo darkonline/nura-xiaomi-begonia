@@ -8,7 +8,7 @@
 maintainer="Achill Gilgenast <achill@achill.org>"
 pkgname=modemmanager
 pkgver=1.25.95_git20261117
-pkgrel=50
+pkgrel=51
 _commit=2c0ecd73fc024f3f906a38b4490f31bee65b437e
 pkgdesc="ModemManager library"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -65,6 +65,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	$pkgname.initd
 
 	0001-intel-XMM7360-fix-big-endian-handling-of-ASN-integer.patch
+	0002-broadband-modem-USSD-answer-in-a-network-terminated-reply.patch
 	$_mtk_ccci_files
 	"
 options="!check" # begonia: tests not run in the cross build
@@ -146,8 +147,9 @@ sha512sums="
 6fab86c27502b29be0c6610d835a3249a4a81993eb986cff2c3ea9393fadd3f693ba4bb0532ae0e50a83d359559511859dd05f7ea2f0cb52839f535a7e49f8a0  modemmanager.rules
 6e234cebcdec6d1afbca164ee5c13c96f7132ef31231d5c043cc5750ebe99e362a384d0463874b3c1c30799b433e0d3286add03af13c97fa406b4b5d2b78880c  modemmanager.initd
 f06e9b89acab5b61c5965658d62551b0f168066384674f7c4dd56feb6f811c82c640470e634e32d8c4ef62290588cf974aa5f213e5c67e797a06d33e61fa24ec  0001-intel-XMM7360-fix-big-endian-handling-of-ASN-integer.patch
+f4b74e3c8ee78dbdd786b1d31c5e3e4c656f86811c6a1307261d3799085a30f1d42b88814048b2606e3b0219b660ba01caa5d80b3bd561cc6efcd827be51ffbe  0002-broadband-modem-USSD-answer-in-a-network-terminated-reply.patch
 1dd381eba1424ca39ff5383a0e9a1c64edb0d549e29cee1fce1b8e4c4497648b4fb95346c47d2f9a046fb3d7388cc48cd6572d2dbc14e84d5b062afec0dbaed7  mm-plugin-mtk-ccci.c
-4cbffe52d8095e438f285a5f757bf9e6849a9cf5fb3f1439b963ddc2961d3f12531b472a630bde6162865dc0b919295a3e492de3e62471b021337468242eb52a  mm-broadband-modem-mtk-ccci.c
+dae8d60b7cb540dfc456490289e35391ceb6e5d9c85eec3c33b1f887aedce0dc6f787ec95986e9b0d38eb918de5ecab2c491bb9d2989d0e660d53cc75b0dd4d7  mm-broadband-modem-mtk-ccci.c
 68382b49a13a7c705810189907c10ca413f8c3ac59cbb7bfe4611d3ab5f7c8c24e1eec647967d5a66456eddd29401edc112e872f5bd3ddcac1d1e286b8793968  mm-broadband-modem-mtk-ccci.h
 190cb3b98d90c4493841b8ed0ae197a81fd2faf275aff4c5f9f46774d52b623e73401259cb4858172487a8062a063dc5d88cb25c50477a0c0b35992e89f0b7d2  mm-broadband-bearer-mtk-ccci.c
 be2429b14a6dcec2ac444ce14d44cb984ccf3267c7a9e6ed2bc5c5d081b5182d4133cb80017fe12e45c70c135878c9f698ac264fa2191a5410d77e9f5c9fa14a  mm-broadband-bearer-mtk-ccci.h

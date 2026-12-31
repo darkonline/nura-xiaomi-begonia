@@ -1,14 +1,16 @@
 # Forked from Alpine 3.25 (community/ffmpeg 9.1-r0) for Xiaomi begonia:
 # v4l2-drmprime-01..09 are LibreELEC's V4L2 M2M DRM PRIME series (dmabuf
 # frames from the V4L2 stateful decoders, what Firefox needs for V4L2 video
-# decoding); 10 points the DRM plane offsets at v4l2 data_offset.
+# decoding); 10 points the DRM plane offsets at v4l2 data_offset; 11 keeps
+# timestamps when the caller sets no time base (Firefox); 12 gives frames
+# their display-order duration (Firefox's Matroska demuxer, B-frames).
 # Contributor: Sergei Lukin <sergej.lukin@gmail.com>
 # Contributor: Łukasz Jendrysik <scadu@yandex.com>
 # Contributor: Jakub Skrzypnik <j.skrzypnik@openmailbox.org>
 maintainer="Achill Gilgenast <achill@achill.org>"
 pkgname=ffmpeg
 pkgver=9.1
-pkgrel=51
+pkgrel=52
 pkgdesc="Complete and free Internet live audio and video broadcasting solution for Linux/Unix"
 url="https://ffmpeg.org/"
 arch="all"
@@ -94,6 +96,7 @@ source="https://ffmpeg.org/releases/ffmpeg-$pkgver.tar.xz
 	v4l2-drmprime-09-libavcodec-v4l2m2m-adapt-to-the-removal-of-AVCodec.p.patch
 	v4l2-drmprime-10-libavcodec-v4l2m2m-honour-data_offset-in-the-DRM-fra.patch
 	v4l2-drmprime-11-libavcodec-v4l2m2m-keep-timestamps-without-a-time-base.patch
+	v4l2-drmprime-12-libavcodec-v4l2m2m-frame-durations-in-display-order.patch
 	"
 options="!check" # tests/data/hls-lists.append.m3u8 fails
 
@@ -422,4 +425,5 @@ dfaf514f8f3140a66897b81ad3e26f6292345adda4f41e33d512fccdf14e146e9f0156a743ff3bf5
 ac5fe006b933874da551923c28b04592190f3b7b045204d7ed6d9bc0a969df37ceddc7d554d881de669bedd2221038176f9906f89acf15fff2f3de1cfe29676f  v4l2-drmprime-09-libavcodec-v4l2m2m-adapt-to-the-removal-of-AVCodec.p.patch
 19804faf887b0edc8f29196d08a4db643085d7e1ece514e59524a630545b0085f53eeeb57932db653b00fc9ae8aa704614924e2c5426eaefe4a0ca2c93c21d49  v4l2-drmprime-10-libavcodec-v4l2m2m-honour-data_offset-in-the-DRM-fra.patch
 0756eae20fa705a6f313a765fcac79a1b4d9853f8a6d2cf30aa49b95a4913a0112c85e94036114c5299248c3b1d7f98bdc9e7962eede80d25a29a0d55de70dc9  v4l2-drmprime-11-libavcodec-v4l2m2m-keep-timestamps-without-a-time-base.patch
+c116c21eb8c44b9306dfc8730b40c89858e5884c12794e86a63bd76c87137c688a5118055243a4b88dd82130fc1e785656e06a25834f62c85da98b8887b0cd1d  v4l2-drmprime-12-libavcodec-v4l2m2m-frame-durations-in-display-order.patch
 "

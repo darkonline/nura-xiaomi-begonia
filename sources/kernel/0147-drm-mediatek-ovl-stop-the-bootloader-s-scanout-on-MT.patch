@@ -1,0 +1,91 @@
+From 0b998dd6a2469b51f0bdc320f4c702c1b5e960ae Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:55:33 +0400
+Subject: [PATCH 147/148] drm/mediatek: ovl: stop the bootloader's scanout on
+ MT6785 before the IOMMU is bound
+
+LK leaves OVL0 scanning out its splash framebuffer by physical address.
+Once the IOMMU enables translation for the display ports, every fetch
+faults (fault type=0x5 ... larb=0 port=3) until DRM takes over. Stop the
+engine at probe when LK handed over an active display.
+---
+ drivers/gpu/drm/mediatek/mtk_disp_ovl.c | 49 +++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+index 371e1413e..1b00d0d66 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -608,6 +609,52 @@ static const struct component_ops mtk_disp_ovl_component_ops = {
+ 	.unbind = mtk_disp_ovl_unbind,
+ };
+ 
++/*
++ * LK on MT6785 phones leaves OVL0 scanning out its splash framebuffer by
++ * physical address. As soon as the IOMMU enables translation for the display
++ * ports, each of these fetches faults ("fault type=0x5 ... larb=0 port=3"),
++ * until the DRM driver programs its own buffers. Stop the engine at probe,
++ * which runs before the IOMMU is bound; the first commit starts it again.
++ *
++ * Only when LK handed over an active display (/chosen/atag,videolfb): then
++ * the display power domain and the OVL clock are on and the registers are
++ * safe to touch.
++ */
++static void mtk_disp_ovl_stop_boot_scanout(struct device *dev, struct mtk_disp_ovl *priv)
++{
++	struct device_node *chosen;
++	bool lk_display;
++
++	if (!of_device_is_compatible(dev->of_node, "mediatek,mt6785-disp-ovl"))
++		return;
++
++	chosen = of_find_node_by_path("/chosen");
++	lk_display = chosen && of_property_present(chosen, "atag,videolfb");
++	of_node_put(chosen);
++	if (!lk_display)
++		return;
++
++	if (clk_prepare_enable(priv->clk))
++		return;
++	/*
++	 * LK leaves its interrupts enabled. With the engine stopped they keep
++	 * asserting, and until the CRTC registers its vblank callback the
++	 * handler returns IRQ_NONE: the kernel disables the line after 100000
++	 * of them ("irq nobody cared") and the display never delivers vblank
++	 * again. mtk_ovl_enable_vblank() enables the frame-done one later.
++	 */
++	writel(0, priv->regs + DISP_REG_OVL_INTEN);
++	writel(0, priv->regs + DISP_REG_OVL_INTSTA);
++	if (readl(priv->regs + DISP_REG_OVL_EN) & BIT(0)) {
++		writel(0, priv->regs + DISP_REG_OVL_SRC_CON);
++		writel(0, priv->regs + DISP_REG_OVL_EN);
++		/* let the frame in flight finish before the clock may be gated */
++		msleep(20);
++		dev_info(dev, "stopped the bootloader's scanout\n");
++	}
++	clk_disable_unprepare(priv->clk);
++}
++
+ static int mtk_disp_ovl_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -641,6 +688,8 @@ static int mtk_disp_ovl_probe(struct platform_device *pdev)
+ 	priv->data = of_device_get_match_data(dev);
+ 	platform_set_drvdata(pdev, priv);
+ 
++	mtk_disp_ovl_stop_boot_scanout(dev, priv);
++
+ 	ret = devm_request_irq(dev, irq, mtk_disp_ovl_irq_handler,
+ 			       IRQF_TRIGGER_NONE, dev_name(dev), priv);
+ 	if (ret < 0)
+-- 
+2.53.0
+

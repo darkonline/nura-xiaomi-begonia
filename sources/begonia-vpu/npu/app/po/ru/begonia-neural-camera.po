@@ -1,0 +1,103 @@
+# Russian translation of begonia-neural-camera.
+msgid ""
+msgstr ""
+"Project-Id-Version: begonia-neural-camera 1.0.0\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Neural Camera"
+msgstr "Нейрокамера"
+
+msgid "What the camera sees, recognised by a neural network on the phone's AI processor (VPU) or, to compare, on the CPU."
+msgstr "Что видит камера — распознаёт нейросеть на нейропроцессоре телефона (VPU) или, для сравнения, на ЦП."
+
+msgid "© 2026 Kreata Media"
+msgstr "© 2026 Kreata Media"
+
+msgid "Development"
+msgstr "Разработка"
+
+msgid "MobileNet v1 (quantized)"
+msgstr "MobileNet v1 (квантованная)"
+
+msgid "Image classification model, 1000 ImageNet classes"
+msgstr "Модель распознавания изображений, 1000 классов ImageNet"
+
+msgid "No cameras: PipeWire does not show any."
+msgstr "Камер нет: PipeWire не показывает ни одной."
+
+msgid "The camera cannot be opened."
+msgstr "Камеру не удаётся открыть."
+
+msgid "The camera does not start (it may be busy in another application)."
+msgstr "Камера не запускается (возможно, она занята другой программой)."
+
+#, kde-format
+msgid "Camera error: %1"
+msgstr "Ошибка камеры: %1"
+
+msgid "No access to the neural network service (the user must be in the video group)."
+msgstr "Нет доступа к службе нейросети (пользователь должен быть в группе video)."
+
+msgid "The neural network service is not available (begonia-npud.socket)."
+msgstr "Служба нейросети недоступна (begonia-npud.socket)."
+
+msgid "The neural network service does not answer: the NeuroPilot files or the model may be missing."
+msgstr "Служба нейросети не отвечает: возможно, нет файлов NeuroPilot или модели."
+
+msgid "The neural network service stopped answering; reconnecting…"
+msgstr "Служба нейросети перестала отвечать, подключаюсь заново…"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgctxt "@option:radio colour theme"
+msgid "System"
+msgstr "Системная"
+
+msgctxt "@option:radio colour theme"
+msgid "Dark"
+msgstr "Тёмная"
+
+msgctxt "@option:radio colour theme"
+msgid "Light"
+msgstr "Светлая"
+
+msgid "About Neural Camera"
+msgstr "О программе «Нейрокамера»"
+
+msgid "Starting the camera…"
+msgstr "Запускаю камеру…"
+
+msgid "Try again"
+msgstr "Повторить"
+
+#, kde-format
+msgctxt "percent"
+msgid "%1 %"
+msgstr "%1 %"
+
+msgid "Loading the neural network…"
+msgstr "Загружаю нейросеть…"
+
+msgctxt "the AI processor of the phone"
+msgid "VPU"
+msgstr "VPU"
+
+msgctxt "the main processor"
+msgid "CPU"
+msgstr "ЦП"
+
+#, kde-format
+msgctxt "speed of the network: time per frame, frames per second"
+msgid "%1 ms · %2/s"
+msgstr "%1 мс · %2 к/с"
+
+msgid "Camera"
+msgstr "Камера"
+
+msgid "Choose the camera"
+msgstr "Выбрать камеру"

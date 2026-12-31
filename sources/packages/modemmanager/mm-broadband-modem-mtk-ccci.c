@@ -25,6 +25,7 @@
 #include "mm-iface-modem.h"
 #include "mm-iface-modem-3gpp.h"
 #include "mm-iface-modem-3gpp-profile-manager.h"
+#include "mm-iface-modem-3gpp-ussd.h"
 #include "mm-iface-modem-voice.h"
 #include "mm-log-object.h"
 #include "mm-modem-helpers.h"
@@ -37,16 +38,45 @@ static void iface_modem_init                      (MMIfaceModemInterface        
 static void iface_modem_3gpp_init                 (MMIfaceModem3gppInterface               *iface);
 static void iface_modem_3gpp_profile_manager_init (MMIfaceModem3gppProfileManagerInterface *iface);
 static void iface_modem_voice_init                (MMIfaceModemVoiceInterface              *iface);
+static void iface_modem_3gpp_ussd_init            (MMIfaceModem3gppUssdInterface           *iface);
 
 static MMIfaceModem3gppInterface               *iface_modem_3gpp_parent;
 static MMIfaceModem3gppProfileManagerInterface *iface_modem_3gpp_profile_manager_parent;
 static MMIfaceModemVoiceInterface              *iface_modem_voice_parent;
+static MMIfaceModem3gppUssdInterface           *iface_modem_3gpp_ussd_parent;
 
 G_DEFINE_TYPE_EXTENDED (MMBroadbandModemMtkCcci, mm_broadband_modem_mtk_ccci, MM_TYPE_BROADBAND_MODEM, 0,
                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM, iface_modem_init)
                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_3GPP, iface_modem_3gpp_init)
                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_3GPP_PROFILE_MANAGER, iface_modem_3gpp_profile_manager_init)
-                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_VOICE, iface_modem_voice_init))
+                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_VOICE, iface_modem_voice_init)
+                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_3GPP_USSD, iface_modem_3gpp_ussd_init))
+
+/*****************************************************************************/
+/* USSD encoding (3GPP USSD interface)
+ *
+ * With AT+CSCS="UCS2" ModemManager sends the request as UCS2 hex
+ * (AT+CUSD=1,"002A0031003000300023",15) and the MT6785 modem gives
+ * '+CUSD: 2, "USSD error"'. The same modem takes the plain request
+ * (AT+CUSD=1,"*100#",15) whatever the charset, and answers in UCS2 hex
+ * with its DCS (72), which the parent decoder handles. Send plain text
+ * when the request is printable ASCII without quotes (USSD codes are). */
+
+static gchar *
+modem_3gpp_ussd_encode (MMIfaceModem3gppUssd  *self,
+                        const gchar           *command,
+                        guint                 *scheme,
+                        GError               **error)
+{
+    const gchar *c;
+
+    for (c = command; *c; c++) {
+        if (*c < 0x20 || *c > 0x7e || *c == '"')
+            return iface_modem_3gpp_ussd_parent->encode (self, command, scheme, error);
+    }
+    *scheme = MM_MODEM_GSM_USSD_SCHEME_7BIT;
+    return g_strdup (command);
+}
 
 /*****************************************************************************/
 /* Operator name (3GPP interface)
@@ -1020,6 +1050,14 @@ iface_modem_3gpp_profile_manager_init (MMIfaceModem3gppProfileManagerInterface *
     iface->check_format_finish = profile_manager_check_format_finish;
     iface->store_profile = profile_manager_store_profile;
     iface->store_profile_finish = profile_manager_store_profile_finish;
+}
+
+static void
+iface_modem_3gpp_ussd_init (MMIfaceModem3gppUssdInterface *iface)
+{
+    iface_modem_3gpp_ussd_parent = g_type_interface_peek_parent (iface);
+
+    iface->encode = modem_3gpp_ussd_encode;
 }
 
 static void

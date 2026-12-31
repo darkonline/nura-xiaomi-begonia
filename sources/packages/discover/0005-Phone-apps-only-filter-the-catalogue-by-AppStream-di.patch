@@ -1,0 +1,417 @@
+From 93c43ee098b5ce38c1a205e2475dba42784d57d4 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:09:26 +0400
+Subject: [PATCH] Phone apps only: filter the catalogue by AppStream
+ display_length / touch
+
+On a phone the application lists show only the apps whose metadata says
+they fit a phone screen (a smallest display edge of 360 px or less, or
+touch control, and no requirement of a larger display). An action in the
+page header turns it off; the setting is kept in discoverrc. Installed
+apps and updates are never hidden.
+
+---
+ ...-index-AppStream-components-by-packa.patch | 77 +++++++++++++++++++
+ discover/DiscoverObject.cpp                   |  1 +
+ discover/discoversettings.kcfg                |  1 +
+ discover/qml/ApplicationsListPage.qml         | 17 ++++
+ libdiscover/appstream/AppStreamUtils.cpp      | 36 +++++++++
+ libdiscover/appstream/AppStreamUtils.h        |  5 ++
+ .../AlpineApkBackend/AlpineApkResource.cpp    |  5 ++
+ .../AlpineApkBackend/AlpineApkResource.h      |  1 +
+ .../FlatpakBackend/FlatpakResource.cpp        |  5 ++
+ .../backends/FlatpakBackend/FlatpakResource.h |  1 +
+ libdiscover/resources/AbstractResource.h      |  7 ++
+ .../resources/AbstractResourcesBackend.cpp    |  4 +
+ .../resources/AbstractResourcesBackend.h      |  1 +
+ libdiscover/resources/ResourcesProxyModel.cpp | 14 ++++
+ libdiscover/resources/ResourcesProxyModel.h   |  4 +
+ po/ru/plasma-discover.po                      |  6 ++
+ 16 files changed, 185 insertions(+)
+ create mode 100644 0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
+
+diff --git a/0001-AlpineApkBackend-index-AppStream-components-by-packa.patch b/0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
+new file mode 100644
+index 0000000..6808250
+--- /dev/null
++++ b/0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
+@@ -0,0 +1,77 @@
++From d5df05a751e1bd198a6f36b94cb981db54f4259d Mon Sep 17 00:00:00 2001
++From: build <build@localhost>
++Date: Thu, 24 Dec 2026 22:38:07 +0400
++Subject: [PATCH] AlpineApkBackend: index AppStream components by package name
++
++parseAppStreamMetadata() searched all components for every package
++(O(packages x components)): ~40 s of CPU at every start on an aarch64
++phone with ~30k packages. Build a package name -> first matching
++component hash once; the result is the same as the first-match search,
++including the kate workaround.
++---
++ .../AlpineApkBackend/AlpineApkBackend.cpp     | 39 ++++++++++---------
++ 1 file changed, 20 insertions(+), 19 deletions(-)
++
++diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
++index 3621b10..fdf65b5 100644
++--- a/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
+++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkBackend.cpp
++@@ -15,6 +15,7 @@
++ 
++ #include "Category/Category.h"
++ #include "Transaction/Transaction.h"
+++#include <QHash>
++ #include "resources/SourcesModel.h"
++ 
++ #include <KLocalizedString>
++@@ -109,28 +110,28 @@ void AlpineApkBackend::loadAppStreamComponents()
++ void AlpineApkBackend::parseAppStreamMetadata()
++ {
++     if (m_availablePackages.size() > 0) {
++-        for (const QtApk::Package &pkg : std::as_const(m_availablePackages)) {
++-            // try to find appstream data for this package
++-            AppStream::Component appstreamComponent;
++-            for (const auto &appsC : std::as_const(m_appStreamComponents)) {
++-                // find result which package name is exactly the one we want
++-                if (appsC.packageNames().contains(pkg.name)) {
++-                    // workaround for kate (Kate Sessions is found first, but
++-                    //   package name = "kate" too, bugged metadata?)
++-                    if (pkg.name == QStringLiteral("kate")) {
++-                        // qCDebug(LOG_ALPINEAPK) << appsC.packageNames() << appsC.id();
++-                        // ^^ ("kate") "org.kde.plasma.katesessions"
++-                        if (appsC.id() != QStringLiteral("org.kde.kate")) {
++-                            continue;
++-                        }
++-                    }
++-                    appstreamComponent = appsC;
++-                    break; // exit for() loop
+++        // Index package name -> first component (in pool order) that lists it,
+++        // instead of scanning all components for every package: that was
+++        // O(packages x components) and took ~40 s of CPU on an aarch64 phone
+++        // with ~30k packages. Same result as the old first-match search.
+++        QHash<QString, AppStream::Component> byPackageName;
+++        for (const auto &appsC : std::as_const(m_appStreamComponents)) {
+++            const QStringList names = appsC.packageNames();
+++            for (const QString &name : names) {
+++                // workaround for kate (Kate Sessions is found first, but
+++                //   package name = "kate" too, bugged metadata?)
+++                // ("kate") "org.kde.plasma.katesessions"
+++                if (name == QStringLiteral("kate") && appsC.id() != QStringLiteral("org.kde.kate")) {
+++                    continue;
+++                }
+++                if (!byPackageName.contains(name)) {
+++                    byPackageName.insert(name, appsC);
++                 }
++             }
++-
+++        }
+++        for (const QtApk::Package &pkg : std::as_const(m_availablePackages)) {
++             const QString key = pkg.name.toLower();
++-            m_resourcesAppstreamData.insert(key, appstreamComponent);
+++            m_resourcesAppstreamData.insert(key, byPackageName.value(pkg.name));
++         }
++     }
++ }
++-- 
++2.53.0
++
+diff --git a/discover/DiscoverObject.cpp b/discover/DiscoverObject.cpp
+index 135bff9..d8e9f4a 100644
+--- a/discover/DiscoverObject.cpp
++++ b/discover/DiscoverObject.cpp
+@@ -135,6 +135,7 @@ DiscoverObject::DiscoverObject(const QVariantMap &initialProperties)
+         connect(r, &DiscoverSettings::installedPageSortingChanged, r, &DiscoverSettings::save);
+         connect(r, &DiscoverSettings::appsListPageSortingChanged, r, &DiscoverSettings::save);
+         connect(r, &DiscoverSettings::installedPageCategorizeChanged, r, &DiscoverSettings::save);
++        connect(r, &DiscoverSettings::mobileOnlyChanged, r, &DiscoverSettings::save);
+         return r;
+     });
+     qmlRegisterAnonymousType<QQuickView>(uriApp, 1);
+diff --git a/discover/discoversettings.kcfg b/discover/discoversettings.kcfg
+index 6e76fc7..6a01ec2 100644
+--- a/discover/discoversettings.kcfg
++++ b/discover/discoversettings.kcfg
+@@ -5,5 +5,6 @@
+     <entry name="appsListPageSorting" type="Int"><default>ResourcesProxyModel::RatingCountRole</default></entry>
+     <entry name="installedPageSorting" type="Int"><default>ResourcesProxyModel::NameRole</default></entry>
+     <entry name="installedPageCategorize" type="Bool"><default>true</default></entry>
++    <entry name="mobileOnly" type="Bool"><default>true</default></entry>
+   </group>
+ </kcfg>
+diff --git a/discover/qml/ApplicationsListPage.qml b/discover/qml/ApplicationsListPage.qml
+index 16d2d61..6178aab 100644
+--- a/discover/qml/ApplicationsListPage.qml
++++ b/discover/qml/ApplicationsListPage.qml
+@@ -35,6 +35,14 @@ DiscoverPage {
+     property bool showRating: true
+     property bool showSize: false
+     property bool searchPage: false
++    // begonia: on a phone the catalogue lists only apps whose metadata says
++    // they fit a phone screen (AppStream display_length / touch); the
++    // "Phone apps only" action shows everything. Installed apps and updates
++    // are never hidden.
++    readonly property bool mobileFilterApplies: Kirigami.Settings.isMobile
++        && appsModel.stateFilter !== Discover.AbstractResource.Installed
++        && appsModel.stateFilter !== Discover.AbstractResource.Upgradeable
++        && appsModel.extending === "" && !appsModel.resourcesUrl.toString()
+ 
+     property bool canNavigate: true
+     readonly property alias subcategories: appsModel.subcategories
+@@ -98,6 +106,14 @@ DiscoverPage {
+     }
+ 
+     actions: [
++        Kirigami.Action {
++            visible: page.mobileFilterApplies
++            text: i18nc("@action:checkbox", "Phone apps only")
++            icon.name: "smartphone"
++            checkable: true
++            checked: DiscoverApp.DiscoverSettings.mobileOnly
++            onToggled: DiscoverApp.DiscoverSettings.mobileOnly = checked
++        },
+         Kirigami.Action {
+             text: i18n("Sort: %1", sortGroup.checkedAction.text)
+             icon.name: "view-sort"
+@@ -204,6 +220,7 @@ DiscoverPage {
+             sortRole: tempSortRole >= 0 ? tempSortRole : DiscoverApp.DiscoverSettings.appsListPageSorting
+             sortOrder: sortRole === Discover.ResourcesProxyModel.NameRole ? Qt.AscendingOrder : Qt.DescendingOrder
+             categorize: page.categorize
++            mobileOnly: page.mobileFilterApplies && DiscoverApp.DiscoverSettings.mobileOnly
+ 
+             onBusyChanged: {
+                 if (busy) {
+diff --git a/libdiscover/appstream/AppStreamUtils.cpp b/libdiscover/appstream/AppStreamUtils.cpp
+index 23f4bf2..beb0c28 100644
+--- a/libdiscover/appstream/AppStreamUtils.cpp
++++ b/libdiscover/appstream/AppStreamUtils.cpp
+@@ -11,6 +11,7 @@
+ #include <AppStreamQt/component.h>
+ #include <AppStreamQt/icon.h>
+ #include <AppStreamQt/pool.h>
++#include <AppStreamQt/relation.h>
+ #include <AppStreamQt/release.h>
+ #include <AppStreamQt/screenshot.h>
+ #include <AppStreamQt/spdx.h>
+@@ -274,3 +275,38 @@ QIcon AppStreamUtils::iconForComponent(const AppStream::Component &component, co
+ 
+     return ret;
+ }
++
++bool AppStreamUtils::isMobileFriendly(const AppStream::Component &component)
++{
++    constexpr int phoneEdge = 360;
++    bool fits = false;
++    const auto check = [&](const QList<AppStream::Relation> &relations, bool required) {
++        for (const auto &relation : relations) {
++            if (relation.itemKind() == AppStream::Relation::ItemKindControl) {
++                if (relation.valueControlKind() == AppStream::Relation::ControlKindTouch)
++                    fits = true;
++                continue;
++            }
++            if (relation.itemKind() != AppStream::Relation::ItemKindDisplayLength)
++                continue;
++            if (relation.displaySideKind() == AppStream::Relation::DisplaySideKindLongest)
++                continue;
++            const auto cmp = relation.compare();
++            if (cmp != AppStream::Relation::CompareGe && cmp != AppStream::Relation::CompareGt && cmp != AppStream::Relation::CompareUnknown)
++                continue;
++            const int px = relation.valuePx();
++            if (px <= 0)
++                continue;
++            if (px <= phoneEdge)
++                fits = true;
++            else if (required)
++                return false;
++        }
++        return true;
++    };
++    if (!check(component.requirements(), true))
++        return false;
++    check(component.recommends(), false);
++    check(component.supports(), false);
++    return fits;
++}
+diff --git a/libdiscover/appstream/AppStreamUtils.h b/libdiscover/appstream/AppStreamUtils.h
+index b8cee92..847ea4a 100644
+--- a/libdiscover/appstream/AppStreamUtils.h
++++ b/libdiscover/appstream/AppStreamUtils.h
+@@ -43,5 +43,10 @@ componentsByCategoriesTask(AppStream::ConcurrentPool *pool, const std::shared_pt
+ 
+ DISCOVERCOMMON_EXPORT bool kIconLoaderHasIcon(const QString &name);
+ 
++/// begonia: whether the metadata says the app fits a phone: a smallest
++/// display edge of 360 px or less in requires/recommends/supports, or touch
++/// control; an app that requires a larger display does not.
++DISCOVERCOMMON_EXPORT bool isMobileFriendly(const AppStream::Component &component);
++
+ DISCOVERCOMMON_EXPORT QIcon iconForComponent(const AppStream::Component &component, const QString &iconPath = {});
+ }
+diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkResource.cpp b/libdiscover/backends/AlpineApkBackend/AlpineApkResource.cpp
+index eaa6794..4b6bd77 100644
+--- a/libdiscover/backends/AlpineApkBackend/AlpineApkResource.cpp
++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkResource.cpp
+@@ -210,6 +210,11 @@ void AlpineApkResource::fetchScreenshots()
+     }
+ }
+ 
++bool AlpineApkResource::isMobileFriendly() const
++{
++    return hasAppStreamData() && AppStreamUtils::isMobileFriendly(m_appsC);
++}
++
+ QString AlpineApkResource::appstreamId() const
+ {
+     if (hasAppStreamData()) {
+diff --git a/libdiscover/backends/AlpineApkBackend/AlpineApkResource.h b/libdiscover/backends/AlpineApkBackend/AlpineApkResource.h
+index 9017fca..52ef39c 100644
+--- a/libdiscover/backends/AlpineApkBackend/AlpineApkResource.h
++++ b/libdiscover/backends/AlpineApkBackend/AlpineApkResource.h
+@@ -47,6 +47,7 @@ public:
+     void fetchChangelog() override;
+     void fetchScreenshots() override;
+     QString appstreamId() const override;
++    bool isMobileFriendly() const override;
+     QUrl url() const override;
+     QString author() const override;
+     QString sourceIcon() const override;
+diff --git a/libdiscover/backends/FlatpakBackend/FlatpakResource.cpp b/libdiscover/backends/FlatpakBackend/FlatpakResource.cpp
+index de69edd..cd78be3 100644
+--- a/libdiscover/backends/FlatpakBackend/FlatpakResource.cpp
++++ b/libdiscover/backends/FlatpakBackend/FlatpakResource.cpp
+@@ -122,6 +122,11 @@ QString FlatpakResource::availableVersion() const
+     return branch();
+ }
+ 
++bool FlatpakResource::isMobileFriendly() const
++{
++    return AppStreamUtils::isMobileFriendly(appdata());
++}
++
+ QString FlatpakResource::appstreamId() const
+ {
+     return m_id.id;
+diff --git a/libdiscover/backends/FlatpakBackend/FlatpakResource.h b/libdiscover/backends/FlatpakBackend/FlatpakResource.h
+index 7ed997a..46fe78e 100644
+--- a/libdiscover/backends/FlatpakBackend/FlatpakResource.h
++++ b/libdiscover/backends/FlatpakBackend/FlatpakResource.h
+@@ -105,6 +105,7 @@ public:
+     QList<PackageState> addonsInformation() override;
+     QString availableVersion() const override;
+     QString appstreamId() const override;
++    bool isMobileFriendly() const override;
+     QString arch() const;
+     QString branch() const;
+     bool canExecute() const override;
+diff --git a/libdiscover/resources/AbstractResource.h b/libdiscover/resources/AbstractResource.h
+index 11c2790..7e079d9 100644
+--- a/libdiscover/resources/AbstractResource.h
++++ b/libdiscover/resources/AbstractResource.h
+@@ -220,6 +220,13 @@ public:
+ 
+     virtual QString appstreamId() const;
+ 
++    /// begonia: the metadata says the app fits a phone screen (AppStream
++    /// display_length / touch control). Without metadata: false.
++    virtual bool isMobileFriendly() const
++    {
++        return false;
++    }
++
+     void addMetadata(const QLatin1StringView &key, const QJsonValue &value);
+     QJsonValue getMetadata(const QLatin1StringView &key);
+ 
+diff --git a/libdiscover/resources/AbstractResourcesBackend.cpp b/libdiscover/resources/AbstractResourcesBackend.cpp
+index 3ef8a4b..fcd459e 100644
+--- a/libdiscover/resources/AbstractResourcesBackend.cpp
++++ b/libdiscover/resources/AbstractResourcesBackend.cpp
+@@ -116,6 +116,10 @@ bool AbstractResourcesBackend::Filters::shouldFilter(AbstractResource *resource)
+         return false;
+     }
+ 
++    if (mobileOnly && !resource->isMobileFriendly()) {
++        return false;
++    }
++
+     if (!mimetype.isEmpty() && !resource->mimetypes().contains(mimetype)) {
+         return false;
+     }
+diff --git a/libdiscover/resources/AbstractResourcesBackend.h b/libdiscover/resources/AbstractResourcesBackend.h
+index 293472f..c61b322 100644
+--- a/libdiscover/resources/AbstractResourcesBackend.h
++++ b/libdiscover/resources/AbstractResourcesBackend.h
+@@ -153,6 +153,7 @@ public:
+         QString origin;
+         bool allBackends = false;
+         bool filterMinimumState = true;
++        bool mobileOnly = false; // begonia
+         AbstractResourcesBackend *backend = nullptr;
+ 
+         bool isEmpty() const
+diff --git a/libdiscover/resources/ResourcesProxyModel.cpp b/libdiscover/resources/ResourcesProxyModel.cpp
+index 103e16f..2b24f4a 100644
+--- a/libdiscover/resources/ResourcesProxyModel.cpp
++++ b/libdiscover/resources/ResourcesProxyModel.cpp
+@@ -495,6 +495,20 @@ bool ResourcesProxyModel::filterMinimumState() const
+     return m_filters.filterMinimumState;
+ }
+ 
++void ResourcesProxyModel::setMobileOnly(bool mobileOnly)
++{
++    if (mobileOnly != m_filters.mobileOnly) {
++        m_filters.mobileOnly = mobileOnly;
++        invalidateFilter();
++        Q_EMIT mobileOnlyChanged();
++    }
++}
++
++bool ResourcesProxyModel::mobileOnly() const
++{
++    return m_filters.mobileOnly;
++}
++
+ QUrl ResourcesProxyModel::resourcesUrl() const
+ {
+     return m_filters.resourceUrl;
+diff --git a/libdiscover/resources/ResourcesProxyModel.h b/libdiscover/resources/ResourcesProxyModel.h
+index 4a83305..3dc729d 100644
+--- a/libdiscover/resources/ResourcesProxyModel.h
++++ b/libdiscover/resources/ResourcesProxyModel.h
+@@ -55,6 +55,7 @@ class DISCOVERCOMMON_EXPORT ResourcesProxyModel : public QAbstractListModel, pub
+     Q_PROPERTY(QString originFilter READ originFilter WRITE setOriginFilter)
+     Q_PROPERTY(AbstractResource::State stateFilter READ stateFilter WRITE setStateFilter NOTIFY stateFilterChanged)
+     Q_PROPERTY(bool filterMinimumState READ filterMinimumState WRITE setFilterMinimumState NOTIFY filterMinimumStateChanged)
++    Q_PROPERTY(bool mobileOnly READ mobileOnly WRITE setMobileOnly NOTIFY mobileOnlyChanged)
+     Q_PROPERTY(QString mimeTypeFilter READ mimeTypeFilter WRITE setMimeTypeFilter)
+     Q_PROPERTY(AbstractResourcesBackend *backendFilter READ backendFilter WRITE setBackendFilter)
+     Q_PROPERTY(QString search READ lastSearch WRITE setSearch NOTIFY searchChanged)
+@@ -117,6 +118,8 @@ public:
+     }
+     void setFilterMinimumState(bool filterMinimumState);
+     bool filterMinimumState() const;
++    void setMobileOnly(bool mobileOnly);
++    bool mobileOnly() const;
+ 
+     std::shared_ptr<Category> filteredCategory() const;
+     QString filteredCategoryName() const;
+@@ -210,5 +213,6 @@ Q_SIGNALS:
+     void resourcesUrlChanged(const QUrl &url);
+     void countChanged();
+     void filterMinimumStateChanged(bool filterMinimumState);
++    void mobileOnlyChanged();
+     void categorizeChanged();
+ };
+diff --git a/po/ru/plasma-discover.po b/po/ru/plasma-discover.po
+index aa5f292..0f5f8b1 100644
+--- a/po/ru/plasma-discover.po
++++ b/po/ru/plasma-discover.po
+@@ -2388,3 +2388,9 @@ msgstr "Время последнего обновления неизвестн
+ 
+ #~ msgid "Sign in is required"
+ #~ msgstr "Необходимо выполнить вход"
++
++#: discover/qml/ApplicationsListPage.qml
++#, kde-format
++msgctxt "@action:checkbox"
++msgid "Phone apps only"
++msgstr "Только для телефона"
+-- 
+2.53.0
+

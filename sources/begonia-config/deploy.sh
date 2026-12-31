@@ -109,6 +109,8 @@ put 644 "$S/begonia-vpu/driver/dist/90-begonia-vpu.rules" /etc/udev/rules.d
 # chroot (/var/lib/begonia-npu/root: stock libraries from the backup, made by
 # begonia-vpu/npu/install.sh, not deployed here; not in the release yet)
 [ -n "$STAGE" ] || put 755 "$S/begonia-vpu/npu/dist/begonia-npu" /usr/bin
+# tflite_serve over a socket for programs (Neural Camera): socket-activated
+[ -n "$STAGE" ] || for u in begonia-npud.socket begonia-npud.service; do put 644 "$S/begonia-vpu/npu/dist/$u" /etc/systemd/system; done
 
 # Portrait mode of COSMIC Camera: the depth sensor (GC5035) streamed on the
 # second CAMSV block (module option camsv1=1, rootfs/etc/modprobe.d) beside
@@ -158,7 +160,7 @@ printf "%s\n" postmarketos-ui-plasma-mobile postmarketos-ui-plasma-mobile-system
 printf "%s\n" qt6-qtsensors >> "$T/packages"
 printf "%s\n" v4l-utils >> "$T/packages"	# ir-ctl for the IR remote
 [ -n "$STAGE" ] || printf "%s\n" py3-opencv >> "$T/packages"	# begonia-portrait (portrait mode)
-echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service begonia-vpud.service begonia-apn.timer begonia-fpcd.service" > "$T/units"
+echo "begonia-wmt.service begonia-wifi.service begonia-bt.service begonia-modem.service pstore-keep.service begonia-autosleep.service begonia-regdom.timer begonia-gnss.service begonia-ap-pmf.path begonia-import.service begonia-grow-root.service begonia-vpud.service begonia-apn.timer begonia-fpcd.service begonia-npud.socket" > "$T/units"
 printf "%s\n" begonia-waydroid-mpris.service > "$T/user-units"
 cp "$HERE/apply.sh" "$T/"
 if [ -n "$STAGE" ]; then

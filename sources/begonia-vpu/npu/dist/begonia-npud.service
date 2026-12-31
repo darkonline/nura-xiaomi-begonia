@@ -1,0 +1,16 @@
+[Unit]
+Description=Neural networks on the VPU for programs
+# tflite_serve (NeuroPilot chroot of begonia-npu) keeps the model loaded on
+# the VPU and on the CPU and answers on /run/begonia-npu/npu.sock; it exits
+# after a minute without clients, the socket starts it again.
+Requires=begonia-npud.socket
+After=begonia-npud.socket
+ConditionPathExists=/var/lib/begonia-npu/models/mobilenet_v1_1.0_224_quant.tflite
+
+[Service]
+Type=simple
+WorkingDirectory=/run/begonia-npu
+ExecStartPre=/bin/cp /var/lib/begonia-npu/models/mobilenet_v1_1.0_224_quant.tflite /run/begonia-npu/m.tflite
+ExecStart=/usr/bin/begonia-npu tflite_serve -t 60 m.tflite
+ExecStopPost=-/bin/rm -f /run/begonia-npu/m.tflite
+Nice=-5

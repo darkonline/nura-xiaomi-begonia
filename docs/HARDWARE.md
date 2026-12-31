@@ -1,8 +1,8 @@
-# Hardware status — 0.127.146
+# Hardware status — 0.129.148
 
 English · [Русский](HARDWARE.ru.md) · [Español](HARDWARE.es.md) · [Português (Brasil)](HARDWARE.pt-BR.md)
 
-Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. Status of the latest version, 0.127.146. “Since 0.120.136” and the like mark what changed after beta 0.109.128; each version’s changes are in the [changelog](../CHANGELOG.md).
+Legend: ✅ works · 🟡 partly works · ❌ does not work or not done · ⏳ not tested. Status of the latest version, 0.129.148. “Since 0.120.136” and the like mark what changed after beta 0.109.128; each version’s changes are in the [changelog](../CHANGELOG.md).
 
 Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/Russian variant, with MIUI 12.5 (Android 11) before installation. Other units may differ. Please report in Issues.
 
@@ -15,7 +15,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Buttons (MT6359 PMIC keys, MT6779 keypad), vibration motor | ✅ | |
 | CPU MediaTek Helio G90T (MT6785T): 2× Cortex-A76 + 6× Cortex-A55 — frequency scaling, idle | ✅ | 8 cores, frequency follows load; core idle (cpu-off) |
 | Thermal protection — LVTS (MT6785) | ✅ | 8 sensors, throttling from 75 °C, like stock. 20 min of full load on 8 cores while charging: cores held at 76–78 °C, battery at most 41 °C. Known issue in 0.109.128: after the first deep sleep the sensors stop reading, so throttling and the emergency shutdown work only until then — fixed in 0.120.136 |
-| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue in 0.109.128: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in 0.120.136 (the level returns to the measured charge). Since 0.120.136: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock. Since 0.121.140: on discharge the level falls at the real rate (it could fall up to twice as fast) |
+| Battery level — MT6359P fuel gauge | ✅ | Percentage, voltage, temperature. Stock battery profile. Known issue in 0.109.128: under a very heavy load (about 2.5 A) the shown level could fall to 0 % within minutes while the battery was half full — fixed in 0.120.136 (the level returns to the measured charge). Since 0.120.136: below 3.25 V the CPU and below 3.1 V the GPU are slowed down, as in stock. Since 0.121.140: on discharge the level falls at the real rate (it could fall up to twice as fast) Since 0.129.148: under load at about 20 % the level no longer slides to 1 % with the phone powering off (a low-voltage check read the voltage ten times too low; a charger stopped it). |
 | Charging — MediaTek MT6360 (charger, Type-C/PD) | ✅ | Currents from the stock device tree: PC port 0.5 A; wall/PD up to 2 A input, 1.8 A charge |
 | └ 18 W fast charging | ✅ | USB PD 9 V / 3 A: the contract and the second charger (Qualcomm SMB1351) work, with the stock current rules; the second charger stops as in stock (when the main charger's current falls to 0.75 A; above 80 % only the main charger). Measured on 0.126.145 with a 45 W PD charger: from 29 % the battery takes 3.3 A at 4.33 V ≈ 14.5 W (about 1 % a minute), ≈ 16 W from the charger (an estimate). PE+ (MediaTek Pump Express chargers) is not done. PD at boot: since 0.126.145 it agrees on 9 V (before, the phone sometimes stayed at 5 V) |
 | └ End-of-charge voltage | ✅ | 4.33 V — the lowest step of the stock rule (stock lowers 4.39 → 4.33 V as the battery wears; the cycle count of a used battery is unknown, so the gentlest step is used). Higher only with your own build |
@@ -59,7 +59,8 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Incoming SMS | ✅ | |
 | Mobile data | 🟡 | The data path works both ways. Full internet access is not tested: our SIM is roaming. The LTE APN is set automatically from the SIM, see [INSTALL](INSTALL.md#mobile-network) |
 | Calls | ⏳ | A call reaches the network (modem channel multiplexer, as in stock); a conversation is not tested |
-| Outgoing SMS, USSD | ⏳ | Not tested |
+| Outgoing SMS | ⏳ | Not tested |
+| USSD | ✅ since 0.129.148 | Balance requests and other codes from the Phone app (Plasma Dialer) and ModemManager |
 | SIM Toolkit (carrier menu) | ❌ | The modem sends no menu |
 | Modem restart after a crash | ✅ | Automatic, in seconds |
 
@@ -81,7 +82,7 @@ Everything below was tested on one phone: a Redmi Note 8 Pro (begonia), global/R
 | Ambient light — AMS TSL2591 | ✅ | Auto-brightness, switched by the “Auto brightness” quick settings tile (and, since 0.127.146, on the display settings page, which now fits the screen). Calibrated against a lux meter |
 | Proximity — Sensortek STK3332 (stk3310 driver) | ✅ | |
 | Magnetometer (compass) — AKM AK09918 | ✅ since 0.125.144 | System compass (iio-sensor-proxy with support for this sensor) and the “Compass” app. Since 0.125.144: checked against an iPhone — within about 5° in all four directions. The self-calibration needs 1–2 minutes of turning the phone every way (screen down too) with the Compass open and leaves out the points taken next to a magnet; the field strength is right (it read 1.5 times too strong). The heading is magnetic north. In 0.109.128 the heading can be far off (up to 150°): the self-calibration rejects the measurements |
-| Fingerprint reader — FPC (rear, capacitive) | ✅ since 0.126.145 | Enrolling a finger and unlocking the lock screen work (fprintd; a touch unlocks in 0.1–1.5 s), also after sleep. The reader does not wake a dark screen. The stock reader program is taken from the phone's own vendor partition on first boot |
+| Fingerprint reader — FPC (rear, capacitive) | ✅ since 0.126.145 | Enrolling a finger and unlocking the lock screen work (fprintd; a touch unlocks in 0.1–1.5 s), also after sleep. The reader does not wake a dark screen. The stock reader program is taken from the phone's own vendor partition on first boot Since 0.129.148 the lock screen keeps listening for the finger while it is shown (before, only for its first 30 s); not confirmed on screen yet. |
 
 ## Cameras
 
@@ -102,6 +103,6 @@ All cameras work through libcamera with software processing. The app is **COSMIC
 | Item | Status | Details |
 |---|---|---|
 | Hardware video decoding — MediaTek VCODEC | 🟡 | H.264, HEVC, VP8, VP9, MPEG-2, MPEG-4 and H.263 in GStreamer (`v4l2h264dec` and others); 1080p H.264/HEVC ≈ 100–130 fps, the output matches software decoding bit for bit. The codec logic is the stock closed daemon `vpud`, run in a chroot. Apps that draw through OpenGL get the MediaTek tiled frames converted on the GPU (our Mesa fix); the GNOME “Video Player” (Showtime) no longer crashes, its on-screen picture is not checked yet. Since 0.120.136: the decoder outputs plain NV12 by default, so ffmpeg (`h264_v4l2m2m` and others) works too, bit for bit; Xvid in MP4/AVI plays as MPEG-4. Since 0.127.146: Firefox decodes H.264, HEVC and VP9 in hardware (our ffmpeg package and the decoder's NV12 in one buffer), mpv apps such as PlasmaTube use the decoder (`v4l2m2m-copy`). In Firefox HEVC drops more frames than H.264 and VP9 (163 of ~720 over 25 s), and after the source of a playing video is switched, HEVC and VP9 fall back to the CPU |
-| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries. Since 0.123.142: neural networks run on it with MediaTek's own NeuroPilot libraries — TensorFlow Lite models (8-bit), MobileNet v1 in ≈ 16 ms with the same result as on the CPU — through the NPU tools in the sources; the libraries are not in the image, the tools take them from a backup of your phone. The VPU runs at 312 MHz (stock: up to 750 MHz) |
+| AI processor — MediaTek APU 2.0 (2× Cadence Vision P6) | 🟡 | The driver is in the kernel package: power on demand, the stock firmware (loaded by the bootloader) starts on both cores, `/dev/vpu` for the video group; the sample algorithm gives correct results in ≈ 0.85 ms (`vpuctl` in the sources). No apps use it; neural networks need MediaTek's closed libraries. Since 0.123.142: neural networks run on it with MediaTek's own NeuroPilot libraries — TensorFlow Lite models (8-bit), MobileNet v1 in ≈ 16 ms with the same result as on the CPU — through the NPU tools in the sources; the libraries are not in the image, the tools take them from a backup of your phone. Since 0.129.148 the VPU runs at 624 MHz (stock: up to 750 MHz): MobileNet v1 in ≈ 9 ms instead of ≈ 16 ms, the same results; the Neural Camera app (its own package) recognises objects in the camera picture live |
 | Android apps (Waydroid) | ✅ | Install separately (`sudo apk add waydroid`); GPU-accelerated |
 | Widevine L1, banking apps, games with anti-cheat | ❌ | Impossible without a certified TEE |

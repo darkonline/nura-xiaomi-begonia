@@ -1,0 +1,56 @@
+From ac1aa42afb589d626774752d6c2c53e3a861ca7e Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:57:32 +0400
+Subject: [PATCH] broadband-modem: USSD answer in a network-terminated reply,
+ space after the separator
+
+A MediaTek modem answers a balance request with
+'+CUSD: 2, "<UCS2 hex>", 72': the network closes the session and the
+answer comes in the same message. Return the text when it is there
+instead of 'USSD terminated by network', and skip the space after the
+separator, which made the hex string look like plain text.
+
+---
+ src/mm-broadband-modem.c | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index 4f267ec..c2d586c 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -6582,6 +6582,11 @@ decode_ussd_response (MMBroadbandModem *self,
+         return NULL;
+     }
+ 
++    /* Some modems (e.g. MediaTek) put a space after the separator:
++     * '+CUSD: 2, "...", 72' */
++    while (p[1] == ' ')
++        p++;
++
+     /* Assume the string is the next field, and strip quotes. While doing this,
+      * we also skip any other additional field we may have afterwards */
+     if (p[1] == '"') {
+@@ -6662,9 +6667,17 @@ cusd_process_string (MMBroadbandModem *self,
+         break;
+ 
+     case 2:
+-        /* Response to the user's request? */
+-        if (task)
+-            error = g_error_new (MM_CORE_ERROR, MM_CORE_ERROR_ABORTED, "USSD terminated by network");
++        /* Response to the user's request? The network may close the session
++         * and still carry the answer in the same message (a balance request,
++         * for instance): return it when there is one. */
++        if (task) {
++            if (strchr (str, ','))
++                converted = decode_ussd_response (self, str, NULL);
++            if (!converted || !converted[0]) {
++                g_clear_pointer (&converted, g_free);
++                error = g_error_new (MM_CORE_ERROR, MM_CORE_ERROR_ABORTED, "USSD terminated by network");
++            }
++        }
+         break;
+ 
+     case 4:
+-- 
+2.53.0
+

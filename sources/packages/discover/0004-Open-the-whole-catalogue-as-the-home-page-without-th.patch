@@ -1,0 +1,78 @@
+From f31ad0e9a288099d1c30773807bd79f61bebd12e Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:05:28 +0400
+Subject: [PATCH] Open the whole catalogue as the home page, without the
+ offline warning
+
+begonia: Home is the "All Applications" list (busy indicator while the
+backends load) instead of the featured/popular sections, and the
+"Discover is Offline" dialog is no longer shown at start.
+---
+ discover/qml/AllApplicationsPage.qml | 18 ++++++++++++++++++
+ discover/qml/DiscoverWindow.qml      |  5 +----
+ discover/resources.qrc               |  1 +
+ 3 files changed, 20 insertions(+), 4 deletions(-)
+ create mode 100644 discover/qml/AllApplicationsPage.qml
+
+diff --git a/discover/qml/AllApplicationsPage.qml b/discover/qml/AllApplicationsPage.qml
+new file mode 100644
+index 0000000..cd215ad
+--- /dev/null
++++ b/discover/qml/AllApplicationsPage.qml
+@@ -0,0 +1,18 @@
++/*
++ *   SPDX-License-Identifier: LGPL-2.0-or-later
++ */
++
++import QtQuick
++import org.kde.discover as Discover
++
++// begonia: the home page is the whole catalogue ("All Applications") instead
++// of the featured/popular sections; the list shows its busy indicator while
++// the backends are still loading.
++ApplicationsListPage {
++    id: page
++
++    objectName: "featured"
++    readonly property bool isHome: true
++
++    Component.onCompleted: page.model.filteredCategoryName = "All Applications"
++}
+diff --git a/discover/qml/DiscoverWindow.qml b/discover/qml/DiscoverWindow.qml
+index 30db1e6..39205ed 100644
+--- a/discover/qml/DiscoverWindow.qml
++++ b/discover/qml/DiscoverWindow.qml
+@@ -15,7 +15,7 @@ Kirigami.ApplicationWindow {
+ 
+     property string currentTopLevel
+ 
+-    readonly property string topBrowsingComp: "BrowsingPage.qml"
++    readonly property string topBrowsingComp: "AllApplicationsPage.qml"
+     readonly property string topInstalledComp: "InstalledPage.qml"
+     readonly property string topSearchComp: "SearchPage.qml"
+     readonly property string topUpdateComp: "UpdatesPage.qml"
+@@ -51,9 +51,6 @@ Kirigami.ApplicationWindow {
+             messagesSheet.addMessage(i18n("Running as <em>root</em> is discouraged and unnecessary."));
+         }
+ 
+-        if (NetworkInformation.reachability !== NetworkInformation.Reachability.Online) {
+-            connectionDialog.open();
+-        }
+     }
+ 
+     // This property is queried from C++, do not remove it
+diff --git a/discover/resources.qrc b/discover/resources.qrc
+index 4475a77..0fab0de 100644
+--- a/discover/resources.qrc
++++ b/discover/resources.qrc
+@@ -3,6 +3,7 @@
+  <qresource prefix="/qt/qml/org/kde/discover">
+     <file>qml/TopLevelPageData.qml</file>
+     <file>qml/ApplicationsListPage.qml</file>
++    <file>qml/AllApplicationsPage.qml</file>
+     <file>qml/ApplicationPage.qml</file>
+     <file>qml/ApplicationPageStickyHeader.qml</file>
+     <file>qml/ApplicationPageFullComponent.qml</file>
+-- 
+2.53.0
+

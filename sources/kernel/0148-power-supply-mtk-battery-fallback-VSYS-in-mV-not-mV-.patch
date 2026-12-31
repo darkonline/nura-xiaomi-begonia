@@ -1,0 +1,43 @@
+From 5a9a5092f87aa6de8cd5fd025bb999a96c82864d Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:47:23 +0400
+Subject: [PATCH 148/148] power: supply: mtk-battery: fallback VSYS in mV, not
+ mV/10
+
+begonia has no VSYS IIO channel and no mtk-master-charger, so
+bm_get_vsys() falls back to the gauge battery voltage. The gauge reports
+it in mV already (the same value set_shutdown_cond prints as lb), but
+the fallback divided it by 10. Once a voltage dip below VBAT2_DET
+(3.4 V, under load at ~20 %) armed LOW_BAT_VOLT, every sample of the
+30-sample average was ~350 instead of ~3500, the average fell below the
+3.0 V bound within seconds, and the gauge ramped ui_soc down 1 % per
+10 s to 0 and powered the phone off 40 s later, with 20 % of real
+charge left. Plugging a charger cancelled it and ui_soc jumped back.
+---
+ drivers/power/supply/mtk_battery_interface.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/mtk_battery_interface.c b/drivers/power/supply/mtk_battery_interface.c
+index f5d4556cc..d35aaab5f 100755
+--- a/drivers/power/supply/mtk_battery_interface.c
++++ b/drivers/power/supply/mtk_battery_interface.c
+@@ -156,14 +156,14 @@ int get_charger_vbat(struct mtk_battery_manager *bm)
+ 			ret = val.intval / 1000;
+ 		else {
+ 			ret = gauge_get_int_property(bm->gm1,
+-				GAUGE_PROP_BATTERY_VOLTAGE) / 10;
++				GAUGE_PROP_BATTERY_VOLTAGE);
+ 			pr_err("[%s] get POWER_SUPPLY_PROP_CHARGE_NOW fail\n", __func__);
+ 		}
+ 
+ 		power_supply_put(psy);
+ 	} else {
+ 		ret = gauge_get_int_property(bm->gm1,
+-			GAUGE_PROP_BATTERY_VOLTAGE) / 10;
++			GAUGE_PROP_BATTERY_VOLTAGE);
+ 		pr_err("[%s] get charger power supply fail\n", __func__);
+ 	}
+ 
+-- 
+2.53.0
+

@@ -19,10 +19,10 @@ Todavía no se ha enviado ningún cambio a los proyectos de origen.
 
 | Área | Nivel | Qué hace el cambio | Dónde |
 |---|---|---|---|
-| Batería y carga | Kernel | Indicador de carga de MediaTek del kernel Android; perfil e ID de batería de fábrica; corrientes de carga de fábrica, reglas de temperatura JEITA, USB PD 9 V y el segundo cargador (SMB1351) | parches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145 |
+| Batería y carga | Kernel | Indicador de carga de MediaTek del kernel Android; perfil e ID de batería de fábrica; corrientes de carga de fábrica, reglas de temperatura JEITA, USB PD 9 V y el segundo cargador (SMB1351) | parches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145, 0148 |
 | Alimentación, reloj, reinicio | Kernel | Apagado, reinicio a fastboot/recovery, almacenamiento en el reloj de tiempo real, el bus del PMIC | 0016, 0019, 0022, 0024, 0049, 0146 |
 | CPU, GPU, temperatura | Kernel | Sensores de temperatura y limitación (también tras la suspensión), reposo de la CPU, GPU limitada a los 806 MHz de fábrica, limitación con batería baja | 0018, 0020, 0023, 0066, 0132, 0136 |
-| Pantalla y táctil | Kernel | El firmware del táctil y la configuración del panel se eligen según el panel que indica el cargador de arranque (CSOT o Tianma) | 0137–0139 |
+| Pantalla y táctil | Kernel | El firmware del táctil y la configuración del panel se eligen según el panel que indica el cargador de arranque (CSOT o Tianma) | 0137–0139, 0147 |
 | Suspensión profunda | Kernel | Suspensión del sistema a través del controlador de energía de MediaTek (SPM), dominios de energía y relojes que deben seguir encendidos | 0034, 0055–0058, 0068, 0133 |
 | USB | Kernel | Modo dispositivo sin cable, USB tras la suspensión, host OTG tras la suspensión y al desconectar | 0059–0062, 0065, 0069, 0103–0105 |
 | Wi-Fi, Bluetooth, FM, GPS | Kernel + módulo del kernel | Memoria y pines para el chip de conectividad (árbol de dispositivos); los drivers de Wi-Fi, Bluetooth, FM y GPS de MediaTek portados a 6.16 | 0026, 0027, 0054, 0070, 0072, 0129, 0130; `sources/extmod` |
@@ -56,6 +56,7 @@ Los archivos de parche están en [`sources/kernel/`](../sources/kernel). Cada un
 - **0064** — tras el arranque, el nivel mostrado no se queda muy por detrás del real.
 - **0131** — el nivel mostrado vuelve al real tras una caída de tensión con carga alta (0.120.136).
 - **0140** — al descargarse, el nivel mostrado baja al ritmo del real; bajaba hasta el doble de rápido (un error de unidades en el algoritmo de MediaTek) (0.121.140).
+- **0148** — la comprobación de tensión baja del medidor de batería lee la tensión en mV (la dividía entre diez, así que una caída por debajo de 3,4 V con carga llevaba el nivel al 1 % y apagaba el teléfono).
 - **0145** — USB PD al arrancar: el teléfono responde primero a las ofertas del cargador y las publica en sysfs después del contrato; durante el arranque la publicación tardaba hasta 66 ms, el cargador reiniciaba el PD y el teléfono se quedaba en 5 V (0.126.145).
 - **0069** — el MT6360 apaga su detector de cargador tras la detección (si no, el PC perdía el teléfono tras cambiar el modo USB).
 - **0106–0111** — el segundo chip cargador Qualcomm SMB1351 en I2C8, USB PD 9 V / 3 A, reglas de fábrica para la carga en paralelo.
@@ -85,6 +86,7 @@ Los archivos de parche están en [`sources/kernel/`](../sources/kernel). Cada un
 
 - **0137, 0138** — el firmware de la pantalla táctil se elige según el panel que indica el cargador de arranque, CSOT o Tianma (0.121.140).
 - **0139** — la variante con panel Tianma: su secuencia de configuración del árbol mt6785-mainline de Dinolek, elegida de la misma forma, así que una sola imagen sirve para las dos variantes (0.121.140; táctil y pantalla comprobados después en un teléfono con Tianma por un tester del port de Cheip OS).
+- **0147** — la pantalla detiene la imagen que el cargador de arranque dejó en salida antes de que arranque el IOMMU (menos fallos de IOMMU al arrancar; el resto viene de otro bloque de la pantalla) y apaga las interrupciones de pantalla que dejó el cargador de arranque.
 
 ### Suspensión profunda
 
@@ -177,10 +179,11 @@ Se compilan junto con el paquete del kernel a partir de [`sources/extmod/`](../s
 | ffmpeg 9.1 | Biblioteca | Desde la 0.127.146: los decodificadores V4L2 entregan los fotogramas como DRM PRIME (parches de LibreELEC) con los desplazamientos de los planos de `data_offset`, y las marcas de tiempo se conservan cuando quien llama no fija una base de tiempo — H.264, HEVC y VP9 por hardware en Firefox |
 | libfprint | Biblioteca | Driver `begonia_fpc`: registro y comparación de huellas mediante el servicio `begonia-fpcd` |
 | libcamera | Biblioteca | CAMSV de MediaTek y los cinco sensores; autoenfoque por contraste; procesamiento en GPU de sensores de 10 bits y del formato empaquetado de MediaTek; ajuste de color y sombreado de lente de fábrica para la cámara principal; desde la 0.120.136: ajuste de fábrica para las cinco cámaras, autoenfoque en una zona elegida, reducción de ruido y nitidez en GPU, balance de blancos en cada fotograma |
-| ModemManager | Biblioteca | Complemento integrado para el módem CCCI de MediaTek (basado en el complemento de plinius-mainline): datos, modo de red, APN inicial de LTE |
+| ModemManager | Biblioteca | Complemento integrado para el módem CCCI de MediaTek (basado en el complemento de plinius-mainline): datos, modo de red, APN inicial de LTE Desde la 0.129.148: USSD. |
 | iio-sensor-proxy | Biblioteca | Brújula a partir del magnetómetro en bruto (AK09918); desde la 0.125.144: la calibración se guarda bajo el nodo del árbol de dispositivos y se comprueba con el campo terrestre, sin los giros más rápidos ni los puntos cerca de un imán |
-| Discover | Entorno | Back end de paquetes de Alpine más rápido; categorías de aplicaciones; los enlaces `appstream://` abren el paquete correcto |
+| Discover | Entorno | Back end de paquetes de Alpine más rápido; categorías de aplicaciones; los enlaces `appstream://` abren el paquete correcto Desde la 0.129.148: se abre en el catálogo completo; por defecto solo aplicaciones para teléfono (longitud de pantalla y control táctil de AppStream), un interruptor las muestra todas. |
 | plasma-mobile | Entorno | La pantalla de bloqueo comprueba el PIN tras su último dígito, una vez conocida su longitud (el PIN en sí no se guarda); desde la 0.125.144.1: un icono de auriculares en la barra de estado mientras el sonido va a unos auriculares (el conector, Bluetooth, USB) |
+| KWin 6.8 | Entorno | Desde la 0.129.148: el bloqueo de rotación se mantiene al volver a encender la pantalla (se aplica la primera lectura de orientación tras volver a suscribirse al sensor) |
 | kscreen 6.8 | Entorno | Desde la 0.127.146: la página de ajustes de pantalla cabe en la pantalla de un teléfono (los formularios ponen sus etiquetas encima de los campos) |
 | plasma-keyboard | Entorno | La tecla de idioma pasa al siguiente idioma; sugerencias de palabras en ruso e inglés |
 | hunspell-ru | SO | Diccionario ruso para las sugerencias de palabras |

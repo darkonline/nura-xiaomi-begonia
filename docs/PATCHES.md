@@ -19,10 +19,10 @@ None of the changes has been submitted upstream yet.
 
 | Area | Level | What the change does | Where |
 |---|---|---|---|
-| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145 |
+| Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145, 0148 |
 | Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049, 0146 |
 | CPU, GPU, thermal | Kernel | Temperature sensors and throttling (also after sleep), CPU idle, GPU capped at the stock 806 MHz, low battery throttling | 0018, 0020, 0023, 0066, 0132, 0136 |
-| Display and touch | Kernel | The touch firmware and the panel setup chosen by the panel the bootloader reports (CSOT or Tianma) | 0137–0139 |
+| Display and touch | Kernel | The touch firmware and the panel setup chosen by the panel the bootloader reports (CSOT or Tianma) | 0137–0139, 0147 |
 | Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068, 0133 |
 | USB | Kernel | Device mode without a cable, USB after sleep, OTG host after sleep and on unplug | 0059–0062, 0065, 0069, 0103–0105 |
 | Wi-Fi, Bluetooth, FM, GPS | Kernel + kernel module | Memory and pins for the connectivity chip (device tree); MediaTek's Wi-Fi, Bluetooth, FM and GPS drivers ported to 6.16 | 0026, 0027, 0054, 0070, 0072, 0129, 0130; `sources/extmod` |
@@ -56,6 +56,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0064** — the shown level does not lag far behind the real one after boot.
 - **0131** — the shown level returns to the real one after a voltage dip under heavy load (0.120.136).
 - **0140** — on discharge the shown level falls at the rate of the real one; it fell up to twice as fast (a unit error in MediaTek's algorithm) (0.121.140).
+- **0148** — the fuel gauge's low-voltage check reads the voltage in mV (it divided it by ten, so a dip below 3.4 V under load slid the level to 1 % and powered the phone off).
 - **0145** — USB PD at boot: the phone answers the charger's offers first and publishes them in sysfs after the contract; during boot publishing took up to 66 ms, the charger reset PD and the phone stayed at 5 V (0.126.145).
 - **0069** — the MT6360 turns its charger detector off after detection (otherwise the PC lost the phone after USB mode changes).
 - **0106–0111** — the second charger chip Qualcomm SMB1351 on I2C8, USB PD 9 V / 3 A, stock rules for parallel charging.
@@ -85,6 +86,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 
 - **0137, 0138** — the touchscreen firmware is chosen by the panel the bootloader reports, CSOT or Tianma (0.121.140).
 - **0139** — the Tianma panel variant: its setup sequence from the mt6785-mainline tree by Dinolek, chosen the same way, so one image serves both variants (0.121.140; touch and display later checked on a Tianma phone by a tester of the Cheip OS port).
+- **0147** — the display stops the picture the bootloader left scanning out before the IOMMU starts (fewer IOMMU faults at boot; the rest come from another display block), and switches the bootloader's display interrupts off.
 
 ### Deep sleep
 
@@ -177,10 +179,11 @@ They are built together with the kernel package from [`sources/extmod/`](../sour
 | ffmpeg 9.1 | Library | Since 0.127.146: V4L2 decoders hand frames over as DRM PRIME (LibreELEC patches) with the plane offsets from `data_offset`, and timestamps kept when the caller sets no time base — hardware H.264, HEVC and VP9 in Firefox |
 | libfprint | Library | `begonia_fpc` driver: fingerprint enrolment and matching through the `begonia-fpcd` service |
 | libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera; since 0.120.136: stock tuning for all five cameras, autofocus on a chosen area, GPU noise reduction and sharpening, white balance on every frame |
-| ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
+| ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN Since 0.129.148: USSD. |
 | iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918); since 0.125.144: the calibration is kept under the device-tree node and checked against the Earth's field, without the fastest flips and the points next to a magnet |
-| Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
+| Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package Since 0.129.148: opens on the whole catalogue; only phone apps by default (AppStream display length and touch support), a switch shows all. |
 | plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored); since 0.125.144.1: a headphones icon in the status bar while the sound goes to headphones (the jack, Bluetooth, USB) |
+| KWin 6.8 | DE | Since 0.129.148: the rotation lock holds when the screen comes back on (the first orientation reading after the sensor is subscribed again is applied) |
 | kscreen 6.8 | DE | Since 0.127.146: the display settings page fits a phone screen (the forms collapse their labels above the fields) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |

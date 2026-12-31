@@ -3,7 +3,7 @@ maintainer="Dinolek <git@dinolek.me>"
 _flavor="postmarketos-mediatek-mt6785"
 pkgname=linux-$_flavor
 pkgver=6.16.4
-pkgrel=127
+pkgrel=129
 pkgdesc="Mainline kernel fork for MT6785"
 arch="aarch64"
 _carch="arm64"
@@ -31,7 +31,7 @@ _config="config-$_flavor.$arch"
 # Out-of-tree modules (Wi-Fi/BT connectivity, CCCI modem, TFA98xx amplifier,
 # MediaTek video decoder for the stock vpud),
 # made by ~/src/begonia-extmod/assemble.sh
-_extmod="begonia-extmod-20261230"
+_extmod="begonia-extmod-20270101"
 source="
 	$url/-/archive/$_tag/linux-$_tag.tar.gz
 	$_config
@@ -181,6 +181,8 @@ source="
 	0144-iio-magnetometer-ak8975-AK09918-has-no-fuse-ROM.patch
 	0145-usb-typec-tcpm-register-the-source-caps-of-a-sink-partner-after-the-negotiation.patch
 	0146-rtc-mt6397-MT6359-power-off-from-the-prepare-handler.patch
+	0147-drm-mediatek-ovl-stop-the-bootloader-s-scanout-on-MT.patch
+	0148-power-supply-mtk-battery-fallback-VSYS-in-mV-not-mV-.patch
 	$_extmod.tar.xz
 "
 builddir="$srcdir/linux-$_tag"
@@ -221,7 +223,7 @@ package() {
 
 sha512sums="
 d65e1b9fb3950b6535bbe8b901809f2ff790f52adadb3f0a6e1bb48c0b39949ef49e08bd9e5ba9f5f632a0ad1cd18abba5d8316d33ad1ebc887fce59a0a94489  linux-6.16.4-r0.tar.gz
-ed8ca386d8705b8ad8b484f6f8fd9086d02cbeae4e49146ca5f2df44022fc4ab229370ef437c68977c5d28590ef57fa0a15692abeb52e4a2d1b7f6fe17d4e714  config-postmarketos-mediatek-mt6785.aarch64
+b4cbf61e86885f7bc05654f7ffd501caec1f9c18221fd7d5cea9d4b004da2d87ef52737a0239ead037b087b30073d39806521b16cb96dba57eaf2c569a710e69  config-postmarketos-mediatek-mt6785.aarch64
 220ea9ce49e3ac063801fdad5733825bccc36c092993efbe07da4bbfd6ce74f54a94488b3718c1a0273e4ca677a6056f61759a419e9a5e0f6cd2db21ed2b2634  0001-iio-adc-mt6359-auxadc-Apply-realbits-mask-to-all.patch
 1cc17ea9303d2e7af54919976c54fe7147cfd9aac561560ce0d35ca19621c75365eef90e7dd558cb5d107016a4bf5450abc5c9fb7e78db2371ee0535e212ecaf  0002-iio-adc-mt6359-auxadc-Switch-to-IIO_CHAN_INFO_PROCES.patch
 ad24ddf829c3e5056e02e37be904a6d45c50720a2d2a796b9e7b093d8a525a9126c105edc8e2056929bcec09048a080aff7884483043ba1052f6090bb6fb86b7  0003-power-supply-mtk-battery-Import-from-downstream.patch
@@ -368,5 +370,7 @@ f9c5ed98298e3407f59a4c3635667df61ff77c829d84c01fb2e430a85175a98561707d8cb84b2ec8
 13c6c963e96dd0bef2952c19e538ffa08bb7003a2098963d5131656668ad7bb6ba22aa0a72f700d714412df876586e87f845fb6820d348612d7d1e568e589a30  0144-iio-magnetometer-ak8975-AK09918-has-no-fuse-ROM.patch
 9d5814d74ebe915badc2ec5bb32eaa1aa6388237261e20437a038e5087cf5fbebb1bd7f7cda900a031784b354ce7c2b6aa0e68f0c90c1bb1893a421953db1113  0145-usb-typec-tcpm-register-the-source-caps-of-a-sink-partner-after-the-negotiation.patch
 ac8bc4145752eb86ba3ed0fdd242f9a8d62091e2766d288f26f9b2fe07fab68703cffeddedea2041eab08405bd248d471500f875f647855d44c97cb8c0f8d3a9  0146-rtc-mt6397-MT6359-power-off-from-the-prepare-handler.patch
-5a44d87eb93c6659350e5645d4b68e6fb3ef8e45a8525c5d8b841bcc7fc92465cd8b5808475ddaccff2f33c26ac2b633384eba9b8d906bdb7b74e606b6dc2419  begonia-extmod-20261230.tar.xz
+5dd9acaac8c12b6cf60d41c6fc1ba8596f61ee03cccf51b93d4d3682bbbf1045881b0c536dc6c09d87bdca827bbee86b316cf17c7ec7af77048d508f127c7103  0147-drm-mediatek-ovl-stop-the-bootloader-s-scanout-on-MT.patch
+d7ccfe08afc8ecbed8131c2ca97954217f8de833abf19abb490dac1fcd540c5d1b8da0c91eb9d492a9fb8075c14f022b337af36ec3cd05315754187ce8a0a21c  0148-power-supply-mtk-battery-fallback-VSYS-in-mV-not-mV-.patch
+f43d1ab6ed06ab68c38b290ff7715ea134bde1ce97f53a41da815b8f1f6aa76671621feda7359c25634eac23cc2f17f33704f1ccbc94811337bc743a2f10b650  begonia-extmod-20270101.tar.xz
 "

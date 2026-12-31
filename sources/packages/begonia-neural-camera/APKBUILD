@@ -1,0 +1,51 @@
+# Maintainer: Begonia Beta <begonia@example.org>
+# Neural Camera for the Xiaomi Redmi Note 8 Pro (begonia): a Kirigami (Qt
+# Quick) application: the camera viewfinder (PipeWire) recognised by MobileNet
+# on the VPU or the CPU through begonia-npud (tflite_serve of begonia-npu).
+# Source: npu/app/ of the begonia-vpu repository.
+pkgname=begonia-neural-camera
+pkgver=1.0.0
+pkgrel=2
+pkgdesc="Neural Camera: a neural network on the VPU of the Xiaomi Redmi Note 8 Pro (begonia)"
+url="https://github.com/darkonline/nura-xiaomi-begonia"
+arch="aarch64"
+license="GPL-2.0-only"
+depends="
+	gst-plugin-pipewire
+	gst-plugins-base
+	kirigami
+	kirigami-addons
+	qt6-qtmultimedia
+	"
+makedepends="
+	cmake
+	extra-cmake-modules
+	gettext
+	gst-plugins-base-dev
+	gstreamer-dev
+	kcolorscheme-dev
+	kconfig-dev
+	kcoreaddons-dev
+	ki18n-dev
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	qt6-qtmultimedia-dev
+	samurai
+	"
+source="$pkgname-$pkgver.tar.gz"
+options="!check"
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=None \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DBUILD_TESTING=OFF
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+sha512sums="
+b5f198d6b5af08a6e5b082d790b5f5867b4cf88cad30207e1c82c94532ca80d5482514ccc67052a053409c242f3cf1191fff5280bb4ea5af61a725ebd47c902b  begonia-neural-camera-1.0.0.tar.gz
+"

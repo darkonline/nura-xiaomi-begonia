@@ -1,0 +1,88 @@
+From f1e1fd66aa96f65b0e9e5adf7985404ca3d6f65a Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:25:07 +0400
+Subject: [PATCH] utils/orientationsensor: keep the last reading while a new
+ subscription is fetched
+
+When the screen is turned off, auto-rotation is inactive and the orientation
+sensor subscription is dropped. When it comes back on, a new subscription is
+created whose reading is Undefined until the AccelerometerOrientation property
+has been fetched, and subscribe() reported that Undefined right away. The queued
+applySensorChanges() then set the output to its manual transform, so the screen
+briefly flipped to a stale stored rotation, and if the fetched reading equalled
+the last known one, no readingReceived followed and the output stayed in the
+manual transform until the device was physically rotated away and back.
+
+Keep the last known reading while the new subscription is fetched, and always
+report the subscription's first real reading, so the configuration is applied
+again with the current orientation.
+---
+ src/utils/orientationsensor.cpp | 20 +++++++++++++++-----
+ src/utils/orientationsensor.h   |  3 ++-
+ 2 files changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/src/utils/orientationsensor.cpp b/src/utils/orientationsensor.cpp
+index fe4cbb5..37ca0c0 100644
+--- a/src/utils/orientationsensor.cpp
++++ b/src/utils/orientationsensor.cpp
+@@ -208,11 +208,21 @@ void OrientationSensor::subscribe()
+     }
+ 
+     m_subscription = std::make_unique<OrientationSensorSubscription>();
++    // A new subscription starts as Undefined until the property is fetched. Keep the
++    // last known reading meanwhile: reporting Undefined makes the output fall back to
++    // its manual transform (a stale, possibly rotated one) every time the screen comes
++    // back on, and if the fetched reading then equals the last known one nothing
++    // re-applies the configuration, so the screen stays in the manual transform.
++    // Instead, the first real reading of the subscription is always reported.
++    m_resync = true;
+     connect(m_subscription.get(), &OrientationSensorSubscription::readingChanged, this, [this]() {
+-        updateOrientation(m_subscription->reading());
++        const AccelerometerOrientation reading = m_subscription->reading();
++        const bool force = m_resync && reading != AccelerometerOrientation::Undefined;
++        if (force) {
++            m_resync = false;
++        }
++        updateOrientation(reading, force);
+     });
+-
+-    updateOrientation(m_subscription->reading());
+ }
+ 
+ void OrientationSensor::unsubscribe()
+@@ -228,9 +238,9 @@ void OrientationSensor::updateAvailable(bool available)
+     }
+ }
+ 
+-void OrientationSensor::updateOrientation(AccelerometerOrientation value)
++void OrientationSensor::updateOrientation(AccelerometerOrientation value, bool force)
+ {
+-    if (m_orientation != value) {
++    if (m_orientation != value || force) {
+         m_orientation = value;
+         Q_EMIT readingReceived();
+     }
+diff --git a/src/utils/orientationsensor.h b/src/utils/orientationsensor.h
+index 17967f5..3af6044 100644
+--- a/src/utils/orientationsensor.h
++++ b/src/utils/orientationsensor.h
+@@ -55,7 +55,7 @@ private:
+     void onPropertiesChanged(const QString &interfaceName, const QVariantMap &properties);
+ 
+     void updateAvailable(bool available);
+-    void updateOrientation(AccelerometerOrientation orientation);
++    void updateOrientation(AccelerometerOrientation orientation, bool force = false);
+ 
+     bool m_available = false;
+     bool m_enabled = false;
+@@ -64,6 +64,7 @@ private:
+     std::unique_ptr<OrgFreedesktopDBusPropertiesInterface> m_properties;
+     std::unique_ptr<OrientationSensorSubscription> m_subscription;
+     AccelerometerOrientation m_orientation = AccelerometerOrientation::Undefined;
++    bool m_resync = false;
+ };
+ 
+ } // namespace KWin
+-- 
+2.53.0
+

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Neural Camera
+Name[ru]=Нейрокамера
+Comment=What the camera sees, recognised by the AI processor
+Comment[ru]=Что видит камера — распознаёт нейропроцессор
+Exec=begonia-neural-camera
+Icon=org.begonia.NeuralCamera
+Categories=Graphics;Photography;Science;ArtificialIntelligence;
+Keywords=neural;network;AI;VPU;NPU;camera;recognition;
+Keywords[ru]=нейросеть;нейропроцессор;ИИ;VPU;NPU;камера;распознавание;
+X-KDE-FormFactor=handset;tablet;desktop;

@@ -41,7 +41,9 @@ The previous release is 0.105.124 (25 December 2026). The level in brackets tell
 - FM radio under PipeWire: after a while the sound slows down and turns into noise. Fixed in 0.125.144.1: a new FM app plays through its own PipeWire source (checked by ear).
 - Fingerprint: enrolling a finger stopped after the first touch, so unlocking could not be used. Fixed in 0.126.145.
 - Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Fixed in 0.126.145.
-- Firefox (0.127.146): HEVC drops more frames than H.264 and VP9; when a page switches the source of a playing video, HEVC and VP9 are decoded by the CPU. Not fixed yet.
+- Firefox (0.127.146): HEVC drops more frames than H.264 and VP9; when a page switches the source of a playing video, HEVC and VP9 are decoded by the CPU. Fixed in 0.129.148 for HEVC (18 of 735 frames); switching the source — a Firefox issue, not fixed.
+- Under load at about 20 % the battery level could slide to 1 % within minutes and the phone power off (a low-voltage check read the voltage ten times too low); a charger stopped it. Fixed in 0.129.148.
+- Fingerprint: the lock screen listened for the finger only during its first 30 s. Fixed in 0.129.148 (not confirmed on screen yet).
 
 ## Still not working
 

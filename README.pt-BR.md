@@ -25,7 +25,7 @@ Uma build não oficial do [postmarketOS](https://postmarketos.org) (Nura) para o
 
 ✅ funciona · 🟡 em parte · ❌ não funciona · ⏳ não testado · **🟡 → ✅ 0.120.136** — em parte na beta 0.109.128, funciona desde a versão indicada (código-fonte, ainda sem imagens). O que «em parte» quer dizer, item por item: **[Estado do hardware](docs/HARDWARE.pt-BR.md)**.
 
-Depois da beta 0.109.128 (ainda sem imagens): o microfone de fones Bluetooth (HFP), a proteção térmica após a suspensão profunda, fotos de 16 MP e foco por toque — 0.120.136; a variante de painel Tianma — 0.121.140; redes neurais no processador de IA — 0.123.142; o modo retrato — 0.124.143; a bússola — 0.125.144; o rádio FM com um novo app — 0.125.144.1; desbloqueio por digital e USB PD na inicialização — 0.126.145; H.264, HEVC e VP9 por hardware no Firefox, apps baseados no mpv, fotos de 64 MP, desligamento com o carregador conectado, configurações de tela que cabem na tela — 0.127.146. Cada versão em detalhe: **[Registro de mudanças](CHANGELOG.pt-BR.md)**.
+Depois da beta 0.109.128 (ainda sem imagens): o microfone de fones Bluetooth (HFP), a proteção térmica após a suspensão profunda, fotos de 16 MP e foco por toque — 0.120.136; a variante de painel Tianma — 0.121.140; redes neurais no processador de IA — 0.123.142; o modo retrato — 0.124.143; a bússola — 0.125.144; o rádio FM com um novo app — 0.125.144.1; desbloqueio por digital e USB PD na inicialização — 0.126.145; H.264, HEVC e VP9 por hardware no Firefox, apps baseados no mpv, fotos de 64 MP, desligamento com o carregador conectado, configurações de tela que cabem na tela — 0.127.146; USSD, o app Neural Camera, uma trava de rotação que se mantém quando a tela volta, apps para celular primeiro no Discover, o processador de IA duas vezes mais rápido — 0.129.148. Cada versão em detalhe: **[Registro de mudanças](CHANGELOG.pt-BR.md)**.
 
 **[O que nossos patches mudam](docs/PATCHES.pt-BR.md)** · **[Novidades desde a 0.105.124](docs/WHATS-NEW.pt-BR.md)**
 
@@ -52,9 +52,9 @@ Como funcionam e onde está o código: **[Wi-Fi, Bluetooth e rádio FM](docs/WIF
 | `sources/begonia-audio/` | ALSA UCM para a placa de som |
 | `sources/begonia-fp/` | Serviço de impressão digital (roda o app confiável FPC original) e o driver do libfprint |
 | `sources/begonia-vcodec/` | Serviço de decodificação de vídeo por hardware (o `vpud` original em um chroot) |
-| `sources/begonia-vpu/` | Processador de IA: ferramentas da VPU e da NPU (redes neurais, fora da imagem) |
+| `sources/begonia-vpu/` | Processador de IA: ferramentas da VPU e da NPU (redes neurais, fora da imagem) e o app Neural Camera |
 | `sources/begonia-camera/` | Modo retrato do COSMIC Camera e a opção do módulo para 64 MP (fora da imagem) |
-| `sources/packages/` | Nossas versões de pacotes do Nura/Alpine: ModemManager, libcamera, COSMIC Camera, Mesa, ffmpeg, libfprint, iio-sensor-proxy (bússola), Discover, Plasma Mobile, kscreen, o app de rádio FM e outros |
+| `sources/packages/` | Nossas versões de pacotes do Nura/Alpine: ModemManager, libcamera, COSMIC Camera, Mesa, ffmpeg, libfprint, iio-sensor-proxy (bússola), Discover, Plasma Mobile, kscreen, KWin, o app de rádio FM, o app Neural Camera e outros |
 
 O que cada caminho contém e como compilar: [sources/README.md](sources/README.md) (em inglês).
 

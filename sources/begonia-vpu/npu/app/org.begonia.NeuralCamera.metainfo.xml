@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>org.begonia.NeuralCamera</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only</project_license>
+  <name>Neural Camera</name>
+  <name xml:lang="ru">Нейрокамера</name>
+  <summary>What the camera sees, recognised by the AI processor</summary>
+  <summary xml:lang="ru">Что видит камера — распознаёт нейропроцессор</summary>
+  <description>
+    <p>The viewfinder of the phone camera with the answer of a neural network (MobileNet, 1000 kinds of objects) running on the VPU of the MediaTek Helio G90T, or on the CPU to compare the speed.</p>
+    <p xml:lang="ru">Видоискатель камеры телефона и ответ нейросети (MobileNet, 1000 видов предметов), которая работает на нейропроцессоре VPU MediaTek Helio G90T или, для сравнения скорости, на ЦП.</p>
+  </description>
+  <developer id="org.begonia">
+    <name>Kreata Media</name>
+  </developer>
+  <url type="homepage">https://github.com/darkonline/nura-xiaomi-begonia</url>
+  <launchable type="desktop-id">org.begonia.NeuralCamera.desktop</launchable>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-31"/>
+  </releases>
+</component>

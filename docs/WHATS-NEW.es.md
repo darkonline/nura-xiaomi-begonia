@@ -41,7 +41,9 @@ La versión anterior es la 0.105.124 (25 de diciembre de 2026). El nivel entre c
 - Radio FM con PipeWire: al cabo de un rato el sonido se ralentiza y se convierte en ruido. Corregido en la 0.125.144.1: una nueva aplicación de FM reproduce a través de su propia fuente de PipeWire (comprobado de oído).
 - Huella dactilar: el registro de un dedo se detenía tras el primer toque, así que no se podía usar el desbloqueo. Corregido en la 0.126.145.
 - A veces el cargador USB PD no acuerda 9 V al arrancar y el teléfono carga a 5 V. Corregido en la 0.126.145.
-- Firefox (0.127.146): HEVC pierde más fotogramas que H.264 y VP9; cuando una página cambia la fuente de un vídeo en reproducción, HEVC y VP9 se decodifican por CPU. Aún sin corregir.
+- Firefox (0.127.146): HEVC pierde más fotogramas que H.264 y VP9; cuando una página cambia la fuente de un vídeo en reproducción, HEVC y VP9 se decodifican por CPU. HEVC corregido en la 0.129.148 (18 de 735 fotogramas); el cambio de fuente es un problema de Firefox, sin corregir.
+- Con carga, hacia el 20 %, el nivel de batería podía bajar al 1 % en minutos y el teléfono apagarse (una comprobación de tensión baja leía la tensión diez veces menor); un cargador lo detenía. Corregido en la 0.129.148.
+- Huella: la pantalla de bloqueo escuchaba el dedo solo durante sus primeros 30 s. Corregido en la 0.129.148 (aún sin confirmar en pantalla).
 
 ## Todavía no funciona
 

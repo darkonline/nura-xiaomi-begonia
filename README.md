@@ -25,7 +25,7 @@ An unofficial [postmarketOS](https://postmarketos.org) (Nura) build for the **Re
 
 ✅ works · 🟡 partly · ❌ not working · ⏳ not tested · **🟡 → ✅ 0.120.136** — partly in beta 0.109.128, works since the version shown (sources, no images yet). What “partly” means, item by item: **[Hardware status](docs/HARDWARE.md)**.
 
-After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144; FM radio with a new app — 0.125.144.1; fingerprint unlock and USB PD at boot — 0.126.145; hardware H.264, HEVC and VP9 in Firefox, mpv apps, 64 MP photos, power-off with a charger attached, display settings that fit the screen — 0.127.146. Each version in full: **[Changelog](CHANGELOG.md)**.
+After beta 0.109.128 (no images yet): the Bluetooth headset microphone (HFP), thermal protection after deep sleep, 16 MP photos and tap to focus — 0.120.136; the Tianma panel variant — 0.121.140; neural networks on the AI processor — 0.123.142; the portrait mode — 0.124.143; the compass — 0.125.144; FM radio with a new app — 0.125.144.1; fingerprint unlock and USB PD at boot — 0.126.145; hardware H.264, HEVC and VP9 in Firefox, mpv apps, 64 MP photos, power-off with a charger attached, display settings that fit the screen — 0.127.146; USSD, the Neural Camera app, a rotation lock that holds when the screen comes back, phone apps first in Discover, the AI processor twice as fast — 0.129.148. Each version in full: **[Changelog](CHANGELOG.md)**.
 
 **[What our patches change](docs/PATCHES.md)** · **[What’s new since 0.105.124](docs/WHATS-NEW.md)**
 
@@ -52,9 +52,9 @@ How they work and where the sources are: **[Wi-Fi, Bluetooth and FM radio](docs/
 | `sources/begonia-audio/` | ALSA UCM for the sound card |
 | `sources/begonia-fp/` | Fingerprint service (runs the stock FPC trusted app) and the libfprint driver |
 | `sources/begonia-vcodec/` | Hardware video decoding service (the stock `vpud` in a chroot) |
-| `sources/begonia-vpu/` | AI processor: VPU tools and the NPU tools (neural networks, not in the image) |
+| `sources/begonia-vpu/` | AI processor: VPU tools, the NPU tools (neural networks, not in the image) and the Neural Camera app |
 | `sources/begonia-camera/` | Portrait mode of COSMIC Camera and the 64 MP module option (not in the image) |
-| `sources/packages/` | Our versions of Nura/Alpine packages: ModemManager, libcamera, COSMIC Camera, Mesa, ffmpeg, libfprint, iio-sensor-proxy (compass), Discover, Plasma Mobile, kscreen, the FM radio app and others |
+| `sources/packages/` | Our versions of Nura/Alpine packages: ModemManager, libcamera, COSMIC Camera, Mesa, ffmpeg, libfprint, iio-sensor-proxy (compass), Discover, Plasma Mobile, kscreen, KWin, the FM radio app, the Neural Camera app and others |
 
 What each path holds and how to build it: [sources/README.md](sources/README.md).
 

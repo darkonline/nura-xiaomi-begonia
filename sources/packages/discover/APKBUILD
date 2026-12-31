@@ -3,7 +3,7 @@
 maintainer="team/kde <bribbers@disroot.org>"
 pkgname=discover
 pkgver=6.8.4
-pkgrel=54
+pkgrel=55
 options="!check" # tests need a display
 pkgdesc="KDE Plasma resources management GUI"
 url="https://userbase.kde.org/Discover"
@@ -78,6 +78,8 @@ source="https://download.kde.org/$_rel/plasma/$pkgver/discover-$pkgver.tar.xz
 	0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
 	0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
 	0003-DiscoverWindow-close-the-offline-warning-once-the-ne.patch
+	0004-Open-the-whole-catalogue-as-the-home-page-without-th.patch
+	0005-Phone-apps-only-filter-the-catalogue-by-AppStream-di.patch
 	alpineapk-backend-categories.xml
 	"
 
@@ -161,5 +163,7 @@ sha512sums="
 26b33e8a08b109f8a469b522a940022331e878133210616c132bdc32174521fdc05f92d436ed874f8ff767ba7f6d6c682ce7946c71088893af3c36e4d6980df9  0001-AlpineApkBackend-index-AppStream-components-by-packa.patch
 437ff6d1ec5c0f691492f27ff71a7189aaec6c6f902dffac2d8da30af746218052ac112252b7ac668760842b59708c21de0b26189463152c766a1ed1bd8fbf30  0002-AlpineApkBackend-resolve-appstream-URLs-by-AppStream.patch
 8d809cba5c3f1ad3e481bacc3b097361431ed3b1c365d27d0c1f0bdb1afde3e080378833a36e8d511d7bbd98ca6380b55aca7dee0ac6867781a2f6efec810c0d  0003-DiscoverWindow-close-the-offline-warning-once-the-ne.patch
+04f95218c2ca0a62c30101e252a7eaccf9b485b46b1d7e4d47d21227255abcd4c0db2e8caaecea6701bacb5da3a8de9f3b03dc1756efdcd9d237f8b068f43cc4  0004-Open-the-whole-catalogue-as-the-home-page-without-th.patch
+15306e3f3a3f1e2bb4e33dc0ae205263991f0e3909b698b9f148474b1ae9d026b0d6b525441f5af5796edefaffd9a42379637c2338fe50a06fac297e34bd8709  0005-Phone-apps-only-filter-the-catalogue-by-AppStream-di.patch
 cfdb6ebdf167ab5371e90ae46f1eb0378afa14b3e33696a59d854e205da5daeb5ae141454765011c54b2f90b3dda54287f5d188c4b4bca386889c20a6f27bb5b  alpineapk-backend-categories.xml
 "
