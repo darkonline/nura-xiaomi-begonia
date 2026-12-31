@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+# MediaTek GNSS daemon mnld (stock blob in a chroot) and the NMEA socket for
+# GeoClue — from begonia-gps/dist/begonia-mnld.service and begonia-gnss.service
+description="MediaTek GNSS (mnld + NMEA socket)"
+
+depend() {
+	need begonia-wmt
+}
+
+start() {
+	[ -x /var/lib/begonia-gps/root/vendor/bin/mnld ] || { eerror "no mnld chroot (begonia-import)"; return 1; }
+	ebegin "Starting mnld and the NMEA socket"
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/begonia-mnld.pid \
+		--exec /usr/lib/begonia-gps/begonia-mnld.sh &&
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/begonia-gnss.pid \
+		--exec /usr/bin/python3 -- /usr/lib/begonia-gps/begonia-gnssd.py
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping GNSS"
+	start-stop-daemon --stop --pidfile /run/begonia-gnss.pid --retry TERM/5/KILL/2
+	start-stop-daemon --stop --pidfile /run/begonia-mnld.pid --retry TERM/5/KILL/2
+	eend 0
+}

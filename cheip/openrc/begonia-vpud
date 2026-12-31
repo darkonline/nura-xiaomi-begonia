@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# MediaTek video decoder daemon vpud (stock blob in a chroot) —
+# from begonia-vcodec/dist/begonia-vpud.service
+description="MediaTek video decoder daemon vpud"
+command=/usr/lib/begonia-vpud/begonia-vpud.sh
+command_background=yes
+pidfile=/run/begonia-vpud.pid
+supervisor=supervise-daemon
+respawn_delay=3
+
+depend() {
+	after modules
+}
+
+start_pre() {
+	[ -x /var/lib/begonia-vpud/root/vendor/bin/vpud ] || { eerror "no vpud chroot (begonia-import)"; return 1; }
+	[ -e /sys/firmware/devicetree/base/soc/vcu@16000000 ] || { eerror "no vcu node in the device tree"; return 1; }
+}

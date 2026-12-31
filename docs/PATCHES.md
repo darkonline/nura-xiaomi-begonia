@@ -20,7 +20,7 @@ None of the changes has been submitted upstream yet.
 | Area | Level | What the change does | Where |
 |---|---|---|---|
 | Battery and charging | Kernel | MediaTek fuel gauge from the Android kernel; stock battery profile and battery ID; stock charging currents, JEITA temperature rules, USB PD 9 V and the second charger (SMB1351) | patches 0001–0004, 0007–0015, 0017, 0021, 0025, 0028–0030, 0035, 0039, 0064, 0069, 0106–0111, 0113, 0120–0123, 0131, 0140, 0145 |
-| Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049 |
+| Power, clock, reboot | Kernel | Power off, reboot to fastboot/recovery, real-time clock storage, the PMIC bus | 0016, 0019, 0022, 0024, 0049, 0146 |
 | CPU, GPU, thermal | Kernel | Temperature sensors and throttling (also after sleep), CPU idle, GPU capped at the stock 806 MHz, low battery throttling | 0018, 0020, 0023, 0066, 0132, 0136 |
 | Display and touch | Kernel | The touch firmware and the panel setup chosen by the panel the bootloader reports (CSOT or Tianma) | 0137–0139 |
 | Deep sleep | Kernel | System suspend through MediaTek's power controller (SPM), power domains and clocks that must stay on | 0034, 0055–0058, 0068, 0133 |
@@ -67,6 +67,7 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 - **0016** — the real-time clock exposes its spare registers (used by the fuel gauge).
 - **0019** — the PMIC in the device tree.
 - **0022** — power off through the PMIC, as in stock.
+- **0146** — power off in the order of the vendor MT6785 kernel: the PMIC and RTC registers are written in process context (they were written with interrupts off, where the PMIC bus may not sleep), then the kernel waits and resets the phone if the PMIC stays on — with a charger attached the phone comes back to the charging screen, as on stock (0.127.146; checked with and without a charger).
 - **0024** — `reboot bootloader` and `reboot recovery` set the flags the bootloader reads.
 - **0049** — the PMIC bus turns its CRC check off after a CRC error, as in stock (otherwise an interrupt storm).
 
@@ -166,22 +167,24 @@ The patch files are in [`sources/kernel/`](../sources/kernel). Each one is a sin
 
 ## Kernel modules built outside the tree
 
-They are built together with the kernel package from [`sources/extmod/`](../sources/extmod): MediaTek Wi-Fi (gen4m), Bluetooth, FM radio, GPS and their common layer (WMT, BTIF); the CCCI modem driver; the NXP TFA98xx amplifier driver; the MediaTek video decoder with its helpers; the VPU (AI processor) driver. They are ports of MediaTek's GPL Android drivers to Linux 6.16, with our fixes (power management, sleep, hotspot, regulatory domains, linear video output).
+They are built together with the kernel package from [`sources/extmod/`](../sources/extmod): MediaTek Wi-Fi (gen4m), Bluetooth, FM radio, GPS and their common layer (WMT, BTIF); the CCCI modem driver; the NXP TFA98xx amplifier driver; the MediaTek video decoder with its helpers; the VPU (AI processor) driver. They are ports of MediaTek's GPL Android drivers to Linux 6.16, with our fixes (power management, sleep, hotspot, regulatory domains, linear video output; since 0.127.146 also NV12 in one buffer for Firefox).
 
 ## Other projects' packages we change
 
 | Package | Level | Our change |
 |---|---|---|
 | Mesa 26.3 | Library | Panfrost: MediaTek tiled video frames are converted correctly (no crash, right picture) |
+| ffmpeg 9.1 | Library | Since 0.127.146: V4L2 decoders hand frames over as DRM PRIME (LibreELEC patches) with the plane offsets from `data_offset`, and timestamps kept when the caller sets no time base — hardware H.264, HEVC and VP9 in Firefox |
 | libfprint | Library | `begonia_fpc` driver: fingerprint enrolment and matching through the `begonia-fpcd` service |
 | libcamera | Library | MediaTek CAMSV and the five sensors; contrast autofocus; GPU processing of 10-bit sensors and of the MediaTek packed format; stock colour and lens shading tuning for the main camera; since 0.120.136: stock tuning for all five cameras, autofocus on a chosen area, GPU noise reduction and sharpening, white balance on every frame |
 | ModemManager | Library | Built-in plugin for the MediaTek CCCI modem (based on the plugin from plinius-mainline): data, network mode, initial LTE APN |
 | iio-sensor-proxy | Library | Compass from the raw magnetometer (AK09918); since 0.125.144: the calibration is kept under the device-tree node and checked against the Earth's field, without the fastest flips and the points next to a magnet |
 | Discover | DE | Faster Alpine package backend; app categories; `appstream://` links open the right package |
 | plasma-mobile | DE | The lock screen checks the PIN after its last digit, once its length is known (the PIN itself is not stored); since 0.125.144.1: a headphones icon in the status bar while the sound goes to headphones (the jack, Bluetooth, USB) |
+| kscreen 6.8 | DE | Since 0.127.146: the display settings page fits a phone screen (the forms collapse their labels above the fields) |
 | plasma-keyboard | DE | The language key switches to the next language; word suggestions in Russian and English |
 | hunspell-ru | OS | Russian dictionary for word suggestions |
-| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; since 0.120.136: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU; since 0.121.140: the live-photo buffer stops while the screen is locked; since 0.124.143: the Portrait button (background blur by the depth camera, `sources/begonia-camera`) |
+| COSMIC Camera | App | “0.5 · 1× · 2” lens buttons, auto-macro, the depth and macro cameras in the camera list; RAW at the photo size; since 0.120.136: horizon level, tap to focus, exposure by swiping, photos from the MediaTek packed RAW processed on the GPU; since 0.121.140: the live-photo buffer stops while the screen is locked; since 0.124.143: the Portrait button (background blur by the depth camera, `sources/begonia-camera`); since 0.127.146: 64 MP photos (the “64 MP” button; the sensor switches to the full mode for the shot only) |
 
 ## Our own components
 

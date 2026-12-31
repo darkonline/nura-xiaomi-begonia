@@ -1,0 +1,144 @@
+From 4b09aa9a1d8765ff8d0c13549579ea3ba6b4c73c Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:46:40 +0400
+Subject: [PATCH] rtc: mt6397: MT6359 power-off from the prepare handler, as
+ the vendor kernel
+
+The MT6359 power-off handler cleared PWRHOLD through the pwrap regmap
+from the atomic SYS_OFF_MODE_POWER_OFF handler. pwrap reads sleep, which
+gave an RCU warning in atomic context, and with a charger attached the
+PMIC stays on, so the phone hung until the watchdog reset it.
+
+Do it as the vendor MT6785 kernel does (mtk_rtc_hal.c
+hal_rtc_bbpu_pwdn(), mt6358-misc.c mt_power_off()):
+- in the power-off prepare handler (process context): note whether a
+  charger is attached (CHR_CON0 RGS_CHRDET), "clear lpsd" in the RTC
+  (BBPU = KEY | CLR | PWREN, AL_MASK = DOW, wait for CLR, BBPU |= KEY |
+  RELOAD), then clear PWRHOLD;
+- in the power-off handler: wait 100 ms with a charger, else 1.1 s, and
+  reset the SoC (LK then starts its charging mode).
+
+The 32K export switch (RTC_CON F32KOB) and the shutdown delay (TMA key,
+SDN_DLY_ENB) of the vendor sequence are left out: the first is not
+restored at boot by this driver, and the MT6359 TMA key is not confirmed
+by the begonia stock source.
+
+Reported-by: vicentolabs (GitHub, Cheip OS port)
+---
+ drivers/rtc/rtc-mt6397.c | 79 +++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 69 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+index 6a26579c2..4ccb0dbb6 100644
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -29,27 +29,81 @@ static const struct reg_field mtk_rtc_spare_reg_fields[SPARE_RG_MAX] = {
+ };
+ 
+ /*
+- * MT6359(P) power-off as done by the vendor kernel (mt6358-core.c,
+- * mt6358_power_off): drop the PMIC power-hold bit, which makes the PMIC
+- * cut all supplies. PSCI SYSTEM_OFF in the begonia (MT6785) TF-A leaves
+- * the PMIC powered, so the phone ends up hung half-on.
++ * MT6359 power-off as done by the vendor kernel for MT6785
++ * (drivers/misc/mediatek/rtc/mt6358/mtk_rtc_hal.c hal_rtc_bbpu_pwdn() and
++ * drivers/mfd/mt6358-misc.c mt_power_off()): "clear lpsd" in the RTC, then
++ * drop the PMIC power-hold bit, which makes the PMIC cut all supplies.
++ * PSCI SYSTEM_OFF in the begonia (MT6785) TF-A leaves the PMIC powered, so
++ * the phone ends up hung half-on.
++ *
++ * The PMIC is behind the pwrap regmap, which sleeps, so the register writes
++ * run in the power-off prepare handler (process context). The power-off
++ * handler itself runs with interrupts off and only waits. With a charger
++ * attached the PMIC stays on; the vendor kernel then resets the SoC and LK
++ * starts its charging mode, and so do we.
+  */
+ #define MT6359_PPCCTL0		0x0a08
+ #define MT6359_RG_PWRHOLD	BIT(0)
++#define MT6359_CHR_CON0		0x0a88
++#define MT6359_RGS_CHRDET	BIT(0)
+ 
+-static int mt6359_do_pwroff(struct sys_off_data *data)
++#define RTC_BBPU_PWREN		BIT(0)
++#define RTC_BBPU_CLR		BIT(1)
++#define RTC_BBPU_RELOAD		BIT(5)
++
++static int mtk_rtc_write_trigger(struct mt6397_rtc *rtc);
++
++static bool mt6359_pwroff_charger;
++
++static int mt6359_pwroff_prepare(struct sys_off_data *data)
+ {
+ 	struct mt6397_rtc *rtc = data->cb_data;
++	u32 val = 0;
+ 	int ret;
+ 
++	if (!regmap_read(rtc->regmap, MT6359_CHR_CON0, &val))
++		mt6359_pwroff_charger = val & MT6359_RGS_CHRDET;
++
++	mutex_lock(&rtc->lock);
++	/* lpsd: clear the spare/alarm power-on state, keep the alarm power-on */
++	ret = regmap_write(rtc->regmap, rtc->addr_base + RTC_BBPU,
++			   RTC_BBPU_KEY | RTC_BBPU_CLR | RTC_BBPU_PWREN);
++	if (!ret)
++		ret = regmap_write(rtc->regmap, rtc->addr_base + RTC_AL_MASK,
++				   RTC_AL_MASK_DOW);
++	if (!ret)
++		ret = mtk_rtc_write_trigger(rtc);
++	if (!ret)
++		ret = regmap_read_poll_timeout(rtc->regmap,
++					       rtc->addr_base + RTC_BBPU, val,
++					       !(val & RTC_BBPU_CLR),
++					       MTK_RTC_POLL_DELAY_US, 500000);
++	if (!ret)
++		ret = regmap_update_bits(rtc->regmap, rtc->addr_base + RTC_BBPU,
++					 RTC_BBPU_KEY | RTC_BBPU_RELOAD,
++					 RTC_BBPU_KEY | RTC_BBPU_RELOAD);
++	if (!ret)
++		ret = mtk_rtc_write_trigger(rtc);
++	mutex_unlock(&rtc->lock);
++	if (ret)
++		pr_err("mt6397-rtc: RTC power-down sequence failed: %d\n", ret);
++
++	pr_info("mt6397-rtc: dropping PMIC power-hold%s\n",
++		mt6359_pwroff_charger ? " (charger attached)" : "");
+ 	ret = regmap_update_bits(rtc->regmap, MT6359_PPCCTL0,
+ 				 MT6359_RG_PWRHOLD, 0);
+ 	if (ret)
+ 		pr_err("mt6397-rtc: failed to clear PWRHOLD: %d\n", ret);
+ 
+-	/* Wait until system down, otherwise fall back to the next handler */
+-	mdelay(1000);
+-	pr_err("mt6397-rtc: PMIC power-off did not take effect\n");
++	return NOTIFY_DONE;
++}
++
++static int mt6359_do_pwroff(struct sys_off_data *data)
++{
++	/* As the vendor mt_power_off(): 100 ms with a charger, else ~1 s */
++	mdelay(mt6359_pwroff_charger ? 100 : 1100);
++	pr_emerg("mt6397-rtc: PMIC is still on, resetting\n");
++	emergency_restart();
+ 
+ 	return NOTIFY_DONE;
+ }
+@@ -461,9 +515,14 @@ static int mtk_rtc_probe(struct platform_device *pdev)
+ 
+ 	if (mt6397_chip->chip_id == MT6359_CHIP_ID) {
+ 		ret = devm_register_sys_off_handler(&pdev->dev,
+-						    SYS_OFF_MODE_POWER_OFF,
++						    SYS_OFF_MODE_POWER_OFF_PREPARE,
+ 						    SYS_OFF_PRIO_HIGH,
+-						    mt6359_do_pwroff, rtc);
++						    mt6359_pwroff_prepare, rtc);
++		if (!ret)
++			ret = devm_register_sys_off_handler(&pdev->dev,
++							    SYS_OFF_MODE_POWER_OFF,
++							    SYS_OFF_PRIO_HIGH,
++							    mt6359_do_pwroff, rtc);
+ 		if (ret)
+ 			dev_err(&pdev->dev,
+ 				"failed to register power-off handler: %d\n",
+-- 
+2.53.0
+

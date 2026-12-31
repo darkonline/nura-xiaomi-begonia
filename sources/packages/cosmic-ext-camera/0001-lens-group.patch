@@ -1,5 +1,5 @@
 diff --git a/i18n/en/camera.ftl b/i18n/en/camera.ftl
-index 21c5c8e..da52a1e 100644
+index 21c5c8e..9f06a71 100644
 --- a/i18n/en/camera.ftl
 +++ b/i18n/en/camera.ftl
 @@ -26,6 +26,8 @@ toggle-flash-on = FLASH ON
@@ -11,8 +11,16 @@ index 21c5c8e..da52a1e 100644
  toggle-hdr-on = HDR ON
  toggle-hdr-off = HDR OFF
  
+@@ -827,3 +829,7 @@ metainfo-caption-settings = Advanced settings
+ 
+ insights-frame-copy-time = Frame buffer copy time
+ insights-preview-delivery-drops = Camera preview drops
++
++# begonia: top-bar chip of the full-resolution photo mode, after the number
++# of megapixels ("64 MP").
++megapixels-short = MP
 diff --git a/i18n/ru/camera.ftl b/i18n/ru/camera.ftl
-index 22326cb..b64b69d 100644
+index 22326cb..5ec6324 100644
 --- a/i18n/ru/camera.ftl
 +++ b/i18n/ru/camera.ftl
 @@ -255,6 +255,8 @@ settings-motion-photo-description = Непрерывно буферизируе
@@ -24,6 +32,14 @@ index 22326cb..b64b69d 100644
  toggle-hdr-on = HDR ВКЛ
  toggle-hdr-off = HDR ВЫКЛ
  insights-frame-size-decoded = Размер кадра
+@@ -331,3 +333,7 @@ metainfo-caption-filters = Выбор фильтра
+ metainfo-caption-recording = Процесс записи видео
+ insights-frame-copy-time = Время копирования кадра
+ insights-preview-delivery-drops = Потери кадров в предпросмотре
++
++# begonia: top-bar chip of the full-resolution photo mode, after the number
++# of megapixels ("64 MP").
++megapixels-short = Мп
 diff --git a/resources/button_icons/portrait-off.svg b/resources/button_icons/portrait-off.svg
 new file mode 100644
 index 0000000..9db9541
@@ -86,10 +102,21 @@ index f8d22db..ba25269 100644
              std::sync::atomic::AtomicBool::new(false);
          crate::startup::milestone_once("first_frame_updated_in_ui", &FIRST_FRAME);
 diff --git a/src/app/handlers/capture.rs b/src/app/handlers/capture.rs
-index 4a68f6b..e849384 100644
+index 4a68f6b..e159a14 100644
 --- a/src/app/handlers/capture.rs
 +++ b/src/app/handlers/capture.rs
-@@ -190,6 +190,10 @@ impl AppModel {
+@@ -58,6 +58,10 @@ async fn run_photo_save(
+     .map_err(|error| format!("Photo save task failed: {error}"))?
+ }
+ 
++/// begonia: a 64 MP still waits for the sensor switch and the exposure
++/// (camera restart ~1 s, up to 24 frames at 15 fps)
++const FULL_RES_STILL_TIMEOUT_S: u64 = 10;
++
+ impl AppModel {
+     /// Acquisition and bounded processing admission shared by every photo shutter.
+     /// Processing jobs alone do not lock acquisition while a slot remains.
+@@ -190,6 +194,10 @@ impl AppModel {
          if self.hdr_override_disabled {
              return false;
          }
@@ -100,7 +127,60 @@ index 4a68f6b..e849384 100644
  
          match self.config.burst_mode_setting {
              BurstModeSetting::Off => false,
-@@ -470,6 +474,14 @@ impl AppModel {
+@@ -271,6 +279,29 @@ impl AppModel {
+             info!("No frame available for the requested capture zoom");
+             return Task::none();
+         }
++        // begonia: a 64 MP still switches the sensor for this one shot (no
++        // Motion Photo or HDR+ burst: there is no viewfinder in that mode)
++        if self.full_res_on()
++            && self.full_res_still.is_none()
++            && self.is_current_camera_multistream()
++            && !self.current_frame_is_file_source
++            && let Some(full) = self.full_res_format()
++        {
++            let capture_id = self.next_photo_id.max(1);
++            self.next_photo_id = capture_id + 1;
++            info!(format = %full, "begonia: full-resolution still, switching the sensor");
++            crate::backends::camera::libcamera::native::user_controls::set_fullres_hold(true);
++            self.full_res_still = Some((self.active_format.replace(full.clone()), full));
++            self.hardware_photo_id = Some(capture_id);
++            let task = self.capture_photo_from_raw_stream(
++                capture_id,
++                std::time::Duration::from_secs(FULL_RES_STILL_TIMEOUT_S),
++            );
++            return Task::batch([
++                task,
++                Self::delay_task(60_000, Message::PhotoEncodingWatchdog(capture_id)),
++            ]);
++        }
+         if self.motion_photo_enabled()
+             && matches!(
+                 self.config.photo_output_format,
+@@ -303,7 +334,8 @@ impl AppModel {
+         // Skip when file source is active — there is no capture thread to provide raw frames.
+         if self.is_current_camera_multistream() && !self.current_frame_is_file_source {
+             self.hardware_photo_id = Some(capture_id);
+-            let task = self.capture_photo_from_raw_stream(capture_id);
++            let task = self
++                .capture_photo_from_raw_stream(capture_id, std::time::Duration::from_secs(2));
+             return Task::batch([
+                 task,
+                 Self::delay_task(60_000, Message::PhotoEncodingWatchdog(capture_id)),
+@@ -424,7 +456,11 @@ impl AppModel {
+     ///
+     /// Requests a full-resolution raw frame from the dedicated raw stream,
+     /// which bypasses the ISP and captures at the sensor's native resolution.
+-    fn capture_photo_from_raw_stream(&mut self, capture_id: u64) -> Task<cosmic::Action<Message>> {
++    fn capture_photo_from_raw_stream(
++        &mut self,
++        capture_id: u64,
++        still_timeout: std::time::Duration,
++    ) -> Task<cosmic::Action<Message>> {
+         info!("Capturing photo from raw stream (multistream mode)...");
+         self.is_capturing = true;
+ 
+@@ -470,13 +506,34 @@ impl AppModel {
          let raw_save_dir = save_dir.clone();
          let raw_camera_metadata = camera_metadata.clone();
          let processing_gate = Arc::clone(&self.photo_processing_gate.0);
@@ -115,9 +195,10 @@ index 4a68f6b..e849384 100644
          let save_task = Task::run(
              async_stream::stream! {
                  // Acquisition must not wait for processing or hold the UI shutter
-@@ -477,6 +489,19 @@ impl AppModel {
+                 // lock through GPU work and file encoding (including fallback).
                  let frame = wait_for_still_frame(
-                     still_request, std::time::Duration::from_secs(2),
+-                    still_request, std::time::Duration::from_secs(2),
++                    still_request, still_timeout,
                  ).await.ok_or_else(|| "Timeout waiting for raw frame from still stream".to_string());
 +                // at once: the depth helper keeps under a second of frames
 +                let portrait_depth = match (&frame, portrait) {
@@ -135,7 +216,7 @@ index 4a68f6b..e849384 100644
                  yield Message::PhotoCaptureAcquired(capture_id);
                  let result = run_photo_save(processing_gate, capture_with_preview_fallback(
                      move || async move {
-@@ -533,6 +558,25 @@ impl AppModel {
+@@ -533,6 +590,25 @@ impl AppModel {
                              zoom_level,
                              ..raw_photo_config
                          };
@@ -161,7 +242,7 @@ index 4a68f6b..e849384 100644
                          let mut pipeline =
                              PhotoPipeline::with_config(config, encoding_format, EncodingQuality::High);
                          pipeline.set_photo_session(raw_photo_session);
-@@ -606,7 +650,21 @@ impl AppModel {
+@@ -606,7 +682,21 @@ impl AppModel {
                              .map(|p| p.display().to_string())
                      },
                  )).await;
@@ -184,7 +265,7 @@ index 4a68f6b..e849384 100644
              },
              cosmic::Action::App,
          );
-@@ -1279,6 +1337,9 @@ impl AppModel {
+@@ -1279,6 +1369,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -194,7 +275,7 @@ index 4a68f6b..e849384 100644
          // Multiplicative zoom: each step is ~2% magnification change,
          // so it feels consistent at any zoom level.
          let new_zoom = (self.zoom_level * 1.02).min(10.0);
-@@ -1295,6 +1356,9 @@ impl AppModel {
+@@ -1295,6 +1388,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -204,7 +285,7 @@ index 4a68f6b..e849384 100644
          // Multiplicative zoom: each step is ~2% magnification change.
          let new_zoom = (self.zoom_level / 1.02).max(1.0);
          if (new_zoom - self.zoom_level).abs() > 0.001 {
-@@ -1314,6 +1378,9 @@ impl AppModel {
+@@ -1314,6 +1410,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -214,7 +295,7 @@ index 4a68f6b..e849384 100644
          let from = self.current_zoom_level();
          if (from - 1.0).abs() <= 0.001 {
              return Task::none();
-@@ -1337,6 +1404,9 @@ impl AppModel {
+@@ -1337,6 +1436,9 @@ impl AppModel {
          if self.burst_mode.is_collecting_frames() {
              return Task::none();
          }
@@ -224,6 +305,101 @@ index 4a68f6b..e849384 100644
          let new_zoom = level.clamp(1.0, 10.0);
          if (new_zoom - self.zoom_level).abs() > 0.001 {
              self.zoom_level = new_zoom;
+@@ -1350,6 +1452,15 @@ impl AppModel {
+         &mut self,
+         id: u64,
+     ) -> Task<cosmic::Action<Message>> {
++        // begonia: the 64 MP frame is here (or did not come): back to the
++        // viewfinder mode, unless the camera or mode was changed meanwhile
++        if let Some((restore, full)) = self.full_res_still.take() {
++            crate::backends::camera::libcamera::native::user_controls::set_fullres_hold(false);
++            if self.active_format.as_ref() == Some(&full) {
++                info!("begonia: full-resolution still taken, back to the viewfinder mode");
++                self.active_format = restore;
++            }
++        }
+         // Stale/duplicate acquisition cannot release a newer RAW/HDR shutter
+         // or steal its Motion Photo clip.
+         if self.hardware_photo_id != Some(id) || self.photo_jobs.contains_key(&id) {
+diff --git a/src/app/handlers/format.rs b/src/app/handlers/format.rs
+index 97a45f2..bffc9de 100644
+--- a/src/app/handlers/format.rs
++++ b/src/app/handlers/format.rs
+@@ -339,6 +339,74 @@ impl AppModel {
+         Task::none()
+     }
+ 
++    /// begonia: photo widths of a sensor with a separate full-resolution
++    /// mode (S5KGW1: 4640 four-pixel-sum, 9280 full 64 MP at 15 fps): the
++    /// largest raw width and the raw width of half of it. The format picker
++    /// is hidden in Photo mode, so this is the only way to the full mode.
++    pub(crate) fn full_res_widths(&self) -> Option<(u32, u32)> {
++        if self.mode != CameraMode::Photo {
++            return None;
++        }
++        let raw = |w: u32| {
++            self.available_formats
++                .iter()
++                .any(|f| f.width == w && f.pixel_format.starts_with("Bayer"))
++        };
++        let full = self
++            .available_formats
++            .iter()
++            .filter(|f| f.pixel_format.starts_with("Bayer"))
++            .map(|f| f.width)
++            .max()?;
++        (full >= 8000 && raw(full / 2)).then_some((full / 2, full))
++    }
++
++    /// begonia: photos are taken in the full resolution
++    pub(crate) fn full_res_on(&self) -> bool {
++        self.config.full_res_photo && self.full_res_widths().is_some()
++    }
++
++    /// begonia: the raw format of the given width, the pixel format of the
++    /// active one preferred
++    fn bayer_format_of_width(&self, width: u32) -> Option<crate::backends::camera::types::CameraFormat> {
++        let current_pf = self.active_format.as_ref().map(|f| f.pixel_format.clone());
++        self.available_formats
++            .iter()
++            .filter(|f| f.width == width && f.pixel_format.starts_with("Bayer"))
++            .max_by_key(|f| Some(&f.pixel_format) == current_pf.as_ref())
++            .cloned()
++    }
++
++    /// begonia: the full-resolution format for one still
++    pub(crate) fn full_res_format(&self) -> Option<crate::backends::camera::types::CameraFormat> {
++        let (_, full) = self.full_res_widths()?;
++        self.bayer_format_of_width(full)
++    }
++
++    /// The viewfinder never runs in the full mode: at 64 MP the CAMSV DMA
++    /// overruns once the UI renders as well (no memory bandwidth request
++    /// without DVFSRC). The chip only marks that the shot switches the sensor.
++    pub(crate) fn handle_toggle_full_res(&mut self) -> Task<cosmic::Action<Message>> {
++        let Some((normal, full)) = self.full_res_widths() else {
++            return Task::none();
++        };
++        self.config.full_res_photo = !self.config.full_res_photo;
++        info!(on = self.config.full_res_photo, "begonia: full-resolution photos toggled");
++        self.persist_config_async();
++        // a viewfinder left in the full mode by an older version
++        if self.active_format.as_ref().is_some_and(|f| f.width == full)
++            && let Some(fmt) = self.bayer_format_of_width(normal)
++        {
++            self.active_format = Some(fmt);
++            self.picker_selected_resolution = Some(normal);
++            self.zoom_level = 1.0;
++            self.save_settings();
++            self.start_blur_transition();
++            return self.query_exposure_controls_task();
++        }
++        Task::none()
++    }
++
+     pub(crate) fn handle_picker_select_format(
+         &mut self,
+         index: usize,
 diff --git a/src/app/handlers/motion_photo.rs b/src/app/handlers/motion_photo.rs
 index b57ea74..139af2c 100644
 --- a/src/app/handlers/motion_photo.rs
@@ -1135,7 +1311,7 @@ index 0000000..b81820b
 +    }
 +}
 diff --git a/src/app/mod.rs b/src/app/mod.rs
-index b4b1643..a669d19 100644
+index b4b1643..976adf6 100644
 --- a/src/app/mod.rs
 +++ b/src/app/mod.rs
 @@ -43,6 +43,10 @@ mod gallery_widget;
@@ -1157,7 +1333,15 @@ index b4b1643..a669d19 100644
      if let Some(last_path) = last_path
          && !failed_paths.iter().any(|p| p == last_path)
          && let Some((idx, _)) = cameras
-@@ -1026,7 +1031,9 @@ impl cosmic::Application for AppModel {
+@@ -578,6 +583,7 @@ impl cosmic::Application for AppModel {
+             pending_hotplug_switch: None,
+             recording_bridge: Some(recording_bridge),
+             camera_cancel_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
++            full_res_still: None,
+             camera_stream_restart_counter: 0,
+             still_capture: Default::default(),
+             current_frame: None,
+@@ -1026,7 +1032,9 @@ impl cosmic::Application for AppModel {
          // This applies in Virtual mode OR when --preview-source was used (any mode)
          let file_source_active = self.virtual_camera_file_source.is_some();
  
@@ -1168,7 +1352,7 @@ index b4b1643..a669d19 100644
              // No camera subscription when file source is active (file source handles preview)
              Subscription::none()
          } else {
-@@ -1766,6 +1773,8 @@ impl cosmic::Application for AppModel {
+@@ -1766,6 +1774,8 @@ impl cosmic::Application for AppModel {
              volume_keys_sub,
              window_focus_sub,
              display_orientation_sub,
@@ -1459,10 +1643,19 @@ index 0000000..96337a3
 +    Ok(out.display().to_string())
 +}
 diff --git a/src/app/state.rs b/src/app/state.rs
-index f950992..06a72ef 100644
+index f950992..16de6f6 100644
 --- a/src/app/state.rs
 +++ b/src/app/state.rs
-@@ -1639,6 +1639,22 @@ pub enum Message {
+@@ -856,6 +856,8 @@ pub struct AppModel {
+     pub available_formats: Vec<CameraFormat>,
+     /// Currently active format being used by camera
+     pub active_format: Option<CameraFormat>,
++    /// begonia: a 64 MP still is being taken: (format to go back to, full format)
++    pub full_res_still: Option<(Option<CameraFormat>, CameraFormat)>,
+     /// Available audio input devices
+     pub available_audio_devices: Vec<AudioDevice>,
+     /// Current audio device index
+@@ -1639,6 +1641,24 @@ pub enum Message {
      ZoomOut,
      /// Reset zoom to 1.0
      ResetZoom,
@@ -1472,6 +1665,8 @@ index f950992..06a72ef 100644
 +    ToggleAutoMacro,
 +    /// begonia: portrait mode (background blur by the depth sensor) on/off
 +    TogglePortrait,
++    /// begonia: full-resolution photo mode (S5KGW1 64 MP) on/off
++    ToggleFullRes,
 +    /// begonia: portrait of a photo made (capture id, path or error)
 +    PortraitSaved(u64, Result<String, String>),
 +    /// Session lock state from org.freedesktop.ScreenSaver (true = locked)
@@ -1825,16 +2020,17 @@ index 0000000..934bf7a
 +    }
 +}
 diff --git a/src/app/update.rs b/src/app/update.rs
-index afc2dae..986e128 100644
+index afc2dae..066963a 100644
 --- a/src/app/update.rs
 +++ b/src/app/update.rs
-@@ -266,6 +266,17 @@ impl AppModel {
+@@ -266,6 +266,18 @@ impl AppModel {
              Message::ZoomIn => self.handle_zoom_in(),
              Message::ZoomOut => self.handle_zoom_out(),
              Message::ResetZoom => self.handle_reset_zoom(),
 +            Message::LensPreset(z) => self.handle_lens_preset(z),
 +            Message::ToggleAutoMacro => self.handle_toggle_auto_macro(),
 +            Message::TogglePortrait => self.handle_toggle_portrait(),
++            Message::ToggleFullRes => self.handle_toggle_full_res(),
 +            Message::PortraitSaved(id, result) => self.handle_portrait_saved(id, result),
 +            Message::ScreenLockChanged(l) => self.handle_screen_lock_changed(l),
 +            Message::TapFocus(x, y, w, h) => self.handle_tap_focus(x, y, w, h),
@@ -1968,7 +2164,7 @@ index c171314..3ef446e 100644
                          pinch.initial_distance = None;
                          return;
 diff --git a/src/app/view.rs b/src/app/view.rs
-index ccf381a..91e005e 100644
+index ccf381a..b2b97d2 100644
 --- a/src/app/view.rs
 +++ b/src/app/view.rs
 @@ -127,6 +127,8 @@ fn overlay_popup_padding(model: &AppModel) -> [f32; 4] {
@@ -1998,7 +2194,7 @@ index ccf381a..91e005e 100644
                  self.build_qr_overlay(),
                  self.build_privacy_warning(),
                  top_bar_layer,
-@@ -1300,6 +1304,24 @@ impl AppModel {
+@@ -1300,6 +1304,51 @@ impl AppModel {
                  ));
              }
  
@@ -2020,10 +2216,37 @@ index ccf381a..91e005e 100644
 +                ));
 +            }
 +
++            // begonia: full-resolution (64 MP) photo mode, like the stock chip
++            if let Some((_, full)) = self.full_res_widths() {
++                let full_on = self.full_res_on();
++                let mp = self
++                    .available_formats
++                    .iter()
++                    .filter(|f| f.width == full)
++                    .map(|f| (f.width as u64 * f.height as u64 + 500_000) / 1_000_000)
++                    .max()
++                    .unwrap_or(0);
++                capture_cells.push(axis_gap(5.0));
++                let label = widget::text(format!("{mp} {}", fl!("megapixels-short")))
++                    .size(ui::RES_LABEL_TEXT_SIZE);
++                let button = widget::button::custom(label)
++                    .class(if full_on {
++                        cosmic::theme::Button::Suggested
++                    } else {
++                        cosmic::theme::Button::Text
++                    })
++                    .on_press_maybe((!is_disabled).then_some(Message::ToggleFullRes));
++                capture_cells.push(
++                    widget::container(button)
++                        .style(OVERLAY_CONTAINER.style())
++                        .into(),
++                );
++            }
++
              if self.should_show_burst_button() {
                  // Show moon-off icon when HDR+ is disabled (by override or setting)
                  let is_hdr_active = self.would_use_burst_mode();
-@@ -1532,6 +1554,9 @@ impl AppModel {
+@@ -1532,6 +1581,9 @@ impl AppModel {
      /// Rendered zoom level, e.g. "1x", "1.3x", "10x". Shared by the portrait
      /// zoom-label button and the sideways rotated chip widget.
      fn zoom_label_text(&self) -> String {
@@ -2033,7 +2256,7 @@ index ccf381a..91e005e 100644
          if self.zoom_level >= 10.0 {
              "10x".to_string()
          } else if (self.zoom_level - self.zoom_level.round()).abs() < 0.05 {
-@@ -1544,10 +1569,33 @@ impl AppModel {
+@@ -1544,10 +1596,33 @@ impl AppModel {
      /// Whether the preview is zoomed past 1x (drives the zoom chip's accent
      /// fill).
      fn is_zoomed(&self) -> bool {
@@ -2067,7 +2290,7 @@ index ccf381a..91e005e 100644
          let zoom_text = self.zoom_label_text();
          let is_zoomed = self.is_zoomed();
  
-@@ -1567,6 +1615,36 @@ impl AppModel {
+@@ -1567,6 +1642,36 @@ impl AppModel {
          }
      }
  
@@ -2136,10 +2359,24 @@ index f78f5ce..a1c803c 100644
  
          debug!(count = formats.len(), "Enumerated formats via libcamera-rs");
 diff --git a/src/backends/camera/libcamera/native/capture_thread.rs b/src/backends/camera/libcamera/native/capture_thread.rs
-index 16a55a5..40e2b30 100644
+index 16a55a5..6657053 100644
 --- a/src/backends/camera/libcamera/native/capture_thread.rs
 +++ b/src/backends/camera/libcamera/native/capture_thread.rs
-@@ -395,6 +395,13 @@ fn read_stream_config(
+@@ -22,6 +22,13 @@ use tracing::{debug, error, info, warn};
+ 
+ const MJPEG_DECODE_WORKERS: usize = 2;
+ const MJPEG_DECODE_QUEUE_CAPACITY: usize = 2;
++/// begonia: raw width of the full-resolution (64 MP) sensor mode
++const FULLRES_MIN_WIDTH: u32 = 8000;
++/// Frames of the 64 MP session before a still may be taken, and after which
++/// it is taken even if the exposure is still moving (15 fps).
++const FULLRES_MIN_FRAMES: u32 = 4;
++const FULLRES_MAX_FRAMES: u32 = 24;
++
+ const CAPTURE_COPY_POOL_CACHE_CAPACITY: usize =
+     crate::constants::latency::FRAME_CHANNEL_CAPACITY + 2;
+ 
+@@ -395,6 +402,13 @@ fn read_stream_config(
      {
          name = actual_name;
      }
@@ -2153,7 +2390,7 @@ index 16a55a5..40e2b30 100644
  
      (name, size, mapped, stride)
  }
-@@ -509,6 +516,7 @@ fn process_buffer(
+@@ -509,6 +523,7 @@ fn process_buffer(
      pixel_format: PixelFormat,
      captured_at: Instant,
      metadata: &FrameMetadata,
@@ -2161,7 +2398,7 @@ index 16a55a5..40e2b30 100644
  ) -> Option<CameraFrame> {
      use libcamera::framebuffer::AsFrameBuffer;
      use libcamera::framebuffer_map::MemoryMappedFrameBuffer;
-@@ -531,7 +539,7 @@ fn process_buffer(
+@@ -531,7 +546,7 @@ fn process_buffer(
          return None;
      }
  
@@ -2170,7 +2407,7 @@ index 16a55a5..40e2b30 100644
          let bytes = used[0].min(planes[0].len());
          planes[0][..bytes].to_vec()
      } else {
-@@ -548,6 +556,9 @@ fn process_buffer(
+@@ -548,6 +563,9 @@ fn process_buffer(
      } else {
          compute_stride(pixel_format, size.width, data.len(), size.height)
      };
@@ -2180,7 +2417,19 @@ index 16a55a5..40e2b30 100644
  
      let sensor_timestamp_ns = buf.metadata().map(|m| m.timestamp());
      Some(build_camera_frame(
-@@ -896,9 +907,14 @@ fn configure_streams(
+@@ -810,7 +828,10 @@ fn capture_thread_setup_and_run(
+ 
+     // Reserve one RAW photo workspace in the background using negotiated, not
+     // requested, dimensions. The guard retires it on every capture-thread exit.
+-    let _photo_session = if is_multistream {
++    let _photo_session = if super::user_controls::fullres_hold() {
++        // begonia: the short 64 MP session ends before the photo is processed
++        None
++    } else if is_multistream {
+         formats
+             .raw_pixel_format
+             .zip(normal_raw_layout(&formats.raw_format_name))
+@@ -896,9 +917,14 @@ fn configure_streams(
          let size = super::super::stream_negotiation::preview_size(
              params.preview_width,
              params.preview_height,
@@ -2197,7 +2446,83 @@ index 16a55a5..40e2b30 100644
          active_cam
              .configure(&mut config)
              .map_err(|e| format!("Camera configure: {e}"))?;
-@@ -1283,6 +1299,7 @@ fn run_capture_loop(
+@@ -1101,6 +1127,12 @@ fn run_capture_loop(
+ 
+     type MmapFB = MemoryMappedFrameBuffer<libcamera::framebuffer_allocator::FrameBuffer>;
+ 
++    // begonia: the short full-resolution (64 MP) session of one still
++    let fullres_session = is_multistream && formats.raw_size.width >= FULLRES_MIN_WIDTH;
++    let mut fr_frames = 0u32;
++    let mut fr_stable = 0u32;
++    let mut fr_prev = 0f64;
++
+     while !params.stop_flag.load(Ordering::Acquire) {
+         // Worker completions share this channel with libcamera requests, so
+         // completed decodes wake the loop immediately. The timeout exists only
+@@ -1147,8 +1179,28 @@ fn run_capture_loop(
+         metadata.scaler_zoom = scaler_crop.completed(req.metadata());
+         metadata.raw_layout = normal_raw_layout(&formats.vf_format_name);
+ 
++        let hold = super::user_controls::fullres_hold();
++        if !hold {
++            super::user_controls::note_lens(metadata.lens_position);
++        } else if fullres_session {
++            // exposure x gain settled: two frames in a row within 3 %
++            fr_frames += 1;
++            let e = metadata.exposure_time.unwrap_or(0) as f64
++                * metadata.analogue_gain.unwrap_or(1.0) as f64;
++            if fr_prev > 0.0 && (e - fr_prev).abs() <= 0.03 * fr_prev {
++                fr_stable += 1;
++            } else {
++                fr_stable = 0;
++            }
++            fr_prev = e;
++        }
++
+         // Process viewfinder buffer
+-        if !scaler_crop.may_dispatch_processed(metadata.scaler_zoom) {
++        if hold && fullres_session {
++            // No viewfinder in the 64 MP session: the UI keeps the last frame
++            // and the memory bus is left to the CAMSV DMA.
++            params.preview_metrics.record_drops(1);
++        } else if !scaler_crop.may_dispatch_processed(metadata.scaler_zoom) {
+             // Do not software-crop pixels whose ISP crop cannot be verified.
+             // RAW still handling below remains independent and can still run.
+             params.preview_metrics.record_drops(1);
+@@ -1268,10 +1320,32 @@ fn run_capture_loop(
+         }
+ 
+         // Process raw buffer only when still capture is requested (multistream only).
++        let still_allowed = !hold
++            || (fullres_session
++                && fr_frames >= FULLRES_MIN_FRAMES
++                && (fr_stable >= 2 || fr_frames >= FULLRES_MAX_FRAMES)
++                && stream_raw.as_ref().is_some_and(|sr| {
++                    req.buffer::<MmapFB>(sr)
++                        .and_then(|b| b.metadata())
++                        .is_some_and(|m| {
++                            m.status() == libcamera::framebuffer::FrameMetadataStatus::Success
++                        })
++                }));
+         if is_multistream
++            && still_allowed
+             && let Some(ticket) = params.still_capture.pending()
+             && let Some(sr) = stream_raw
+         {
++            if hold {
++                info!(
++                    frames = fr_frames,
++                    stable = fr_stable,
++                    exposure = ?metadata.exposure_time,
++                    gain = ?metadata.analogue_gain,
++                    lens = ?metadata.lens_position,
++                    "begonia: full-resolution still"
++                );
++            }
+             let raw_pf = formats.raw_pixel_format.unwrap_or(PixelFormat::BayerRGGB);
+             let raw_metadata =
+                 raw_frame_metadata(&metadata, normal_raw_layout(&formats.raw_format_name));
+@@ -1283,6 +1357,7 @@ fn run_capture_loop(
                  raw_pf,
                  captured_at,
                  &raw_metadata,
@@ -2205,7 +2530,7 @@ index 16a55a5..40e2b30 100644
              ) {
                  let still_count = params.still_frame_count.fetch_add(1, Ordering::Relaxed);
                  info!(
-@@ -1380,6 +1397,40 @@ fn dispatch_viewfinder_frame(
+@@ -1380,6 +1455,40 @@ fn dispatch_viewfinder_frame(
      }
  }
  
@@ -2246,7 +2571,7 @@ index 16a55a5..40e2b30 100644
  // Negotiated libcamera name, not stride or native sensor calibration.
  fn normal_raw_layout(name: &str) -> Option<crate::backends::camera::types::RawLayout> {
      use crate::backends::camera::types::RawLayout;
-@@ -1389,6 +1440,10 @@ fn normal_raw_layout(name: &str) -> Option<crate::backends::camera::types::RawLa
+@@ -1389,6 +1498,10 @@ fn normal_raw_layout(name: &str) -> Option<crate::backends::camera::types::RawLa
      if suffix == "8" {
          return Some(RawLayout::U8);
      }
@@ -2257,7 +2582,7 @@ index 16a55a5..40e2b30 100644
      let packed = suffix.strip_suffix("_CSI2P");
      let bits = packed.unwrap_or(suffix).parse::<u32>().ok()?;
      if packed.is_some() {
-@@ -1437,7 +1492,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
+@@ -1437,7 +1550,12 @@ fn extract_metadata(req: &libcamera::request::Request) -> FrameMetadata {
              .get::<controls::SensorTimestamp>()
              .ok()
              .map(|v| v.0 as u64),
@@ -2271,7 +2596,7 @@ index 16a55a5..40e2b30 100644
          ae_state: None,
          awb_state: None,
          colour_gains: meta.get::<controls::ColourGains>().ok().map(|v| v.0),
-@@ -1684,6 +1744,22 @@ fn compute_stride(pf: PixelFormat, width: u32, buffer_size: usize, height: u32)
+@@ -1684,6 +1802,22 @@ fn compute_stride(pf: PixelFormat, width: u32, buffer_size: usize, height: u32)
  
  #[cfg(test)]
  mod tests {
@@ -2438,10 +2763,10 @@ index 8e00eaf..e997aa7 100644
  
 diff --git a/src/backends/camera/libcamera/native/user_controls.rs b/src/backends/camera/libcamera/native/user_controls.rs
 new file mode 100644
-index 0000000..cd4bf3a
+index 0000000..978d63f
 --- /dev/null
 +++ b/src/backends/camera/libcamera/native/user_controls.rs
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,134 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +
 +//! Viewfinder touch controls passed to every libcamera request:
@@ -2454,7 +2779,7 @@ index 0000000..cd4bf3a
 +
 +use libcamera::{control::ControlList, controls, geometry::Rectangle};
 +use std::sync::Mutex;
-+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 +
 +/// Half size of the focus window, as a fraction of the shown frame.
 +const AF_HALF: f32 = 0.1;
@@ -2473,6 +2798,35 @@ index 0000000..cd4bf3a
 +});
 +/// Generation already sent with an AfTrigger by the capture thread.
 +static AF_SENT: AtomicU64 = AtomicU64::new(0);
++
++/// begonia: one full-resolution (64 MP) still. The app restarts the main
++/// camera in the full sensor mode for a single frame and then goes back. In
++/// that short session the capture thread keeps the lens where the normal
++/// viewfinder focused it, shows no viewfinder frames (at 64 MP the CAMSV DMA
++/// overruns as soon as the UI renders too) and hands out the still only from
++/// the full mode, once the exposure has settled.
++static FULLRES_HOLD: AtomicBool = AtomicBool::new(false);
++/// Last lens position (dioptres, f32 bits) of a normal session; NaN = none.
++static LAST_LENS: AtomicU32 = AtomicU32::new(0x7fc0_0000);
++
++pub fn set_fullres_hold(on: bool) {
++    FULLRES_HOLD.store(on, Ordering::Release);
++}
++
++pub fn fullres_hold() -> bool {
++    FULLRES_HOLD.load(Ordering::Acquire)
++}
++
++/// Remember where the autofocus of a normal session put the lens.
++pub(super) fn note_lens(position: Option<f32>) {
++    if let Some(p) = position.filter(|p| p.is_finite()) {
++        LAST_LENS.store(p.to_bits(), Ordering::Relaxed);
++    }
++}
++
++fn last_lens() -> Option<f32> {
++    Some(f32::from_bits(LAST_LENS.load(Ordering::Relaxed))).filter(|p| p.is_finite())
++}
 +
 +/// Exposure compensation in EV stops.
 +pub fn set_exposure_value(ev: f32) {
@@ -2504,6 +2858,14 @@ index 0000000..cd4bf3a
 +        let _ = list.set(controls::ExposureValue(ev));
 +    }
 +    if !af {
++        return;
++    }
++    if fullres_hold() {
++        // the focus of the viewfinder, no scan in the short full-mode session
++        if let Some(lens) = last_lens() {
++            let _ = list.set(controls::AfMode::Manual);
++            let _ = list.set(controls::LensPosition(lens));
++        }
 +        return;
 +    }
 +
@@ -2620,6 +2982,46 @@ index f99bc1d..082ff0d 100644
          assert_eq!(super::preview_size(640, 480, true), (640, 480));
      }
  
+diff --git a/src/backends/camera/pipeline.rs b/src/backends/camera/pipeline.rs
+index 07b2766..d98bd50 100644
+--- a/src/backends/camera/pipeline.rs
++++ b/src/backends/camera/pipeline.rs
+@@ -20,7 +20,11 @@ impl CapturePipeline {
+         // Shared GUI still storage survives subscription replacement. Clear it
+         // for both routes so a PipeWire frame/request cannot cross into a native
+         // camera (including failed initialization), or vice versa.
+-        shared.still_capture.reset();
++        // begonia: except the request of a 64 MP still, which this (full
++        // mode) pipeline is started for
++        if !crate::backends::camera::libcamera::native::user_controls::fullres_hold() {
++            shared.still_capture.reset();
++        }
+         if let Some(serial) = path.strip_prefix("pipewire:") {
+             tracing::info!(
+                 backend = "pipewire-v4l2",
+diff --git a/src/config.rs b/src/config.rs
+index 7c955be..606c24d 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -472,6 +472,10 @@ pub struct Config {
+     /// Retained when an incompatible photo format is selected.
+     #[serde(default)]
+     pub motion_photo: bool,
++    /// begonia: photos in the full sensor resolution (64 MP); the viewfinder
++    /// stays in the 16 MP mode and the sensor switches only for the shot.
++    #[serde(default)]
++    pub full_res_photo: bool,
+     /// Save raw burst frames as DNG files (for debugging burst mode pipeline)
+     pub save_burst_raw: bool,
+     /// Burst mode setting (Off, Auto, or fixed frame count)
+@@ -523,6 +527,7 @@ impl Default for Config {
+             photo_output_format: PhotoOutputFormat::default(), // Default to JPEG
+             demosaic_method: crate::shaders::DemosaicMethod::default(),
+             motion_photo: false,
++            full_res_photo: false,
+             save_burst_raw: false,  // Disabled by default (debugging feature)
+             burst_mode_setting: BurstModeSetting::default(), // Default to Auto
+             record_audio: true,     // Enable audio recording by default
 diff --git a/src/gpu/mod.rs b/src/gpu/mod.rs
 index 3df0ebf..ca81375 100644
 --- a/src/gpu/mod.rs

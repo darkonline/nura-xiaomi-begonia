@@ -1,0 +1,43 @@
+#!/sbin/openrc-run
+# MediaTek modem: CCCI driver, md_fsd, md_rpcd, ccci_mdinit — from the four
+# begonia-modem/dist/begonia-modem*.service units in one script.
+# systemd restarts the modem after a crash (Restart=on-failure); here use
+# supervise-daemon or restart the service by hand: rc-service begonia-modem restart
+description="MediaTek modem (MD1) for ModemManager"
+M=/usr/lib/begonia-modem
+
+depend() {
+	need localmount
+	after modules
+	before modemmanager
+}
+
+start_pre() {
+	[ -e /proc/device-tree/soc/modem@10209000 ] || { eerror "no modem node in the device tree"; return 1; }
+	[ ! -e /etc/begonia-modem/disable ] || { ewarn "/etc/begonia-modem/disable exists"; return 1; }
+	$M/begonia-modem.sh load
+}
+
+start() {
+	ebegin "Starting modem file system and RPC servers"
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/begonia-modem-fsd.pid \
+		--exec $M/md_fsd -- -q -r /var/lib/begonia-modem/fs &&
+	start-stop-daemon --start --background --make-pidfile --pidfile /run/begonia-modem-rpcd.pid \
+		--exec $M/md_rpcd -- \
+		-p /var/lib/begonia-modem/props/vendor.prop -p /var/lib/begonia-modem/props/odm.prop \
+		-p /var/lib/begonia-modem/props/system.prop -p /var/lib/begonia-modem/props/default.prop
+	eend $? || return 1
+	sleep 1
+	ebegin "Starting modem"
+	/usr/lib/begonia-cheip/begonia-notify-wait --pidfile /run/begonia-modem.pid --timeout 90 --log /var/log/begonia-modem.log -- \
+		$M/ccci_mdinit 0 && $M/begonia-modem.sh init
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping modem"
+	for d in begonia-modem begonia-modem-rpcd begonia-modem-fsd; do
+		start-stop-daemon --stop --pidfile /run/$d.pid --retry TERM/10/KILL/2
+	done
+	eend 0
+}

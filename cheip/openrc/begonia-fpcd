@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# Fingerprint sensor service (stock FPC TA) — from begonia-fp/dist/begonia-fpcd.service
+description="begonia fingerprint service (socket for libfprint)"
+command=/usr/lib/begonia-fp/begonia-fpcd.sh
+command_background=yes
+pidfile=/run/begonia-fpcd.pid
+supervisor=supervise-daemon
+respawn_delay=3
+
+depend() {
+	after modules
+}
+
+start_pre() {
+	[ -e /sys/bus/spi/devices/spi0.0 ] || { eerror "no spi0.0 (fingerprint) device"; return 1; }
+}

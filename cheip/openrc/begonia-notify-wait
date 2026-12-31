@@ -1,0 +1,59 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run a daemon that reports readiness with sd_notify("READY=1") (wmt_tool
+# launcher, bt_bridge, ccci_mdinit) under a service manager without systemd.
+# Creates a NOTIFY_SOCKET, starts the daemon in the background, writes its pid
+# and exits 0 once READY=1 arrives; if the daemon dies or the timeout ends,
+# it stops the daemon and exits 1.
+#
+#   begonia-notify-wait --pidfile /run/X.pid [--timeout 60] [--log FILE] -- CMD ARGS...
+import argparse, os, socket, sys, time
+
+p = argparse.ArgumentParser()
+p.add_argument('--pidfile', required=True)
+p.add_argument('--timeout', type=float, default=60)
+p.add_argument('--log', default='/dev/null')
+p.add_argument('--sockdir', default='/run')
+p.add_argument('cmd', nargs=argparse.REMAINDER)
+a = p.parse_args()
+cmd = a.cmd[1:] if a.cmd[:1] == ['--'] else a.cmd
+if not cmd:
+    sys.exit('no command')
+
+path = os.path.join(a.sockdir, 'begonia-notify-%d.sock' % os.getpid())
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+s.bind(path)
+
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    fd = os.open(a.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    nul = os.open('/dev/null', os.O_RDONLY)
+    os.dup2(nul, 0); os.dup2(fd, 1); os.dup2(fd, 2)
+    s.close()
+    os.environ['NOTIFY_SOCKET'] = path
+    os.execvp(cmd[0], cmd)
+
+with open(a.pidfile, 'w') as f:
+    f.write('%d\n' % pid)
+
+ok = False
+end = time.monotonic() + a.timeout
+s.settimeout(0.5)
+while time.monotonic() < end:
+    try:
+        if b'READY=1' in s.recv(4096):
+            ok = True
+            break
+    except socket.timeout:
+        pass
+    if os.waitpid(pid, os.WNOHANG)[0]:
+        break
+s.close()
+os.unlink(path)
+if not ok:
+    try:
+        os.kill(pid, 15)
+    except ProcessLookupError:
+        pass
+sys.exit(0 if ok else 1)

@@ -1,0 +1,53 @@
+From a0401372891951b86a77ed8fe7a86b3905289559 Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 21:49:55 +0400
+Subject: [PATCH 10/10] libavcodec: v4l2m2m: honour data_offset in the DRM
+ frame descriptor
+
+A V4L2 driver may place the picture behind other data in a plane and say so
+in v4l2_plane.data_offset (MediaTek's vcodec keeps the tiled frame the
+firmware writes at the start of the buffer and the linear copy behind it).
+Point the DRM plane offsets at the picture.
+---
+ libavcodec/v4l2_buffers.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
+index e1e69fe..7b5fb0d 100644
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -250,7 +250,10 @@ static uint8_t * v4l2_get_drm_frame(V4L2Buffer *avbuf)
+ 
+     for (int i = 0; i < avbuf->num_planes; i++) {
+         layer->planes[i].object_index = i;
+-        layer->planes[i].offset = 0;
++        /* the driver may put the picture behind other data in a plane
++         * (data_offset); the descriptor has to point at the picture */
++        layer->planes[i].offset = V4L2_TYPE_IS_MULTIPLANAR(avbuf->buf.type) ?
++            avbuf->buf.m.planes[i].data_offset : 0;
+         layer->planes[i].pitch = avbuf->plane_info[i].bytesperline;
+     }
+ 
+@@ -274,7 +277,8 @@ static uint8_t * v4l2_get_drm_frame(V4L2Buffer *avbuf)
+         layer->nb_planes = 2;
+ 
+         layer->planes[1].object_index = 0;
+-        layer->planes[1].offset = avbuf->plane_info[0].bytesperline *
++        layer->planes[1].offset = layer->planes[0].offset +
++            avbuf->plane_info[0].bytesperline *
+             avbuf->context->format.fmt.pix.height;
+         layer->planes[1].pitch = avbuf->plane_info[0].bytesperline;
+         break;
+@@ -289,7 +293,8 @@ static uint8_t * v4l2_get_drm_frame(V4L2Buffer *avbuf)
+         layer->nb_planes = 3;
+ 
+         layer->planes[1].object_index = 0;
+-        layer->planes[1].offset = avbuf->plane_info[0].bytesperline *
++        layer->planes[1].offset = layer->planes[0].offset +
++            avbuf->plane_info[0].bytesperline *
+             avbuf->context->format.fmt.pix.height;
+         layer->planes[1].pitch = avbuf->plane_info[0].bytesperline >> 1;
+ 
+-- 
+2.53.0
+

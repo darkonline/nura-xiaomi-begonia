@@ -41,7 +41,8 @@ The previous release is 0.105.124 (25 December 2026). The level in brackets tell
 - FM radio under PipeWire: after a while the sound slows down and turns into noise. Fixed in 0.125.144.1: a new FM app plays through its own PipeWire source (checked by ear).
 - Fingerprint: enrolling a finger stopped after the first touch, so unlocking could not be used. Fixed in 0.126.145.
 - Sometimes the USB PD charger does not agree on 9 V at boot, and the phone charges at 5 V. Fixed in 0.126.145.
+- Firefox (0.127.146): HEVC drops more frames than H.264 and VP9; when a page switches the source of a playing video, HEVC and VP9 are decoded by the CPU. Not fixed yet.
 
 ## Still not working
 
-Full 64 MP on the main camera (the kernel mode is there since 0.123.142, apps cannot use it yet), a Bluetooth headset microphone (HFP; works since 0.120.136). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).
+Full 64 MP on the main camera (the kernel mode is there since 0.123.142; photos in COSMIC Camera since 0.127.146), a Bluetooth headset microphone (HFP; works since 0.120.136). A phone conversation is not tested. Details: [Hardware status](HARDWARE.md).

@@ -1,0 +1,425 @@
+# Forked from Alpine 3.25 (community/ffmpeg 9.1-r0) for Xiaomi begonia:
+# v4l2-drmprime-01..09 are LibreELEC's V4L2 M2M DRM PRIME series (dmabuf
+# frames from the V4L2 stateful decoders, what Firefox needs for V4L2 video
+# decoding); 10 points the DRM plane offsets at v4l2 data_offset.
+# Contributor: Sergei Lukin <sergej.lukin@gmail.com>
+# Contributor: Łukasz Jendrysik <scadu@yandex.com>
+# Contributor: Jakub Skrzypnik <j.skrzypnik@openmailbox.org>
+maintainer="Achill Gilgenast <achill@achill.org>"
+pkgname=ffmpeg
+pkgver=9.1
+pkgrel=51
+pkgdesc="Complete and free Internet live audio and video broadcasting solution for Linux/Unix"
+url="https://ffmpeg.org/"
+arch="all"
+license="GPL-2.0-or-later AND LGPL-2.1-or-later"
+makedepends="
+	svt-av1-dev
+	alsa-lib-dev
+	aom-dev
+	bzip2-dev
+	coreutils
+	dav1d-dev
+	fontconfig-dev
+	freetype-dev
+	fribidi-dev
+	harfbuzz-dev
+	ladspa-dev
+	lame-dev
+	libass-dev
+	libbluray-dev
+	libdrm-dev
+	libdvdnav-dev
+	libdvdread-dev
+	libjxl-dev
+	libopenmpt-dev
+	libplacebo-dev
+	librist-dev
+	libsrt-dev
+	libssh-dev
+	libtheora-dev
+	libva-dev
+	libvdpau-dev
+	libvorbis-dev
+	libvpx-dev
+	libwebp-dev
+	libxfixes-dev
+	libxml2-dev
+	lilv-dev
+	nasm
+	openssl-dev
+	opus-dev
+	perl-dev
+	pulseaudio-dev
+	rav1e-dev
+	sdl2-dev
+	sndio-dev
+	soxr-dev
+	v4l-utils-dev
+	vidstab-dev
+	vulkan-loader-dev
+	x264-dev
+	x265-dev
+	xvidcore-dev
+	zeromq-dev
+	zimg-dev
+	zlib-dev
+	"
+checkdepends="rsync"
+subpackages="
+	ffplay
+	$pkgname-dbg
+	$pkgname-dev
+	$pkgname-doc
+	$pkgname-libavcodec
+	$pkgname-libavdevice
+	$pkgname-libavfilter
+	$pkgname-libavformat
+	$pkgname-libavutil
+	$pkgname-libswresample
+	$pkgname-libswscale
+	$pkgname-libs
+	"
+source="https://ffmpeg.org/releases/ffmpeg-$pkgver.tar.xz
+	add-av_stream_get_first_dts-for-chromium.patch
+	posix-ioctl.patch
+	v4l2-drmprime-01-libavcodec-v4l2m2m-output-AVDRMFrameDescriptor.patch
+	v4l2-drmprime-02-libavcodec-v4l2m2m-depends-on-libdrm.patch
+	v4l2-drmprime-03-libavcodec-v4l2m2m-set-format_modifier-to-DRM_FORMAT.patch
+	v4l2-drmprime-04-libavcodec-v4l2m2m-only-mmap-the-buffer-when-it-is-o.patch
+	v4l2-drmprime-05-libavcodec-v4l2m2m-allow-using-software-pixel-format.patch
+	v4l2-drmprime-06-libavcodec-v4l2m2m-implement-hwcontext.patch
+	v4l2-drmprime-07-libavcodec-v4l2m2m-add-option-to-specify-pixel-forma.patch
+	v4l2-drmprime-08-libavcodec-v4l2m2m-implement-flush.patch
+	v4l2-drmprime-09-libavcodec-v4l2m2m-adapt-to-the-removal-of-AVCodec.p.patch
+	v4l2-drmprime-10-libavcodec-v4l2m2m-honour-data_offset-in-the-DRM-fra.patch
+	v4l2-drmprime-11-libavcodec-v4l2m2m-keep-timestamps-without-a-time-base.patch
+	"
+options="!check" # tests/data/hls-lists.append.m3u8 fails
+
+# secfixes:
+#   9.0.2-r0:
+#     - CVE-2026-12706
+#     - CVE-2026-30997
+#     - CVE-2026-30998
+#     - CVE-2026-30999
+#     - CVE-2026-66038
+#     - CVE-2026-70629
+#     - CVE-2026-70631
+#   8.1.2-r0:
+#     - CVE-2026-8461
+#   8.0-r0:
+#     - CVE-2023-6602
+#     - CVE-2023-6604
+#     - CVE-2023-6605
+#     - CVE-2025-0518
+#     - CVE-2025-1373
+#     - CVE-2025-1594
+#     - CVE-2025-1816
+#     - CVE-2025-22919
+#     - CVE-2025-22920
+#     - CVE-2025-25471
+#     - CVE-2025-59728
+#     - CVE-2025-59729
+#     - CVE-2025-59730
+#     - CVE-2025-59731
+#     - CVE-2025-59732
+#     - CVE-2025-59733
+#     - CVE-2025-59734
+#     - CVE-2025-59734
+#   7.1.1-r0:
+#     - CVE-2023-49501
+#     - CVE-2023-49502
+#     - CVE-2023-50007
+#     - CVE-2023-50008
+#     - CVE-2024-28661
+#     - CVE-2024-31578
+#     - CVE-2024-31582
+#     - CVE-2024-35367
+#     - CVE-2024-36617
+#     - CVE-2024-7055
+#     - CVE-2025-1594
+#     - CVE-2024-7055
+#     - CVE-2024-35368
+#     - CVE-2023-6602
+#     - CVE-2023-6604
+#     - CVE-2023-6605
+#     - CVE-2025-0518
+#     - CVE-2025-1816
+#     - CVE-2025-22919
+#   6.1-r0:
+#     - CVE-2023-47470
+#     - CVE-2023-46407
+#   6.0.1-r0:
+#     - CVE-2023-47342
+#   6.0-r0:
+#     - CVE-2022-3964
+#     - CVE-2022-3965
+#   5.1-r1:
+#     - ALPINE-14094
+#   4.4.1-r0:
+#     - CVE-2020-20446
+#     - CVE-2020-20453
+#     - CVE-2020-22015
+#     - CVE-2020-22019
+#     - CVE-2020-22021
+#     - CVE-2020-22037
+#     - CVE-2021-38114
+#     - CVE-2021-38171
+#     - CVE-2021-38291
+#   4.4-r1:
+#     - CVE-2021-33815
+#   4.4-r0:
+#     - CVE-2020-20450
+#     - CVE-2020-21041
+#     - CVE-2020-22038
+#     - CVE-2020-22042
+#     - CVE-2020-24020
+#     - CVE-2021-30123
+#   4.3.2-r0:
+#     - CVE-2020-35964
+#     - CVE-2020-35965
+#   4.3.1-r0:
+#     - CVE-2020-14212
+#   4.3-r0:
+#     - CVE-2020-13904
+#     - CVE-2020-12284
+#   4.2.1-r0:
+#     - CVE-2019-15942
+#   4.2-r0:
+#     - CVE-2019-17539
+#     - CVE-2019-17542
+#   4.1.4-r0:
+#     - CVE-2019-12730
+#   4.1.3-r0:
+#     - CVE-2019-9718
+#     - CVE-2019-9721
+#     - CVE-2019-11338
+#     - CVE-2019-11339
+#   4.1.1-r0:
+#     - CVE-2019-1000016
+#   4.1-r0:
+#     - CVE-2018-13305
+#     - CVE-2018-15822
+#   4.0.2-r0:
+#     - CVE-2018-13301
+#     - CVE-2018-13303
+#     - CVE-2018-13304
+#     - CVE-2018-1999010
+#     - CVE-2018-1999011
+#     - CVE-2018-1999012
+#     - CVE-2018-1999013
+#     - CVE-2018-1999014
+#     - CVE-2018-1999015
+#   4.0.1-r0:
+#     - CVE-2018-12459
+#     - CVE-2018-12460
+#   4.0.0-r0:
+#     - CVE-2018-6912
+#     - CVE-2018-7757
+#     - CVE-2018-9841
+#   3.4.4-r0:
+#     - CVE-2018-14395
+#   3.4.3-r0:
+#     - CVE-2018-7557
+#     - CVE-2018-7751
+#     - CVE-2018-10001
+#     - CVE-2018-12458
+#     - CVE-2018-13300
+#     - CVE-2018-13302
+#     - CVE-2018-14394
+#   3.3.4-r0:
+#     - CVE-2017-14054
+#     - CVE-2017-14055
+#     - CVE-2017-14056
+#     - CVE-2017-14057
+#     - CVE-2017-14058
+#     - CVE-2017-14059
+#     - CVE-2017-14169
+#     - CVE-2017-14170
+#     - CVE-2017-14171
+#     - CVE-2017-14222
+#     - CVE-2017-14223
+#     - CVE-2017-14225
+
+case "$CARCH" in
+x86|armhf|armv7)
+	;;
+*)
+	_svt_av1="--enable-libsvtav1"
+	;;
+esac
+
+case "$CARCH" in
+x86_64)
+	makedepends="$makedepends libvpl-dev"
+	_libvpl="--enable-libvpl"
+	;;
+esac
+
+build() {
+	case "$CARCH" in
+	x86) local asm="--disable-asm" ;;
+	esac
+
+	./configure \
+		--prefix=/usr \
+		--disable-librtmp \
+		--disable-lzma \
+		--disable-static \
+		--disable-stripping \
+		--enable-avfilter \
+		--enable-gpl \
+		--enable-ladspa \
+		--enable-libaom \
+		--enable-libass \
+		--enable-libbluray \
+		--enable-libdav1d \
+		--enable-libdrm \
+		--enable-libdvdnav \
+		--enable-libdvdread \
+		--enable-libfontconfig \
+		--enable-libfreetype \
+		--enable-libfribidi \
+		--enable-libharfbuzz \
+		--enable-libjxl \
+		--enable-libmp3lame \
+		--enable-libopenmpt \
+		--enable-libopus \
+		--enable-libplacebo \
+		--enable-libpulse \
+		--enable-librav1e \
+		--enable-librist \
+		--enable-libsoxr \
+		--enable-libsrt \
+		--enable-libssh \
+		--enable-libtheora \
+		--enable-libv4l2 \
+		--enable-libvidstab \
+		--enable-libvorbis \
+		--enable-libvpx \
+		--enable-libwebp \
+		--enable-libx264 \
+		--enable-libx265 \
+		--enable-libxcb \
+		--enable-libxml2 \
+		--enable-libxvid \
+		--enable-libzimg \
+		--enable-libzmq \
+		--enable-lto=auto \
+		--enable-lv2 \
+		--enable-openssl \
+		--enable-pic \
+		--enable-pthreads \
+		--enable-shared \
+		--enable-sndio \
+		--enable-vaapi \
+		--enable-vdpau \
+		--enable-version3 \
+		--enable-vulkan \
+		--optflags="-O3" \
+		$asm \
+		$_svt_av1 \
+		$_libvpl
+	make
+	${CC:-gcc} -o tools/qt-faststart $CFLAGS $LDFLAGS tools/qt-faststart.c
+}
+
+# https://ffmpeg.org/fate.html
+check() {
+	./configure \
+		--samples=fate-suite/
+	make fate-rsync
+	make fate-list
+	make fate
+}
+
+package() {
+	make DESTDIR="$pkgdir" install install-man
+	install -D -m755 tools/qt-faststart "$pkgdir/usr/bin/qt-faststart"
+}
+
+doc() {
+	default_doc
+
+	amove usr/share/ffmpeg/examples
+}
+
+libavcodec() {
+	pkgdesc="$pkgdesc (libavcodec library)"
+
+	amove usr/lib/libavcodec.so.*
+}
+
+libavdevice() {
+	pkgdesc="$pkgdesc (libavdevice library)"
+
+	amove usr/lib/libavdevice.so.*
+}
+
+libavfilter() {
+	pkgdesc="$pkgdesc (libavfilter library)"
+
+	amove usr/lib/libavfilter.so.*
+}
+
+libavformat() {
+	pkgdesc="$pkgdesc (libavformat library)"
+
+	amove usr/lib/libavformat.so.*
+}
+
+libavutil() {
+	pkgdesc="$pkgdesc (libavutil library)"
+
+	amove usr/lib/libavutil.so.*
+}
+
+libswresample() {
+	pkgdesc="$pkgdesc (libswresample library)"
+
+	amove usr/lib/libswresample.so.*
+}
+
+libswscale() {
+	pkgdesc="$pkgdesc (libswscale library)"
+
+	amove usr/lib/libswscale.so.*
+}
+
+libs() {
+	pkgdesc="compat hack for all ffmpeg libs"
+
+	mkdir -p "$subpkgdir"
+	depends="
+		$pkgname-libavcodec=$pkgver-r$pkgrel
+		$pkgname-libavdevice=$pkgver-r$pkgrel
+		$pkgname-libavfilter=$pkgver-r$pkgrel
+		$pkgname-libavformat=$pkgver-r$pkgrel
+		$pkgname-libavutil=$pkgver-r$pkgrel
+		$pkgname-libswresample=$pkgver-r$pkgrel
+		$pkgname-libswscale=$pkgver-r$pkgrel
+		"
+}
+
+ffplay() {
+	pkgdesc="$pkgdesc (example media player)"
+	amove usr/bin/ffplay
+}
+
+sha512sums="
+9f1578270ebe924fad8309d254b6adbef9a710d0d5a8a78628b94ef01ae0f8ce9286a780901d9aa37f663d26c685acffaa8f4c2d6ffce956a06b6a0928d2cf96  ffmpeg-9.1.tar.xz
+0c2284bc053c92478ce6e3665e03273cb93926534c6f927eb60e060c7770c68dca12724853adbcac03c4a58df81f2de938d54e82f43c7e789d345bed872ffc69  add-av_stream_get_first_dts-for-chromium.patch
+790b3ea796855f0572531eec8bb436f8ae2b894e29ea7fa2bf7fcddbbc1a58da5c403b366bc116729b92da54ca6d74c82df3bb71c5069e41ae8540a38f7151ae  posix-ioctl.patch
+75ef86c1963e2791021de89d5eb075c23074f6f004b059637f428144d1bbbaed91c31184a8895fab9f559179d64a5a7022e6fbc04600dc727ca7fc598c565452  v4l2-drmprime-01-libavcodec-v4l2m2m-output-AVDRMFrameDescriptor.patch
+c6a0492e7fcc04233359fafe160f5092ac22a9a8f44b3ee143342695900007a88c205aed2a843aca76e2cf63733b7334545eeded0ccc2c986d445a2f5ef5b1ee  v4l2-drmprime-02-libavcodec-v4l2m2m-depends-on-libdrm.patch
+843775e7722c412e4b6cbca18d05994216327ec80d5cb63f1479d6818d7bc632e6239c5f77c3c56c296dcff89b0d0900b1f267be118f3a6fba91f82740ea17a2  v4l2-drmprime-03-libavcodec-v4l2m2m-set-format_modifier-to-DRM_FORMAT.patch
+4ebcdacc6d2f201a2acd5447b259296e023ce3cdc61ef08226fbdb7bb6455593e1e06b6130abd2beb98842fe32422f1488ea10595c31fdef773f4b2401975b72  v4l2-drmprime-04-libavcodec-v4l2m2m-only-mmap-the-buffer-when-it-is-o.patch
+4a72cda2e5fc63bf2d9dbfb5172396e45550cbc5351387626455b011849cb01ceab62237527e2fb1be454088bed3e92a3d64242bb849d7c055ee2d5822caf88a  v4l2-drmprime-05-libavcodec-v4l2m2m-allow-using-software-pixel-format.patch
+d4bb7cc149f5b8093415f65c219b3b5e56499a6706c5464a47369adb8c81c8cb7f7cee2427cbbff7d26a7ecd4527adfdb6b07de51e3d22e68183936f978b2766  v4l2-drmprime-06-libavcodec-v4l2m2m-implement-hwcontext.patch
+dfaf514f8f3140a66897b81ad3e26f6292345adda4f41e33d512fccdf14e146e9f0156a743ff3bf592cdf3c1414a90063039482b8d34cc9a02a0b76027b8f454  v4l2-drmprime-07-libavcodec-v4l2m2m-add-option-to-specify-pixel-forma.patch
+0d0ccc0773fde92b840e3a7a00686d1f6e823232ea360c66ffe6f4d5796edc7b5190fdf56ec62f2aed9b5225bce22d8406fff3da5f5f611284c5e02a89efda00  v4l2-drmprime-08-libavcodec-v4l2m2m-implement-flush.patch
+ac5fe006b933874da551923c28b04592190f3b7b045204d7ed6d9bc0a969df37ceddc7d554d881de669bedd2221038176f9906f89acf15fff2f3de1cfe29676f  v4l2-drmprime-09-libavcodec-v4l2m2m-adapt-to-the-removal-of-AVCodec.p.patch
+19804faf887b0edc8f29196d08a4db643085d7e1ece514e59524a630545b0085f53eeeb57932db653b00fc9ae8aa704614924e2c5426eaefe4a0ca2c93c21d49  v4l2-drmprime-10-libavcodec-v4l2m2m-honour-data_offset-in-the-DRM-fra.patch
+0756eae20fa705a6f313a765fcac79a1b4d9853f8a6d2cf30aa49b95a4913a0112c85e94036114c5299248c3b1d7f98bdc9e7962eede80d25a29a0d55de70dc9  v4l2-drmprime-11-libavcodec-v4l2m2m-keep-timestamps-without-a-time-base.patch
+"

@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# MediaTek CONNSYS (WMT) launcher — from begonia-wifi/dist/begonia-wmt.service
+description="MediaTek CONNSYS (WMT) launcher"
+pidfile="/run/begonia-wmt.pid"
+
+depend() {
+	need localmount
+	after modules
+}
+
+start_pre() {
+	[ -e /proc/device-tree/consys@18002000 ] || { eerror "no consys node in the device tree"; return 1; }
+	/usr/lib/begonia-wifi/begonia-wifi.sh prepare
+}
+
+start() {
+	ebegin "Starting WMT launcher"
+	/usr/lib/begonia-cheip/begonia-notify-wait --pidfile "$pidfile" --timeout 60 --log /var/log/begonia-wmt.log -- \
+		/usr/lib/begonia-wifi/wmt_tool launcher /lib/firmware
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping WMT launcher"
+	start-stop-daemon --stop --pidfile "$pidfile" --retry TERM/10/KILL/2
+	eend $?
+}

@@ -1,0 +1,34 @@
+From abb845f7fe92f94dfbf358697734c04b4675fbbf Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:13:53 +0400
+Subject: [PATCH] kcm: keep the global settings form as wide as the panel
+
+On a phone (Plasma Mobile, Kirigami 6.32, Qt 6.12) the column layout of
+the panel sets the width of the global settings form only once, while
+the panel is still 0 wide; the form then keeps its implicit width
+(548 px in a 385 px wide panel), never collapses its labels and runs
+off the right edge together with the page footer. Bind its width to
+the panel width.
+---
+ kcm/ui/Panel.qml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/kcm/ui/Panel.qml b/kcm/ui/Panel.qml
+index b99bf82..0e39fa7 100644
+--- a/kcm/ui/Panel.qml
++++ b/kcm/ui/Panel.qml
+@@ -60,6 +60,11 @@ ColumnLayout {
+         id: globalSettingsForm
+         Kirigami.FormAlignmentGroup.group: alignmentGroup
+         Layout.fillWidth: true
++        // The layout gives this form its width once, while the panel is still
++        // 0 wide (the form then takes its implicit width), and does not resize
++        // it later. Keep it as wide as the panel, so it can collapse its
++        // labels above the fields on a narrow screen.
++        width: root.width
+         visible: panelsRepeater.count > 0
+ 
+         QQC2.ButtonGroup {
+-- 
+2.53.0
+

@@ -1,0 +1,32 @@
+From aa7078bae93b059a245a9d40d2086c06972262ff Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:33:20 +0400
+Subject: [PATCH] kcm: keep the panel as wide as its scroll view
+
+The panel scroll view sized its content to the panel's implicit width.
+The forms in it then always had enough room, never collapsed their
+labels above the fields, and on a narrow phone screen the fields ran
+off the right edge of the page. Bind contentWidth to availableWidth.
+---
+ kcm/ui/main.qml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/kcm/ui/main.qml b/kcm/ui/main.qml
+index be7d508..2c051fa 100644
+--- a/kcm/ui/main.qml
++++ b/kcm/ui/main.qml
+@@ -491,6 +491,11 @@ KCM.AbstractKCM {
+             Layout.fillWidth: true
+             Layout.fillHeight: true
+ 
++            // Keep the content as wide as the view: otherwise the view grows
++            // to the form's implicit width, the form never sees that it is
++            // too narrow and never collapses its labels above the fields,
++            // and on a phone the fields run off the right edge.
++            contentWidth: availableWidth
+             contentHeight: panel.height + Kirigami.Units.smallSpacing * 2
+ 
+             Item {
+-- 
+2.53.0
+

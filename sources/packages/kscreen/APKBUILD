@@ -1,0 +1,84 @@
+# Copied from Alpine 3.25 (community/kscreen).
+# begonia: r50 adds 0001, r51 0002, r52 0003 (the display settings fit
+# a phone screen: the forms collapse their labels above the fields).
+# The group tag is just to easily find this APKBUILD by some scripts for automation
+# group=kde-plasma
+maintainer="team/kde <bribbers@disroot.org>"
+pkgname=kscreen
+pkgver=6.8.4
+pkgrel=52
+pkgdesc="KDE's screen management software"
+# armhf blocked by qt6-qtdeclarative
+# s390x: blocked by kimageformats
+arch="all !armhf !s390x"
+url="https://kde.org/plasma-desktop/"
+license="GPL-2.0-or-later AND LGPL-2.1-or-later"
+depends="
+	hicolor-icon-theme
+	kimageformats
+	kitemmodels
+	plasma5support
+	"
+makedepends="
+	extra-cmake-modules
+	kcmutils-dev
+	kconfig-dev
+	kconfigwidgets-dev
+	kdbusaddons-dev
+	kdeclarative-dev
+	kglobalaccel-dev
+	ki18n-dev
+	kiconthemes-dev
+	kitemmodels
+	ksvg-dev
+	kwidgetsaddons-dev
+	kxmlgui-dev
+	layer-shell-qt-dev
+	libkscreen-dev
+	libplasma-dev
+	plasma5support
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	qt6-qtdeclarative-private-dev
+	qt6-qtsensors-dev
+	samurai
+	"
+checkdepends="xwayland-run"
+subpackages="
+	$pkgname-systemd
+	$pkgname-lang
+	"
+case "$pkgver" in
+	*.*.9*) _rel=unstable;;
+	*) _rel=stable;;
+esac
+_repo_url="https://invent.kde.org/plasma/kscreen.git"
+source="https://download.kde.org/$_rel/plasma/$pkgver/kscreen-$pkgver.tar.xz
+	0001-kcm-keep-the-panel-as-wide-as-its-scroll-view.patch
+	0002-kcm-do-not-let-the-separator-fix-the-panel-minimum-width.patch
+	0003-kcm-keep-the-global-settings-form-as-wide-as-the-panel.patch
+	"
+options="!check" # Tests fail, need looking into
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib
+	cmake --build build
+}
+
+check() {
+	wlheadless-run -- ctest --test-dir build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+sha512sums="
+5a8ccfbf344911f23af752988af0135a74f2d1bcfd9acbf4326e208ca33b6079afe4913ebcd2d0f1ebd8800297d37bf35d731b2d289f1f69a904bc7cb4f54b04  kscreen-6.8.4.tar.xz
+1ac39846530731d4127df6d6b1cfd75fd9ea0617c07ef92ddb00cb9b473653ff3e193ec854836a979ac812a5143beb7d483c51c928c7ad4cc88f45e2912c5abd  0001-kcm-keep-the-panel-as-wide-as-its-scroll-view.patch
+0fa71152ca8975307c1fab0ebb0e13408654e082513dbbef6f48fc20d419ba8259ddf66a2149f30be6a4d4a62965bcb86106b7c21c8620ea8e73c00bfb5c38e7  0002-kcm-do-not-let-the-separator-fix-the-panel-minimum-width.patch
+a6eef830f466ea776a021c607d9b51e645055c8c6a7f86809551cd7d32ae14d3442507b4dcf8d1a75836dac8ae7a0d57702942387be077e05d703dbaf882a28f  0003-kcm-keep-the-global-settings-form-as-wide-as-the-panel.patch
+"

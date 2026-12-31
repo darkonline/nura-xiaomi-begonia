@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Wi-Fi (MediaTek gen4m) — from begonia-wifi/dist/begonia-wifi.service
+description="Wi-Fi (MediaTek gen4m)"
+
+depend() {
+	need begonia-wmt
+	before net networkmanager
+}
+
+start() {
+	[ -e /proc/device-tree/wifi@18000000 ] || { eerror "no wifi node in the device tree"; return 1; }
+	ebegin "Turning Wi-Fi on"
+	/usr/lib/begonia-wifi/begonia-wifi.sh wifi-on
+	eend $?
+}
+
+stop() {
+	ebegin "Turning Wi-Fi off"
+	/usr/lib/begonia-wifi/begonia-wifi.sh wifi-off
+	eend $?
+}

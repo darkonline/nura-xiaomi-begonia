@@ -1,0 +1,101 @@
+From a15b1665563cfdccfaa495d0a3ab5362129d91da Mon Sep 17 00:00:00 2001
+From: Kreata Media <1619372+darkonline@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:10:18 +0400
+Subject: [PATCH] libavcodec/v4l2m2m: keep timestamps without a time base, pass
+ packet durations
+
+A caller that sets neither pkt_timebase nor time_base (Firefox passes
+microseconds and leaves both at their defaults) had every timestamp
+rescaled through 0/1 to 0, and V4L2 frames carried no duration, so the
+player dropped every frame but the first: the picture stood still.
+Without a time base keep the timestamps in the V4L2 base (microseconds),
+and look the packet duration up by timestamp when the frame comes out.
+---
+ libavcodec/v4l2_buffers.c | 36 +++++++++++++++++++++++++++++++++++-
+ libavcodec/v4l2_m2m.h     |  9 +++++++++
+ 2 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
+index 7b5fb0d..7064481 100644
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -61,7 +61,39 @@ static inline AVRational v4l2_get_timebase(V4L2Buffer *avbuf)
+ 
+     if (s->avctx->pkt_timebase.num)
+         return s->avctx->pkt_timebase;
+-    return s->avctx->time_base;
++    if (s->avctx->time_base.num)
++        return s->avctx->time_base;
++    /* No time base set by the caller (e.g. Firefox, which passes
++     * microseconds): keep the timestamps as they are instead of
++     * rescaling them all to 0. */
++    return v4l2_timebase;
++}
++
++static inline int64_t v4l2_raw_timestamp(const V4L2Buffer *avbuf)
++{
++    return (int64_t)avbuf->buf.timestamp.tv_sec * USEC_PER_SEC +
++           avbuf->buf.timestamp.tv_usec;
++}
++
++static void v4l2_save_duration(V4L2Buffer *out, int64_t duration)
++{
++    V4L2m2mContext *s = buf_to_m2mctx(out);
++    unsigned int i = s->durations_next++ % V4L2_M2M_DURATIONS;
++
++    s->durations[i].timestamp = v4l2_raw_timestamp(out);
++    s->durations[i].duration = duration;
++}
++
++static int64_t v4l2_find_duration(V4L2Buffer *avbuf)
++{
++    V4L2m2mContext *s = buf_to_m2mctx(avbuf);
++    int64_t ts = v4l2_raw_timestamp(avbuf);
++    int i;
++
++    for (i = 0; i < V4L2_M2M_DURATIONS; i++)
++        if (s->durations[i].duration > 0 && s->durations[i].timestamp == ts)
++            return s->durations[i].duration;
++    return 0;
+ }
+ 
+ static inline void v4l2_set_pts(V4L2Buffer *out, int64_t pts)
+@@ -598,6 +630,7 @@ int ff_v4l2_buffer_buf_to_avframe(AVFrame *frame, V4L2Buffer *avbuf)
+     frame->color_range = v4l2_get_color_range(avbuf);
+     frame->color_trc = v4l2_get_color_trc(avbuf);
+     frame->pts = v4l2_get_pts(avbuf);
++    frame->duration = v4l2_find_duration(avbuf);
+     frame->pkt_dts = AV_NOPTS_VALUE;
+     v4l2_get_interlacing(frame, avbuf);
+ 
+@@ -649,6 +682,7 @@ int ff_v4l2_buffer_avpkt_to_buf(const AVPacket *pkt, V4L2Buffer *out)
+         return ret;
+ 
+     v4l2_set_pts(out, pkt->pts);
++    v4l2_save_duration(out, pkt->duration);
+ 
+     if (pkt->flags & AV_PKT_FLAG_KEY)
+         out->flags = V4L2_BUF_FLAG_KEYFRAME;
+diff --git a/libavcodec/v4l2_m2m.h b/libavcodec/v4l2_m2m.h
+index 7b020e2..11e6da8 100644
+--- a/libavcodec/v4l2_m2m.h
++++ b/libavcodec/v4l2_m2m.h
+@@ -72,6 +72,15 @@ typedef struct V4L2m2mContext {
+ 
+     /* generate DRM frames */
+     int output_drm;
++
++    /* packet durations by V4L2 timestamp: the driver returns only the
++     * timestamp, so the duration is looked up when the frame comes out */
++#define V4L2_M2M_DURATIONS 64
++    struct {
++        int64_t timestamp;
++        int64_t duration;
++    } durations[V4L2_M2M_DURATIONS];
++    unsigned int durations_next;
+ } V4L2m2mContext;
+ 
+ typedef struct V4L2m2mPriv {
+-- 
+2.53.0
+

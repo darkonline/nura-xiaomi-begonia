@@ -125,6 +125,11 @@ if [ -z "$STAGE" ]; then
 	put 644 "$C/begonia-camsv1.conf" /etc/modprobe.d
 fi
 
+# Main camera 64 MP mode (S5KGW1 modes_64m=1): the «64 MP» chip of the camera
+# app (cosmic-ext-camera r18) switches the sensor to it for the shot only, the
+# viewfinder stays at 16 MP. Not in the release yet.
+[ -n "$STAGE" ] || put 644 "$S/begonia-camera/modprobe/begonia-s5kgw1.conf" /etc/modprobe.d
+
 # Modem (CCCI); its NVRAM copy (/var/lib/begonia-modem) is private and is
 # not deployed from here: restore it by hand from the backup if missing
 M=$S/begonia-modem/tools

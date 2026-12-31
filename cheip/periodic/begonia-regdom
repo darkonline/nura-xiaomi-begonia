@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wi-Fi region from the cellular network country — begonia-regdom.timer
+# (every 10 min) as a busybox crond job: copy to /etc/periodic/15min/
+exec /usr/lib/begonia-wifi/begonia-regdom.sh

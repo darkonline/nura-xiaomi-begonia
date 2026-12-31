@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# Bluetooth bridge stpbt -> vhci — from begonia-wifi/dist/begonia-bt.service
+description="MediaTek CONNSYS Bluetooth bridge (stpbt -> vhci)"
+pidfile="/run/begonia-bt.pid"
+
+depend() {
+	need begonia-wmt
+	before bluetooth
+}
+
+start_pre() {
+	[ -e /proc/device-tree/btif@1100c000 ] || { eerror "no btif node in the device tree"; return 1; }
+	/usr/lib/begonia-wifi/begonia-wifi.sh bt-prepare
+}
+
+start() {
+	ebegin "Starting Bluetooth bridge"
+	/usr/lib/begonia-cheip/begonia-notify-wait --pidfile "$pidfile" --timeout 30 --log /var/log/begonia-bt.log -- \
+		/usr/lib/begonia-wifi/bt_bridge /var/lib/begonia-wifi/nvram-BT_Addr
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping Bluetooth bridge"
+	start-stop-daemon --stop --pidfile "$pidfile" --retry TERM/5/KILL/2
+	eend $?
+}
